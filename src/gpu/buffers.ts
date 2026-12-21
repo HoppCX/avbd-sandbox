@@ -1,7 +1,7 @@
 import type { SceneDesc, SolverParams } from '../scene/types.ts';
 import {
   AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
-  POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildStaticAdjacency, packParams, packScene, type PackedScene,
+  POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
 } from './layout.ts';
 
 export interface Capacities {
@@ -80,7 +80,7 @@ export class WorldBuffers {
   /** Swapped every substep: [current] is written by the narrowphase, [1 - current] holds last step's warm-start data. */
   readonly manifolds: readonly [GPUBuffer, GPUBuffer];
   readonly hash: GPUBuffer;
-  /** [static offsets | static entries | contact offsets | contact entries], word offsets in Params. */
+  /** [static offsets | static entries | contact offsets | contact entries | exclusion offsets | exclusion entries], word offsets in Params. */
   readonly adjacency: GPUBuffer;
   /** Colour per body, 2N words so that a round can read one half and write the other. */
   readonly colors: GPUBuffer;
@@ -117,7 +117,7 @@ export class WorldBuffers {
     this.indirect = make('indirect', IA.COUNT * 4, S | GPUBufferUsage.INDIRECT);
     this.manifolds = [make('manifolds0', caps.manifolds * MANIFOLD_WORDS), make('manifolds1', caps.manifolds * MANIFOLD_WORDS)];
     this.hash = make('hash', caps.hash);
-    this.adjacency = make('adjacency', 2 * (caps.bodies + 1) + caps.staticAdjacency + 2 * caps.manifolds);
+    this.adjacency = make('adjacency', 3 * (caps.bodies + 1) + caps.staticAdjacency + 2 * caps.manifolds + 2 * caps.joints);
     this.colors = make('colors', caps.bodies * 2);
     this.order = make('order', 64 + caps.bodies);
     this.joints = make('joints', caps.joints * JOINT_WORDS);
@@ -157,6 +157,8 @@ export class WorldBuffers {
     u[PARAMS.adjStaticEntries] = caps.bodies + 1;
     u[PARAMS.adjContactOffsets] = caps.bodies + 1 + caps.staticAdjacency;
     u[PARAMS.adjContactEntries] = 2 * (caps.bodies + 1) + caps.staticAdjacency;
+    u[PARAMS.adjExcludeOffsets] = u[PARAMS.adjContactEntries]! + 2 * caps.manifolds;
+    u[PARAMS.adjExcludeEntries] = u[PARAMS.adjExcludeOffsets]! + caps.bodies + 1;
     u[PARAMS.grabBody] = NONE;
     packParams(this.paramWords, params);
     this.uploadParams();
@@ -169,9 +171,15 @@ export class WorldBuffers {
 
   /** Call again after joints or springs are added at runtime. */
   uploadStaticAdjacency(joints = this.scene.joints, springs = this.scene.springs, tets = this.packed.liveTets): void {
-    const { offsets, entries } = buildStaticAdjacency(this.caps.bodies, joints, springs, tets);
-    this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[PARAMS.adjStaticOffsets]! * 4, offsets as Uint32Array<ArrayBuffer>);
-    if (entries.length > 0) this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[PARAMS.adjStaticEntries]! * 4, entries as Uint32Array<ArrayBuffer>);
+    const put = (at: number, words: Uint32Array): void => {
+      if (words.length > 0) this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[at]! * 4, words as Uint32Array<ArrayBuffer>);
+    };
+    const links = buildStaticAdjacency(this.caps.bodies, joints, springs, tets);
+    put(PARAMS.adjStaticOffsets, links.offsets);
+    put(PARAMS.adjStaticEntries, links.entries);
+    const exclusions = buildExclusions(this.caps.bodies, joints);
+    put(PARAMS.adjExcludeOffsets, exclusions.offsets);
+    put(PARAMS.adjExcludeEntries, exclusions.entries);
   }
 
   destroy(): void {

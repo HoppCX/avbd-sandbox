@@ -45,9 +45,9 @@ struct Params {
   grabDamping: f32,
   grabMaxForce: f32,
   grabAnchor: vec3f,       // body local
-  _pad0: f32,
+  adjExcludeOffsets: u32,  // N + 1 words: CSR of bodies this body must not collide with (jointed partners)
   grabTarget: vec3f,       // world
-  _pad1: f32,
+  adjExcludeEntries: u32,
 }
 
 const PF_VBD: u32 = 1u;
@@ -60,7 +60,7 @@ const JACOBI_COLOR: u32 = 31u;
 
 /// Current iterate. The buffer holds 2N poses: [0, N) live, [N, 2N) scratch for the Jacobi bucket.
 struct Pose {
-  p: vec4f,                // xyz centre of mass, w unused
+  p: vec4f,                // xyz centre of mass; w = speculative margin of this substep, written by the AABB pass
   q: vec4f,                // unit quaternion xyzw
 }
 

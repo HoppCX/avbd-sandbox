@@ -42,7 +42,7 @@ export const PARAMS = {
   flags: 12, bodyCount: 13, colliderCount: 14, planeCount: 15, jointCount: 16, springCount: 17, tetCount: 18, colorLimit: 19,
   pairCapacity: 20, manifoldCapacity: 21, hashMask: 22, tick: 23, frictionScale: 24, linearDamping: 25, angularDamping: 26,
   bvhLeafCount: 27, adjStaticOffsets: 28, adjStaticEntries: 29, adjContactOffsets: 30, adjContactEntries: 31,
-  grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, grabTarget: 40,
+  grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, adjExcludeOffsets: 39, grabTarget: 40, adjExcludeEntries: 43,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yq: 12, inertia: 16, radius: 19, flags: 20 } as const;
 export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
@@ -238,6 +238,18 @@ export function buildStaticAdjacency(
   const entries = new Uint32Array(offsets[bodyCapacity]!);
   const cursor = offsets.slice();
   each((body, entry) => { entries[cursor[body]!++] = entry; });
+  return { offsets, entries };
+}
+
+/** CSR of collision-excluded partners: both directions of every joint without `collide`. */
+export function buildExclusions(bodyCapacity: number, joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>[]): StaticAdjacency {
+  const offsets = new Uint32Array(bodyCapacity + 1);
+  const live = joints.filter((j) => !j.collide);
+  for (const j of live) { offsets[j.bodyA + 1]!++; offsets[j.bodyB + 1]!++; }
+  for (let i = 0; i < bodyCapacity; i++) offsets[i + 1]! += offsets[i]!;
+  const entries = new Uint32Array(offsets[bodyCapacity]!);
+  const cursor = offsets.slice();
+  for (const j of live) { entries[cursor[j.bodyA]!++] = j.bodyB; entries[cursor[j.bodyB]!++] = j.bodyA; }
   return { offsets, entries };
 }
 

@@ -45,6 +45,19 @@ For each of `substeps`, with h = dt / substeps:
 `poses` enters the substep as x^t. `bodies[i].x0*` still holds the *previous* substep's x^t until step 5 overwrites it, which is what
 lets the narrowphase rebuild body-local anchors for last step's contacts without storing them.
 
+`poses[i].p.w` carries the body's speculative margin for this substep. The AABB pass writes it, the narrowphase adds the two bodies'
+margins, and nothing after the narrowphase may read it.
+
+Suggested bindings that respect the limit of 8 storage buffers:
+
+| Kernel | Storage buffers |
+| --- | --- |
+| pair traversal | bvh, leaves, colliders, bodies, adjacency, pairs (rw), counters (rw) |
+| narrowphase | poses, bodies, colliders, pairs, manifolds out (rw), manifolds previous, hash, counters (rw) |
+| plane contacts | poses, bodies, colliders, planes, manifolds out (rw), manifolds previous, hash, counters (rw) |
+| primal | poses (rw), bodies, manifolds, joints, springs, tets, adjacency, order |
+| dual, one kernel per constraint type | constraints (rw), poses, bodies |
+
 ## Conventions
 
 - Quaternions are xyzw. Body frame = principal inertia frame at the centre of mass. Rotational difference and update: Eq. 20, 21.
@@ -153,7 +166,8 @@ Padding leaves hold an inverted box and `leaves[i] = NONE`. Nodes are `Aabb`.
 Planes are not in the tree. Every collider is tested against every plane in the narrowphase.
 
 Pairs (i, j), i < j, are emitted when the AABBs overlap, at least one body is dynamic, bodies differ, families differ or are zero, and
-group/mask agree both ways. The narrowphase rejects pairs connected by a joint without `collide` and by any spring of mode rod or rope.
+group/mask agree both ways, and the bodies are not in each other's exclusion list (the exclusion CSR in the adjacency buffer: every joint
+without `collide`). The narrowphase receives only pairs worth testing.
 
 ## Render data
 
