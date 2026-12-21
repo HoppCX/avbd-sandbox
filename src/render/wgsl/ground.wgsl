@@ -1,0 +1,63 @@
+// The studio floor: a plane that is exactly the colour of the void wherever nothing shades it, carrying a drafting grid.
+#import "render/common"
+@group(0) @binding(0) var<uniform> frame: Frame;
+#import "render/lighting"
+
+const SECTORS: u32 = 48u;
+const RINGS: u32 = 28u;
+
+/// A disc under the eye whose rings grow geometrically out to about 30 km. Every triangle is about as large as it is far away:
+/// interpolating depth across one enormous quad instead loses enough precision to shift shadows by decimetres.
+@vertex fn ground(@builtin(vertex_index) vid: u32) -> @builtin(position) @invariant vec4f {
+  let quad = vid / 6u;
+  let k = vid % 6u;
+  let sector = quad % SECTORS + select(0u, 1u, k == 1u || k == 2u || k == 4u);
+  let ring = quad / SECTORS + select(0u, 1u, k == 2u || k == 4u || k == 5u);
+  let height = max(frame.eye.y - frame.ground.w, 0.01);
+  let r = select(0.5 * height * pow(60000.0 / height, f32(ring - 1u) / f32(RINGS - 1u)), 0.0, ring == 0u);
+  let a = f32(sector % SECTORS) * 2.0 * PI / f32(SECTORS);
+  return frame.views[0] * vec4f(frame.eye.x + r * cos(a), frame.ground.w, frame.eye.z + r * sin(a), 1.0);
+}
+
+@vertex fn backdrop(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4f {
+  return vec4f(f32(vid & 1u) * 4.0 - 1.0, f32(vid >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment fn backdropLit(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  return vec4f(voidAt(normalize(worldAt(pixelNdc(at.xy), 1.0) - frame.eye.xyz)), 1.0);
+}
+
+/// Coverage of grid lines `width` metres wide and `cell` apart, averaged over the pixel footprint.
+fn gridLines(p: vec2f, cell: f32, px: vec2f) -> f32 {
+  let w = max(px, vec2f(1e-6));
+  let d = abs(fract(p / cell - 0.5) - 0.5) * cell;
+  let line = saturate(1.15 - d / w) * min(vec2f(1.0), 0.0035 * cell / w + 0.55);
+  // Dissolve before neighbouring lines run together.
+  let keep = 1.0 - smoothstep(vec2f(0.06), vec2f(0.22), w / cell);
+  let l = line * keep;
+  return max(l.x, l.y);
+}
+
+@fragment fn groundLit(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  // Intersecting the pixel's ray is exact where interpolating a 20 km quad would not be.
+  let dir = worldAt(pixelNdc(at.xy), 1.0) - frame.eye.xyz;
+  let pos = frame.eye.xyz + dir * ((frame.ground.w - frame.eye.y) / min(dir.y, -1e-7));
+  let px = fwidth(pos.xz);
+  let depth = viewDepth(at.z);
+  let depthSlope = fwidth(depth);
+
+  let vis = visibilityAt(at.xy, depth, depthSlope);
+  let up = frame.sky.rgb;
+  let key = frame.sunColor.rgb * frame.sun.y;
+  let light = (key * vis.x * mix(1.0, vis.y, 0.25) + up * multiBounce(vis.y, vec3f(0.6))) / (key + up);
+
+  let reach = length(pos.xz - frame.focusPoint.xz);
+  let pool = 1.0 - smoothstep(frame.pool.x, frame.pool.y, reach);
+  var color = mix(frame.voidLow.rgb, frame.ground.rgb, pool) * mix(vec3f(1.0), light, max(pool, 0.35));
+
+  // Metre lines, heavier every ten; finer and coarser decades take over with distance.
+  let grid = max(max(gridLines(pos.xz, 0.1, px) * 0.3, gridLines(pos.xz, 1.0, px) * 0.55), max(gridLines(pos.xz, 10.0, px), gridLines(pos.xz, 100.0, px)));
+  let fade = 1.0 - smoothstep(frame.pool.x * 0.6, frame.pool.x * 3.0, reach);
+  color = mix(color, frame.ink.rgb * mix(vec3f(1.0), light, 0.5), grid * fade * frame.ink.w);
+  return vec4f(haze(color, pos), 1.0);
+}

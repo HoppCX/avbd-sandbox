@@ -95,17 +95,45 @@ lambda is bounded to a large finite value ("Bounding the Dual Variables").
 ### Units of k and beta
 
 The paper gives beta = 10 without saying what its scenes weigh, and does not give k_start. Raw numbers cannot suit both a 2 g card and
-a 50 t ball, so stiffness is measured per constraint in units of S = m_eff / h^2 (`massScale`; `angScale` for torques):
+a 50 t ball, so stiffness is measured per row in a natural unit. `docs/NUMERICS.md` has the experiments behind the rule. The constants
+live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2,
+ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10.
 
-    k_start = kStart * S          k += beta * S * |C| / L
+Every row has a base unit S from its effective mass, constant during a step:
 
-with L a length scale for linear rows (1 rad for angular rows). S makes the first iteration's step size independent of mass and time step.
-The final normalisation, its justification and the sweeps behind the defaults live in `docs/NUMERICS.md`.
+    linear rows, contacts, springs    massScale S  = 1 / (h^2 (1/mA + 1/mB))
+    angular rows                      angScale  Sa = 1 / (h^2 (1/IA + 1/IB)),  I = mean principal moment, 1/I = 0 for bodies that do not turn
+    tetrahedra                        St = 1 / (h^2 V sum_i w_i |g_i|^2),  g_i = rest gradient of vertex i, w_i = inverse mass
+
+At the start of a step, *before* lambda is multiplied by alpha gamma, the unit of a hard row is raised by the load lambda it carried
+in the previous step:
+
+    contact, all three rows           U = S + lambda_n / (ac h^2)
+    joint linear row r                U = S + |lambda_r| / (a h^2) + |(lambda_0, lambda_1, lambda_2)| / (|anchorA| + |anchorB|)
+    joint angular row r, motor        U = Sa + (|lambda_r| / (a h^2)) sqrt(Sa / S)
+    rope, rod                         U = S + |lambda| / (a h^2)
+
+    hard   k = min(kMax, max(kStart U, min(gamma k, cap U)))          cap = contactWarmCap or jointWarmCap
+    soft   k = min(k*, max(kStart S, gamma k))                        springs, joint rows of finite stiffness, tets (k* = lambda_Lame)
+
+During the iterations (Eq. 12, 16) the load does not enter:
+
+    k <- min(kMax, k* or infinity, k + beta S |C| / L)                 S, Sa or St of the row; only while lambda is inside its bounds
+
+A row whose stiffness equals its load divided by a h^2 is off by a h^2 = 2.8 mm at 60 Hz before the multiplier takes over, whatever the
+masses (ten times that for contacts, which would otherwise answer the load of an impact with a stiffness that outlives it). Both friction
+rows of a contact share one stiffness, ramped with |(C_t, C_b)| while the contact sticks. In VBD mode hard rows
+use `vbdStiffness`, soft rows k*, and lambda = 0, alpha = 0.
 
 ### Regularisation (Eq. 18)
 
-C(x) = C*(x) - alpha C*(x^t). For inequality rows only the *violated* part max(0, C*(x^t)) is regularised. A positive gap is kept in
-full, otherwise speculative contacts would brake bodies before they touch.
+C(x) = C*(x) - alpha C*(x^t). For the limits of joints and for ropes only the *violated* part of C*(x^t) is regularised. A contact also
+regularises errors inside the slop band, down to -contactSlop. A real gap is kept in full, otherwise speculative contacts would brake
+bodies before they touch. Without the slop band every resting contact switches between "correct 1%" and "correct 100%" as its error
+changes sign, and that switch alone makes stacks rattle.
+
+alpha defaults to 0.99, not to the 0.95 of Table 2: at 0.95 light bodies under heavy ones slowly rock themselves apart once anything
+breaks their symmetry (docs/NUMERICS.md).
 
 ### Contacts
 
@@ -113,11 +141,22 @@ First-order Taylor expansion about x^t (Sec. 4 "Approximating Constraints"):
 
     C(x) = C0' + J_A (x_A - x_A^t) + J_B (x_B - x_B^t),   J_A = [d, rA x d],  J_B = [-d, -(rB x d)]   for d in n, t, b
 
-with C0'_n = c0_n - alpha max(0, c0_n), C0'_tb = (1 - alpha) c0_tb and c0_n = depth - contactSlop. Second-order terms are dropped.
+with C0'_n = c0_n - alpha max(-contactSlop, c0_n), C0'_tb = (1 - alpha) c0_tb and c0_n = depth - contactSlop. Second-order terms are dropped.
 
-Friction: |lambda_tb| <= mu lambda_n+ (vector clamp). mu = mu_s while the contact is sticking, else mu_d. A contact that was sticking at the
-end of the previous step keeps its body-local anchors, so its tangential error persists instead of drifting (Sec. 3.3). A sliding contact
-takes fresh anchors and c0_tb = 0. The warm-started force is carried as a world vector and re-expressed in the new basis.
+Friction: |lambda_tb| <= mu lambda_n (vector clamp). mu = mu_s if the contact was sticking when the step began (new contacts are), else mu_d.
+Three details matter for accuracy:
+
+- Sticking is decided once per step, by the last dual update of the main solve: it sticks if the force was not clamped there. Earlier
+  iterations do not know the normal force yet and would release a box resting between the two friction angles.
+- In the primal step the bound uses the lambda_n of the last dual update (or the warm start), not lambda_n+. The dual step uses the new one.
+- When the force is clamped, the friction rows enter H with min(k_t, mu lambda_n / |(C_t, C_b)|), the secant stiffness of the clamped
+  force. With the full k_t a sliding block needs dozens of iterations to feel its friction; with this it stops within 0.1% of the exact
+  distance after 4. `stiffnessRescaling` uses Eq. 14 here instead.
+
+A contact that was sticking at the end of the previous step keeps its accumulated slip (C*_t, C*_b), so static friction does not drift
+(Sec. 3.3). The slip is carried as a world vector into the new c0_tb while the anchors are always fresh: old body-local anchors would
+make a rolling ball or capsule climb its own contact point. A sliding contact starts with c0_tb = 0. The warm-started force is carried as
+a world vector too, and both are re-expressed in the new basis.
 
 Contacts are generated speculatively for gaps up to a margin that covers this substep's relative motion, so fast bodies do not tunnel.
 
@@ -130,10 +169,13 @@ World frames F_A = q_A * frameA, F_B = q_B * frameB with axes a_x, a_y, a_z of F
 | linear i | a_i . d | A: [a_i, (rA - d) x a_i], B: [-a_i, -(rB x a_i)] |
 | fixed i | a_i . qdiff(F_A, F_B) | A: [0, a_i], B: [0, -a_i] |
 | hinge y, z | a_i . (x_B x x_A) with x_B, x_A the hinge axes | A: [0, a_i], B: [0, -a_i] |
-| hinge limit, x | twist angle phi of B relative to A; inequality on lo / hi | A: [0, -a_x], B: [0, a_x] |
+| hinge limit, x | twist angle phi of B relative to A; inequality on lo / hi | A: [0, -w], B: [0, w], w = (x_A + x_B) / (1 + x_A . x_B) |
 | hinge motor, w | (phi - phi^t) - speed h, abs(lambda) <= maxTorque, never regularised | same as the limit |
 | cone swing, y | angle(x_A, x_B) - swing <= 0 | about axis u = normalize(x_A x x_B): A: -u, B: +u |
-| cone twist, x | twist of B relative to A after removing swing, inequality | about a_x |
+| cone twist, x | twist of B relative to A after removing swing, inequality | same w as the hinge limit |
+
+The travel of a slider is the position of B along a_x, the *negative* of C*_0, so `sliderLimit` [lo, hi] bounds C*_0 to [-hi, -lo]. A limit
+with two ends is one row: the end nearer to the value at x^t is active for the whole step. phi is wrapped about the middle of its range.
 
 lamLin / kLin / c0Lin hold the linear rows; lamAng.xyz / kAng.xyz the angular rows in the slots named above; lamAng.w / kAng.w the motor.
 Joints evaluate C* at the current iterate, not by Taylor expansion. Locked linear rows add the geometric-stiffness diagonal from
@@ -142,12 +184,29 @@ d2(R r)/dtheta2 = 1/2 (theta (theta . r) - r |theta|^2), which long tensioned ch
 ### Springs, ropes, rods
 
 C* = |pA - pB| - rest, n = d / |d|. `spring`: soft row, damping adds c/h n n^T to H and the matching force from x - x^t. `rod`: hard row.
-`rope`: hard row with lambda >= 0 (tension only; positive C means too long). Geometric stiffness lambda/|d| (I - n n^T) enters through its diagonal.
+The damping force acts along n only. `rope`: hard row with lambda >= 0 (tension only; positive C means too long). Geometric stiffness lambda/|d| (I - n n^T) enters through its diagonal.
 
 ### Tetrahedra
 
 Stable Neo-Hookean: E = V [mu/2 (|F|^2 - 3) + lambda/2 (det F - 1 - mu/lambda)^2]. The deviatoric part is an ordinary energy. The volumetric
-part is a finite-stiffness row on det F and uses the Eq. 16 ramp. The 3x3 vertex block is mu V |g|^2 I + k V (dJ/dx)(dJ/dx)^T, always SPD.
+part is a finite-stiffness row on det F and uses the Eq. 16 ramp, in the form k (det F - 1) - mu, which leaves the rest shape free of stress at
+every k and equals the energy above once k = lambda. The 3x3 vertex block is mu V |g|^2 I + k V (dJ/dx)(dJ/dx)^T, always SPD.
+
+`damping` is a time in seconds and scales the stiffness. It acts on the change since x^t of the Green strain, sym(F^T dF), and of det F, not
+on the vertex displacements as in VBD, which would also brake bodies that merely fall. With a = (F^T dF + dF^T F) g:
+
+    f -= V (damping / h) (mu F a + k (cof F : dF) dJ/dx)
+    H += V (damping / h) (mu (|g|^2 F F^T + (F g)(F g)^T) + k (dJ/dx)(dJ/dx)^T)
+
+### Inertial target, initial guess, velocities
+
+- y (angular) = exp(h w') q^t with the exact exponential, and w = log(q (q^t)^-1) / h with the exact logarithm. The first-order forms of
+  Eq. 20 and 21 lose 0.35% of the spin per step at 10 rad/s. They remain in use inside the iterations.
+- w' is w after a step of free rotation, J w' + h/2 w' x J w' = J w - h/2 w x J w in the body frame, solved with three Newton steps
+  (`src/cpu/gyro.ts`). Without it thrown bodies neither tumble nor precess.
+- Initial guess x = x^t + h v + h^2 s g with s = smoothstep(clamp((v - v_prev) . g / (h |g|^2), 0, 1)). VBD uses the clamped ratio itself,
+  whose kink at 0 feeds the noise of resting bodies back into them.
+- Post-stabilisation: the main solve runs with alpha = 1, velocities are taken, then one primal sweep with alpha = 0 and no dual update.
 
 ### Colouring
 

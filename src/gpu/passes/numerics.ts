@@ -1,0 +1,12 @@
+import { NUMERICS } from '../../sim/defaults.ts';
+
+const f32 = (x: number): string => x.toExponential();
+
+/** The constants of wgsl/stiffness.wgsl. Every kernel that imports it is created with these defines. */
+export const STIFFNESS_DEFINES: Record<string, string> = {
+  REF_ACCELERATION: f32(NUMERICS.refAcceleration),
+  RAMP_LENGTH: f32(NUMERICS.rampLength),
+  CONTACT_WARM_CAP: f32(NUMERICS.contactWarmCap),
+  JOINT_WARM_CAP: f32(NUMERICS.jointWarmCap),
+  LAMBDA_MAX: f32(NUMERICS.lambdaMax),
+};

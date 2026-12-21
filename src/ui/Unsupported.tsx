@@ -1,0 +1,51 @@
+import type { JSX } from 'preact';
+import { Icon } from './icons.tsx';
+
+/** Shown instead of the laboratory when the browser cannot run it. Works without WebGPU, and says plainly what to do. */
+export function Unsupported({ reason }: { reason: string }): JSX.Element {
+  return (
+    <main class="notice-page">
+      <div class="page">
+        <h1>AVBD Sandbox</h1>
+        <FallenCards />
+        <p class="figure-caption"><b>Fig. 0.</b> <i>A card tower in a browser without WebGPU.</i></p>
+        <p class="lead">{reason}</p>
+        <p>The simulation runs entirely on your graphics card through WebGPU, a recent web standard. There is no slower fallback, because half a million contacts are not something a processor can keep up with.</p>
+        <h2>What works</h2>
+        <ul>
+          <li><b>Chrome or Edge</b> 113 or later on Windows, macOS and ChromeOS; Chrome 121 or later on Android 12 and up.</li>
+          <li><b>Safari</b> 26 or later on macOS, iPhone and iPad.</li>
+          <li><b>Firefox</b> 141 or later on Windows, and 145 or later on Macs with Apple silicon.</li>
+          <li><b>Linux:</b> recent Chrome on some drivers; otherwise turn on <code>chrome://flags/#enable-unsafe-webgpu</code>.</li>
+        </ul>
+        <p>If your browser is on the list, check that hardware acceleration is switched on in its settings and that the graphics driver is up to date.</p>
+        <p><a href="https://graphics.cs.utah.edu/research/projects/avbd/" target="_blank" rel="noreferrer">Read about the method</a> in the meantime.</p>
+      </div>
+    </main>
+  );
+}
+
+/** Shown when a running laboratory stopped. */
+export function Failed({ reason, onRestart }: { reason: string; onRestart(): void }): JSX.Element {
+  return (
+    <main class="notice-page">
+      <div class="page">
+        <h1>AVBD Sandbox</h1>
+        <FallenCards />
+        <p class="figure-caption"><b>Fig. 0.</b> <i>The experiment was interrupted.</i></p>
+        <p class="lead" role="alert">{reason}</p>
+        <p>This usually means that the graphics driver restarted or ran out of memory. Starting again normally helps; if it happens repeatedly, choose a smaller scene.</p>
+        <p><button type="button" class="button" onClick={onRestart}><Icon name="reset" size={20} /> Start again</button></p>
+      </div>
+    </main>
+  );
+}
+
+const FallenCards = (): JSX.Element => (
+  <svg class="fallen" viewBox="0 0 420 130" role="img" aria-label="Line drawing of a collapsed card tower">
+    <path class="ground" d="M0 118.5h420" />
+    <path d="M96 118 118 60M140 118 118 60M118 60h48M166 60l-21 58M166 60l23 58" />
+    <path d="m214 118 58-14M236 112.5l56 5.5M268 105l24-47M292 58l26 52M300 118l54-9M250 88l52-12M330 113l44 5" />
+    <path class="faint" d="m142 59 20-46M162 13l25 34M196 40l48 20" />
+  </svg>
+);

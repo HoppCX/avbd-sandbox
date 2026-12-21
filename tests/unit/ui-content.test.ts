@@ -1,0 +1,142 @@
+// The parts of the interface that quote the paper or promise something: algorithm listing, parameters, shortcuts, index.
+import { describe, expect, it, vi } from 'vitest';
+import type { AppActions } from '../../src/app/state.ts';
+import { createState, presentScene, SPAWN_MATERIALS, stateActions } from '../../src/app/state.ts';
+import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
+import { ALGORITHM, ALGORITHM_GROUPS } from '../../src/ui/algorithm.tsx';
+import { MOCK_CATALOG } from '../../src/ui/mock/catalog.ts';
+import { PARAMS, SWITCHES } from '../../src/ui/params.tsx';
+import { filterScenes, neighbourEntry } from '../../src/ui/plates.ts';
+import { loadNeighbour, matchShortcut, SHORTCUTS, type KeyPress } from '../../src/ui/shortcuts.ts';
+
+const actionStub = (): AppActions => ({
+  loadScene: vi.fn(), setOption: vi.fn(), setParam: vi.fn(), resetParams: vi.fn(), setView: vi.fn(), setTool: vi.fn(), setToolOptions: vi.fn(),
+  togglePlay: vi.fn(), step: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
+  toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(),
+});
+
+describe('Algorithm 1', () => {
+  it('has the paper\u2019s 37 lines, with the same ones marked as new', () => {
+    expect(ALGORITHM.map((l) => l.n)).toEqual(Array.from({ length: 37 }, (_, i) => i + 1));
+    expect(ALGORITHM.filter((l) => l.isNew).map((l) => l.n)).toEqual([2, 5, 6, 14, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+  });
+  it('indents blocks one level at a time', () => {
+    ALGORITHM.forEach((line, i) => i > 0 && expect(line.depth - ALGORITHM[i - 1]!.depth).toBeLessThanOrEqual(1));
+  });
+  it('assigns every GPU phase to exactly one group, without overlap', () => {
+    const phases = ALGORITHM_GROUPS.flatMap((g) => g.phases);
+    expect([...phases].sort()).toEqual(['broadphase', 'coloring', 'dual', 'finish', 'init', 'narrowphase', 'primal']);
+    ALGORITHM_GROUPS.forEach((g, i) => i > 0 && expect(g.from).toBeGreaterThan(ALGORITHM_GROUPS[i - 1]!.to));
+  });
+});
+
+describe('parameters', () => {
+  it('read back what they write', () => {
+    for (const p of PARAMS) {
+      const value = p.scale.value(0.7);
+      const [key, next] = p.write(value, DEFAULT_PARAMS);
+      expect(p.read({ ...DEFAULT_PARAMS, [key]: next }), p.id).toBeCloseTo(value, 10);
+    }
+  });
+  it('can show the defaults on their sliders', () => {
+    for (const p of PARAMS) {
+      const value = p.read(DEFAULT_PARAMS);
+      expect(p.scale.clamp(value), p.id).toBe(value);
+      expect(p.scale.value(p.scale.position(value)), p.id).toBeCloseTo(value, 6);
+    }
+  });
+  it('turn a positive slider value into gravity that points down and leaves the other axes alone', () => {
+    const gravity = PARAMS.find((p) => p.id === 'gravity')!;
+    expect(gravity.write(3, { ...DEFAULT_PARAMS, gravity: [1, -9.81, 2] })).toEqual(['gravity', [1, -3, 2]]);
+  });
+  it('have an explanation of one or two sentences', () => {
+    for (const p of [...PARAMS, ...SWITCHES]) expect(p.explanation).toMatch(/^[A-Z\d].{30,190}\.$/);
+  });
+});
+
+describe('shortcuts', () => {
+  const press = (key: string, more: Partial<KeyPress> = {}): KeyPress => ({ key, ctrlKey: false, metaKey: false, altKey: false, ...more });
+  it('never share a key', () => {
+    const keys = SHORTCUTS.flatMap((s) => s.match);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+  it('ignore case, typing, browser commands, and the space bar on a focused button', () => {
+    expect(matchShortcut(press('R'), 'other', [])?.what).toBe('Reset the scene');
+    expect(matchShortcut(press('r'), 'text', [])).toBeNull();
+    expect(matchShortcut(press('r', { ctrlKey: true }), 'other', [])).toBeNull();
+    expect(matchShortcut(press(' '), 'button', [])).toBeNull();
+    expect(matchShortcut(press(' '), 'other', [])?.group).toBe('Time');
+  });
+  it('leave keys to scenes that take them', () => {
+    expect(matchShortcut(press('s'), 'other', [])?.what).toBe('Spawn a body');
+    expect(matchShortcut(press('s'), 'other', ['w', 'a', 's', 'd'])).toBeNull();
+    expect(matchShortcut(press('t'), 'other', ['w', 'a', 's', 'd'])).not.toBeNull();
+    // Space can be taken too, but pausing stays possible.
+    expect(matchShortcut(press(' '), 'other', [' '])).toBeNull();
+    expect(matchShortcut(press('k'), 'other', [' '])?.what).toBe('Pause or continue');
+  });
+  it('choose a tool and open its options, then close them', () => {
+    const state = createState();
+    const actions = { ...actionStub(), ...stateActions(state) };
+    const run = () => matchShortcut(press('b'), 'other', [])!.run(state, actions, 'b');
+    run();
+    expect(state.tool.value).toBe('blast');
+    expect(state.ui.toolOptionsOpen.value).toBe(true);
+    run();
+    expect(state.ui.toolOptionsOpen.value).toBe(false);
+  });
+  it('walk through the plates and wrap around', () => {
+    const state = createState();
+    const actions = actionStub();
+    state.catalog.value = MOCK_CATALOG;
+    const last = MOCK_CATALOG[MOCK_CATALOG.length - 1]!;
+    state.scene.value = last;
+    loadNeighbour(state, actions, 1);
+    expect(actions.loadScene).toHaveBeenLastCalledWith(MOCK_CATALOG[0]!.id);
+    state.scene.value = null;
+    loadNeighbour(state, actions, 1);
+    expect(actions.loadScene).toHaveBeenLastCalledWith(MOCK_CATALOG[0]!.id);
+    loadNeighbour(state, actions, -1);
+    expect(actions.loadScene).toHaveBeenLastCalledWith(last.id);
+  });
+});
+
+describe('index of plates', () => {
+  const ids = (q: string) => filterScenes(MOCK_CATALOG, q).map((d) => d.id);
+  it('filters by number, title, caption and category, all words required', () => {
+    expect(ids('fig. 13')).toEqual(['wall']);
+    expect(ids('CHAIN ball')).toEqual(['pendulum', 'chain-mail']);
+    expect(ids('machines')).toEqual(['walker', 'gears']);
+    expect(ids('  ')).toHaveLength(MOCK_CATALOG.length);
+    expect(ids('zebra')).toEqual([]);
+  });
+  it('moves by rows and columns', () => {
+    // Two rows of three, then a new section with one entry.
+    const boxes = [0, 1, 2, 3, 4, 5].map((i) => ({ left: (i % 3) * 200, top: Math.floor(i / 3) * 150 })).concat({ left: 0, top: 500 });
+    expect(neighbourEntry(boxes, 1, 'ArrowDown')).toBe(4);
+    expect(neighbourEntry(boxes, 5, 'ArrowDown')).toBe(6);
+    expect(neighbourEntry(boxes, 6, 'ArrowUp')).toBe(3);
+    expect(neighbourEntry(boxes, 1, 'ArrowUp')).toBe(1);
+    expect(neighbourEntry(boxes, 6, 'ArrowRight')).toBe(6);
+    expect(neighbourEntry(boxes, 0, 'ArrowLeft')).toBe(0);
+  });
+});
+
+it('presents a scene in one update: caption, options and marks together, plots cleared', () => {
+  const state = createState();
+  state.history.push(0, state.stats.value);
+  const def = MOCK_CATALOG[0]!;
+  presentScene(state, def, { storeys: 5 }, { ...DEFAULT_PARAMS, iterations: 5 }, DEFAULT_PARAMS);
+  expect(state.scene.value).toBe(def);
+  expect(state.options.value).toEqual({ storeys: 5 });
+  expect(state.params.value.iterations).toBe(5);
+  expect(state.paperParams.value.iterations).toBe(DEFAULT_PARAMS.iterations);
+  expect(state.history.length).toBe(0);
+});
+
+it('changes one tool option without touching the others', () => {
+  const state = createState();
+  stateActions(state).setToolOptions('spawn', { material: 'steel', density: SPAWN_MATERIALS.steel.density });
+  expect(state.toolOptions.value.spawn).toEqual({ shape: 'box', size: 0.5, material: 'steel', density: 7800 });
+  expect(state.toolOptions.value.throw.speed).toBe(25);
+});

@@ -25,6 +25,8 @@ export interface RenderWorld {
   readonly springCount: number;
   /** Latest contacts, for the overlay. Null in worlds that do not have them. */
   readonly contacts: { manifolds: GPUBuffer; counters: GPUBuffer } | null;
+  /** Joint[], for the joint overlay. Omit or null when the world has none. */
+  readonly joints?: { readonly buffer: GPUBuffer; readonly count: number } | null;
   /** Broadphase tree, for the ray-traced lighting mode and the BVH overlay. */
   readonly bvh: { nodes: GPUBuffer; leaves: GPUBuffer; colliders: GPUBuffer; leafCount: number; colliderCount: number } | null;
   /** Height of the visible ground plane, or null for none. */

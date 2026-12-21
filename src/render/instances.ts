@@ -1,0 +1,169 @@
+// Instanced geometry: per-frame resolve, GPU culling, and the draws that consume the result.
+
+import { bind, computeLayout, createKernel } from '../gpu/kernel.ts';
+import { SPRING_WORDS } from '../gpu/layout.ts';
+import type { RenderWorld } from '../sim/types.ts';
+import { VIEWS } from './frame.ts';
+import { BUCKETS, FIRST_BUCKET, buildMeshLibrary } from './geometry.ts';
+import { B, COMPUTE, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
+import { renderWgsl } from './modules.ts';
+
+const INST_BYTES = 64;
+const VISUAL_BYTES = 64;
+const DRAWS = BUCKETS * VIEWS;
+const DRAW_BYTES = 32;
+export const SLOT_STRIDE = 256;
+
+const CULL_DEFINES = {
+  BUCKETS, DRAWS,
+  FIRST_BOX: FIRST_BUCKET.box, FIRST_SPHERE: FIRST_BUCKET.sphere, FIRST_CAPSULE: FIRST_BUCKET.capsule,
+  FIRST_CYLINDER: FIRST_BUCKET.cylinder, FIRST_TORUS: FIRST_BUCKET.torus, FIRST_COIL: FIRST_BUCKET.coil,
+};
+
+interface Kernels {
+  resolve: GPUComputePipeline;
+  springs: GPUComputePipeline;
+  classify: GPUComputePipeline;
+  args: GPUComputePipeline;
+  scatter: GPUComputePipeline;
+}
+
+interface WorldGroups { resolve: GPUBindGroup; springs: GPUBindGroup | null; cull: GPUBindGroup; draw: GPUBindGroup }
+
+/** The two pipelines a pass needs: boxes are generated in the vertex shader, everything else reads the mesh library. */
+export interface InstancePipelines { box: GPURenderPipeline; mesh: GPURenderPipeline }
+
+export class InstanceStage {
+  /** Group 0 of every instanced render pipeline. */
+  readonly drawLayout: GPUBindGroupLayout;
+  /** Group 1: which draw and which view, by dynamic offset. */
+  readonly slotLayout: GPUBindGroupLayout;
+  readonly slots: GPUBindGroup;
+  /** Indirect arguments, one Draw per view and bucket. */
+  readonly draws: GPUBuffer;
+  private readonly counts: GPUBuffer;
+  private readonly vertices: GPUBuffer;
+  private readonly indices: GPUBuffer;
+  private readonly meshInfo: GPUBuffer;
+  private readonly slotBuffer: GPUBuffer;
+  private pool: { capacity: number; insts: GPUBuffer; codes: GPUBuffer; list: GPUBuffer } | null = null;
+  private groups: WorldGroups | null = null;
+
+  private constructor(
+    private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly palette: GPUBuffer,
+    private readonly layouts: { resolve: GPUBindGroupLayout; springs: GPUBindGroupLayout; cull: GPUBindGroupLayout },
+    private readonly kernels: Kernels,
+  ) {
+    const lib = buildMeshLibrary();
+    const make = (label: string, size: number, usage: number): GPUBuffer =>
+      device.createBuffer({ label, size: Math.ceil(size / 4) * 4, usage: usage | GPUBufferUsage.COPY_DST });
+    this.vertices = make('mesh vertices', lib.vertices.byteLength, GPUBufferUsage.VERTEX);
+    this.indices = make('mesh indices', lib.indices.byteLength, GPUBufferUsage.INDEX);
+    this.meshInfo = make('mesh info', BUCKETS * 16, GPUBufferUsage.UNIFORM);
+    this.slotBuffer = make('draw slots', DRAWS * SLOT_STRIDE, GPUBufferUsage.UNIFORM);
+    this.counts = make('draw counts', DRAWS * 4, GPUBufferUsage.STORAGE);
+    this.draws = make('draws', DRAWS * DRAW_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC);
+    device.queue.writeBuffer(this.vertices, 0, lib.vertices);
+    const indices = new Uint16Array(Math.ceil(lib.indices.length / 2) * 2);
+    indices.set(lib.indices);
+    device.queue.writeBuffer(this.indices, 0, indices);
+    device.queue.writeBuffer(this.meshInfo, 0, new Uint32Array(lib.buckets.flatMap((b) => [b.indexCount, b.firstIndex, b.baseVertex, 0])));
+    const slots = new Uint32Array((DRAWS * SLOT_STRIDE) / 4);
+    for (let d = 0; d < DRAWS; d++) slots.set([d, Math.floor(d / BUCKETS)], (d * SLOT_STRIDE) / 4);
+    device.queue.writeBuffer(this.slotBuffer, 0, slots);
+
+    this.drawLayout = groupLayout(device, 'instances', VERTEX, [[B.uniform, VERTEX | FRAGMENT], [B.read, VERTEX | FRAGMENT], B.read, B.read]);
+    this.slotLayout = groupLayout(device, 'draw slot', VERTEX, [B.drawSlot]);
+    this.slots = group(device, this.slotLayout, [{ buffer: this.slotBuffer, size: 16 }]);
+  }
+
+  static async create(device: GPUDevice, frame: GPUBuffer, palette: GPUBuffer): Promise<InstanceStage> {
+    const layouts = {
+      resolve: computeLayout(device, 'resolve', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']),
+      springs: computeLayout(device, 'resolve springs', ['uniform', 'read', 'read', 'read', 'read', 'read', 'rw']),
+      cull: groupLayout(device, 'cull', COMPUTE, [B.uniform, B.uniform, B.read, B.rw, B.rw, B.rw, B.rw]),
+    };
+    const cull = (entryPoint: string): Promise<GPUComputePipeline> =>
+      createKernel(device, { label: `cull ${entryPoint}`, code: renderWgsl('cull'), entryPoint, layouts: [layouts.cull], defines: CULL_DEFINES });
+    const [resolve, springs, classify, args, scatter] = await Promise.all([
+      createKernel(device, { label: 'resolve', code: renderWgsl('resolve'), layouts: [layouts.resolve] }),
+      createKernel(device, { label: 'resolve springs', code: renderWgsl('resolve_springs'), layouts: [layouts.springs] }),
+      cull('classify'), cull('args'), cull('scatter'),
+    ]);
+    return new InstanceStage(device, frame, palette, layouts, { resolve, springs, classify, args, scatter });
+  }
+
+  setWorld(world: RenderWorld | null): void {
+    if (!world) { this.groups = null; return; }
+    const { device, frame, layouts } = this;
+    const springCapacity = world.springs ? Math.floor(world.springs.size / (SPRING_WORDS * 4)) : 0;
+    const capacity = Math.max(1, Math.floor(world.visuals.size / VISUAL_BYTES) + springCapacity);
+    if (this.pool?.capacity !== capacity) {
+      this.releasePool();
+      const make = (label: string, size: number): GPUBuffer =>
+        device.createBuffer({ label, size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      this.pool = {
+        capacity,
+        insts: make('instances', capacity * INST_BYTES),
+        codes: make('cull codes', capacity * 4),
+        list: make('visible instances', capacity * VIEWS * 4),
+      };
+    }
+    const { insts, codes, list } = this.pool;
+    this.groups = {
+      resolve: bind(device, layouts.resolve, [frame, this.palette, world.visuals, world.materials, world.posesPrev, world.posesCurr, world.bodies, world.bodyInfo, insts]),
+      springs: world.springs ? bind(device, layouts.springs, [frame, world.springs, world.materials, world.posesPrev, world.posesCurr, world.bodies, insts]) : null,
+      cull: bind(device, layouts.cull, [frame, this.meshInfo, insts, codes, this.counts, this.draws, list]),
+      draw: bind(device, this.drawLayout, [frame, insts, list, this.draws]),
+    };
+  }
+
+  encodeCulling(enc: GPUCommandEncoder, visualCount: number, springCount: number, timestampWrites?: GPUComputePassTimestampWrites): void {
+    enc.clearBuffer(this.counts);
+    const pass = enc.beginComputePass({ label: 'cull', timestampWrites });
+    if (this.groups) {
+      const total = visualCount + springCount;
+      const run = (kernel: GPUComputePipeline, bindGroup: GPUBindGroup, items: number): void => {
+        if (items <= 0) return;
+        pass.setPipeline(kernel);
+        pass.setBindGroup(0, bindGroup);
+        pass.dispatchWorkgroups(Math.ceil(items / 64));
+      };
+      run(this.kernels.resolve, this.groups.resolve, visualCount);
+      if (this.groups.springs) run(this.kernels.springs, this.groups.springs, springCount);
+      run(this.kernels.classify, this.groups.cull, total);
+      run(this.kernels.args, this.groups.cull, 1);
+      run(this.kernels.scatter, this.groups.cull, total);
+    }
+    pass.end();
+  }
+
+  draw(pass: GPURenderPassEncoder, view: number, pipelines: InstancePipelines): void {
+    if (!this.groups) return;
+    pass.setBindGroup(0, this.groups.draw);
+    pass.setVertexBuffer(0, this.vertices);
+    pass.setIndexBuffer(this.indices, 'uint16');
+    for (let bucket = 0; bucket < BUCKETS; bucket++) {
+      if (bucket === 0) pass.setPipeline(pipelines.box);
+      if (bucket === 1) pass.setPipeline(pipelines.mesh);
+      const slot = view * BUCKETS + bucket;
+      pass.setBindGroup(1, this.slots, [slot * SLOT_STRIDE]);
+      pass.drawIndexedIndirect(this.draws, slot * DRAW_BYTES);
+    }
+  }
+
+  /** For tests: the buffers behind the draws. */
+  get debug(): { insts: GPUBuffer; list: GPUBuffer; draws: GPUBuffer } | null {
+    return this.pool && { insts: this.pool.insts, list: this.pool.list, draws: this.draws };
+  }
+
+  private releasePool(): void {
+    this.pool?.insts.destroy(); this.pool?.codes.destroy(); this.pool?.list.destroy();
+    this.pool = null;
+  }
+
+  destroy(): void {
+    this.releasePool();
+    for (const b of [this.vertices, this.indices, this.meshInfo, this.slotBuffer, this.counts, this.draws]) b.destroy();
+  }
+}

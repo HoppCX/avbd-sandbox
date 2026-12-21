@@ -1,0 +1,48 @@
+// The one place that decides how large a penalty stiffness starts, decays and grows (Eq. 10, 12, 16, 19).
+// The rule is specified in docs/ARCHITECTURE.md, "Units of k and beta"; docs/NUMERICS.md has the experiments behind it.
+// Uses the global `params: Params`. The $ constants come from NUMERICS in src/sim/defaults.ts, which the CPU solver shares.
+
+const REF_ACCELERATION: f32 = $REF_ACCELERATION;
+const RAMP_LENGTH: f32 = $RAMP_LENGTH;
+const CONTACT_WARM_CAP: f32 = $CONTACT_WARM_CAP;
+const JOINT_WARM_CAP: f32 = $JOINT_WARM_CAP;
+/// "Bounding the Dual Variables" (Sec. 4), N or N m.
+const LAMBDA_MAX: f32 = $LAMBDA_MAX;
+
+fn vbdMode() -> bool { return (params.flags & PF_VBD) != 0u; }
+
+/// Stiffness at which the force `load` causes an error of REF_ACCELERATION h^2.
+fn loadUnit(load: f32) -> f32 { return abs(load) * params.invDt * params.invDt / REF_ACCELERATION; }
+
+/// Eq. 19 for a hard row. `unit` is its base unit S raised by the load it carried in the previous step.
+fn warmHard(k: f32, unit: f32, cap: f32) -> f32 {
+  if (vbdMode()) { return params.vbdStiffness; }
+  return min(params.kMax, max(params.kStart * unit, min(params.gamma * k, cap * unit)));
+}
+
+/// Eq. 19 for a row of finite stiffness k*.
+fn warmSoft(k: f32, unit: f32, kStar: f32) -> f32 {
+  if (vbdMode()) { return kStar; }
+  return min(kStar, max(params.kStart * unit, params.gamma * k));
+}
+
+/// Eq. 12. `c` is the error of the row in metres, radians or volume strain.
+fn rampHard(k: f32, unit: f32, c: f32) -> f32 {
+  return min(params.kMax, k + params.beta * unit * abs(c) / RAMP_LENGTH);
+}
+
+/// Eq. 16.
+fn rampSoft(k: f32, unit: f32, c: f32, kStar: f32) -> f32 { return min(kStar, rampHard(k, unit, c)); }
+
+/// Eq. 19: alpha is applied too, so the push that repairs old error is not carried into the next step.
+fn warmLambda() -> f32 {
+  if (vbdMode()) { return 0.0; }
+  return stepAlpha() * params.gamma;
+}
+
+/// Eq. 18. With post-stabilisation the main solve only prevents new error (Section 6). Plain VBD has no multiplier that would
+/// hold what regularisation ignores, so it always sees the full error.
+fn stepAlpha() -> f32 {
+  if (vbdMode()) { return 0.0; }
+  return select(params.alpha, 1.0, (params.flags & PF_POST_STABILIZE) != 0u);
+}

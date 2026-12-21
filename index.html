@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>AVBD Sandbox</title>
+    <meta name="description" content="A physics laboratory in the browser: Augmented Vertex Block Descent (SIGGRAPH 2025) running entirely on the GPU through WebGPU." />
+    <meta name="theme-color" content="#f4f1ea" />
+    <meta property="og:title" content="AVBD Sandbox" />
+    <meta property="og:description" content="Augmented Vertex Block Descent, alive: stacks, chains, cloth and machines solved on your GPU." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <style>
+      /* The page colour before the stylesheet arrives, so that night readers are not flashed. */
+      html { background: #f4f1ea; color: #1c1b18; }
+      @media (prefers-color-scheme: dark) { html { background: #10172a; color: #ece7da; } }
+      noscript { position: fixed; inset: 0; display: grid; place-items: center; font: 1.25rem/1.4 serif; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" tabindex="-1" aria-label="Simulation"></canvas>
+    <div id="ui"></div>
+    <noscript>AVBD Sandbox is a physics simulation and needs JavaScript.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

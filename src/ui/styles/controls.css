@@ -1,0 +1,100 @@
+.icon { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon .dot { fill: currentColor; stroke: none; }
+
+/* Text buttons look like the links of a printed page that happen to work. */
+.link {
+  display: inline-flex; align-items: center; gap: 7px; min-height: var(--hit);
+  text-decoration: underline; text-decoration-color: var(--rule-strong); text-decoration-thickness: 1px; text-underline-offset: 3px;
+  transition: text-decoration-color 0.12s, color 0.12s;
+}
+.link:hover:not(:disabled) { color: var(--accent); text-decoration-color: currentColor; }
+.link:disabled { color: var(--ink-3); text-decoration: none; }
+.link kbd { display: inline-block; }
+.link kbd, .tip kbd { color: var(--ink-3); font-family: var(--mono); font-size: 0.8125rem; }
+
+.button { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px 0 12px; border: 1px solid var(--ink); }
+.button:hover { background: var(--ink); color: var(--page); }
+
+.icon-button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 40px; height: 40px; transition: color 0.12s;
+}
+.icon-button:hover { color: var(--accent); }
+.icon-button:active .icon { transform: translateY(1px); }
+.icon-button:disabled { color: var(--rule-strong); }
+
+.tip {
+  position: absolute; z-index: 30; left: 50%; translate: -50% 0; display: flex; gap: 8px; align-items: baseline; padding: 3px 9px 4px;
+  background: var(--ink); color: var(--page); font: 400 var(--t-small) / 1.35 var(--sans); white-space: nowrap;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.1s, visibility 0.1s;
+}
+.tip kbd { color: inherit; opacity: 0.75; }
+.tip-above .tip { bottom: calc(100% + 7px); }
+.tip-below .tip { top: calc(100% + 5px); }
+@media (hover: hover) {
+  .icon-button:hover .tip { opacity: 1; visibility: visible; transition-delay: 0.35s; }
+}
+.icon-button:focus-visible .tip { opacity: 1; visibility: visible; }
+.icon-button[aria-expanded='true'] .tip { opacity: 0; visibility: hidden; }
+
+/* Slider: a hairline, a tick at the paper's value, and a coloured stretch that shows how far one has strayed from it. */
+.slider { position: relative; height: var(--hit); --w: calc(100% - 12px); }
+.slider input {
+  position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+  appearance: none; touch-action: pan-y;
+}
+.slider input::-webkit-slider-thumb { appearance: none; width: 12px; height: 28px; }
+.slider input::-moz-range-thumb { width: 12px; height: 28px; border: 0; }
+.slider > div { position: absolute; top: 50%; pointer-events: none; }
+.slider-track { left: 6px; right: 6px; height: 1px; background: var(--rule-strong); }
+.slider-change {
+  height: 2px; margin-top: -0.5px; background: var(--accent);
+  left: calc(6px + var(--w) * min(var(--at), var(--mark))); width: calc(var(--w) * (max(var(--at), var(--mark)) - min(var(--at), var(--mark))));
+}
+.slider-mark { left: calc(6px + var(--w) * var(--mark)); width: 1px; height: 9px; margin: -4px 0 0 -0.5px; background: var(--ink-2); }
+.slider-thumb {
+  left: calc(6px + var(--w) * var(--at)); width: 11px; height: 11px; margin: -5px 0 0 -5.5px;
+  border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--slip); transition: scale 0.12s;
+}
+.slider:hover .slider-thumb { scale: 1.2; }
+.slider input:active ~ .slider-thumb { background: var(--accent); }
+.slider input:focus-visible ~ .slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.number { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 4px; font-family: var(--mono); font-size: 0.9375rem; letter-spacing: -0.045em; }
+.number input {
+  width: 4.6em; padding: 1px 2px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: none; text-align: right;
+}
+.number input:hover { border-bottom-color: var(--rule-strong); }
+.number input:focus { outline: 0; border-bottom-color: var(--accent); }
+.number .unit { letter-spacing: 0; font-size: var(--t-small); color: var(--ink-3); font-family: var(--sans); white-space: nowrap; }
+
+.check { display: flex; align-items: center; gap: 9px; min-height: var(--hit); cursor: pointer; }
+.check input { position: absolute; opacity: 0; width: 14px; height: 14px; }
+.check-box { flex: none; display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--ink-2); }
+.check-box svg { fill: none; stroke: var(--on-accent); stroke-width: 2; opacity: 0; }
+.check:hover .check-box { border-color: var(--accent); }
+.check input:checked + .check-box { background: var(--accent); border-color: var(--accent); }
+.check input:checked + .check-box svg { opacity: 1; }
+.check input:focus-visible + .check-box { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Radio buttons as a row of words; the chosen one is underscored in the second colour. */
+.choices { display: flex; flex-wrap: wrap; column-gap: 16px; }
+.choice { position: relative; display: inline-flex; align-items: center; min-height: var(--hit); color: var(--ink-2); cursor: pointer; }
+.choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.choice > span { padding: 1px 0; border-bottom: 2px solid transparent; }
+.choice:hover { color: var(--ink); }
+.choice.is-on { color: var(--ink); }
+.choice.is-on > span { border-bottom-color: var(--accent); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.choices-tiles { flex-wrap: nowrap; column-gap: 0; border: 1px solid var(--rule); }
+.choices-tiles .choice { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; padding: 8px 2px 5px; font-size: var(--t-small); }
+.choices-tiles .choice + .choice { border-left: 1px solid var(--rule); }
+
+.field { display: grid; grid-template-columns: 68px 1fr 100px; align-items: center; column-gap: 10px; }
+.field .number input { flex: 1; min-width: 0; }
+.field .number .unit { width: 36px; }
+
+.key-line { display: inline-block; flex: none; width: 14px; height: 3px; }
+.ref { color: var(--ink-3); font-family: var(--serif); font-size: var(--t-small); text-align: right; white-space: nowrap; }
+.aside { color: var(--ink-2); font-size: var(--t-small); }

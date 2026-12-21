@@ -30,7 +30,7 @@ export function bvhNodeCount(leaves: number): number {
 }
 
 export interface CapacityHints {
-  /** Average candidate pairs / manifolds per collider. Defaults suit dense piles of boxes. */
+  /** Average candidate pairs / manifolds per collider. Defaults suit dense piles of boxes: a grid of touching cubes has 13 pairs each. */
   pairsPerCollider?: number;
   manifoldsPerCollider?: number;
 }
@@ -47,7 +47,7 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
     colliders,
     planes: Math.max(1, scene.colliders.length - solid),
     joints, springs, tets,
-    pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 10))), 2),
+    pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 16))), 2),
     manifolds,
     staticAdjacency: 2 * joints + 2 * springs + 4 * tets,
     bvhLeaves: nextPow4(colliders),
@@ -105,7 +105,7 @@ export class WorldBuffers {
     this.velocities = make('velocities', caps.bodies * VELOCITY_WORDS);
     this.bodies = make('bodies', caps.bodies * BODY_WORDS);
     this.colliders = make('colliders', caps.colliders * COLLIDER_WORDS);
-    this.planes = make('planes', caps.planes * COLLIDER_WORDS);
+    this.planes = make('planes', caps.planes * COLLIDER_WORDS, S | GPUBufferUsage.UNIFORM);
     this.aabbs = make('aabbs', caps.colliders * AABB_WORDS);
     this.keys = make('keys', caps.bvhLeaves);
     this.leaves = make('leaves', caps.bvhLeaves);

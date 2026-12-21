@@ -1,5 +1,6 @@
 // The scene contract. A SceneDesc is plain data: every solver (GPU, CPU reference, lab baselines) and the
 // renderer consume the same description. Units are SI: metres, kilograms, seconds, newtons, radians. +Y is up.
+import type { FieldEvent } from '../sim/types.ts';
 
 export type Vec3 = [number, number, number];
 /** x, y, z, w */
@@ -205,6 +206,8 @@ export interface SceneRuntime {
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
   setMotorSpeed(joint: number, speed: number): void;
   spawn(spec: SpawnSpec): void;
+  /** One-off velocity change to everything in a sphere. Calling it every tick with strength = a dt gives a steady wind. */
+  field(event: FieldEvent): void;
   /** -1..1 values from WASD / arrows / on-screen pad. */
   readonly input: { x: number; y: number; action: boolean };
 }
@@ -261,6 +264,8 @@ export interface SceneDef {
   caption: string;
   /** What to try with the mouse / keys. */
   hint?: string;
+  /** Keys the scene's script reads through SceneRuntime.input: 'w', 'a', 's', 'd' to steer, ' ' for its action. */
+  keys?: readonly string[];
   options?: SceneOption[];
   build(options: Record<string, number>): SceneDesc;
 }

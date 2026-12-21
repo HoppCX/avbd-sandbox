@@ -1,0 +1,58 @@
+// One set of line icons on a 24-unit grid: 1.5 stroke, round joins, drawn like the small diagrams in a mechanics text.
+// Filled dots mark bodies and points of contact; dashes mark motion or something that is about to go.
+import type { ComponentChildren, JSX } from 'preact';
+
+const art = {
+  play: <path d="M8 5.2v13.6L19 12z" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.4" />,
+  step: <><path d="M6 5.8v12.4L15 12z" /><path d="M18.2 5.5v13" stroke-width="2" /></>,
+  reset: <><path d="M5.2 13.2a7 7 0 1 0 1.9-6" /><path d="M6.6 3.2 6.8 7.6l4.3-.4" /></>,
+
+  // An open hand, seen from the back.
+  grab: <path d="M8.2 13.4V6.6a1.45 1.45 0 0 1 2.9 0v4.6M11.1 10.8V5a1.45 1.45 0 0 1 2.9 0v5.9M14 10.9V6.2a1.4 1.4 0 0 1 2.8 0v5.2M16.8 11V8.6a1.3 1.3 0 0 1 2.6 0v5.6c0 4-2.5 6.6-6.2 6.6-2.9 0-4.6-1.2-6-3.6l-2.6-4.6c-.9-1.6 1-2.9 2.2-1.5l1.4 1.7" />,
+  throw: <><path d="M3.6 19.2C5.4 11.4 9.6 7 15.4 6.2" stroke-dasharray="2.6 2.6" /><circle cx="18.2" cy="6.8" r="2.9" /><path d="M3.6 19.2h5" /></>,
+  spawn: <><path d="m10.4 7.2 6.2 3.4v6.8l-6.2 3.4-6.2-3.4v-6.8z" /><path d="m4.2 10.6 6.2 3.4 6.2-3.4M10.4 14v6.8" /><path d="M18.6 2.8v5.6M15.8 5.6h5.6" /></>,
+  cut: <><circle cx="6.4" cy="7" r="2.6" /><circle cx="6.4" cy="17" r="2.6" /><path d="m8.6 8.4 11.6 8.2M8.6 15.6l11.6-8.2" /></>,
+  link: <><circle cx="6" cy="17.4" r="2.8" /><circle cx="18" cy="6.6" r="2.8" /><path d="m8.2 15.5 7.6-7" /></>,
+  remove: <><path d="M5 5h14v14H5z" stroke-dasharray="2.8 2.8" stroke-dashoffset="1.4" /><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" /></>,
+
+  blast: <><circle cx="12" cy="12" r="1.7" class="dot" /><path d="M12 7.6V3.2M12 20.8v-4.4M16.4 12h4.4M3.2 12h4.4M15.2 8.8l2.4-2.4M6.4 17.6l2.4-2.4M15.2 15.2l2.4 2.4M6.4 6.4l2.4 2.4" /></>,
+  attract: <><circle cx="12" cy="12" r="1.7" class="dot" /><path d="M12 3v4.8M10.2 6.2 12 8l1.8-1.8M12 21v-4.8M10.2 17.8 12 16l1.8 1.8M3 12h4.8M6.2 10.2 8 12l-1.8 1.8M21 12h-4.8M17.8 10.2 16 12l1.8 1.8" /></>,
+  vortex: <path d="M12 12c.2-1.5 2.6-1.4 2.8.5.2 2.3-2.2 3.6-4.2 3-2.8-.8-3.7-4-2.3-6.4 1.8-3 6-3.6 8.7-1.3 3.3 2.8 3.3 8-.2 11.2" />,
+  wind: <path d="M3.4 9.2h10.2a2.4 2.4 0 1 0-2.3-3.1M3.4 13h14.2a2.5 2.5 0 1 1-2.4 3.3M3.4 16.8h7" />,
+
+  box: <path d="m12 3.8 7.2 4v8.4l-7.2 4-7.2-4V7.8zM4.8 7.8l7.2 4 7.2-4M12 11.8v8.4" />,
+  sphere: <><circle cx="12" cy="12" r="8" /><path d="M4.2 13.4c3.8 2.9 11.8 2.9 15.6 0" /></>,
+  capsule: <><path d="M7.5 8.3a4.5 4.5 0 0 1 9 0v7.4a4.5 4.5 0 0 1-9 0z" /><path d="M7.5 9.4c2 1.5 7 1.5 9 0" /></>,
+
+  ball: <><circle cx="5.6" cy="12" r="2.6" /><circle cx="18.4" cy="12" r="2.6" /><path d="M8.2 12h2M13.8 12h2" /><circle cx="12" cy="12" r="1.7" class="dot" /></>,
+  weld: <><path d="M3.6 8h8.4v8H3.6zM12 8h8.4v8H12z" /><path d="m10.2 10 3.6 1.4-3.6 1.3 3.6 1.3" /></>,
+  rope: <><circle cx="5" cy="7" r="1.7" class="dot" /><circle cx="19" cy="7" r="1.7" class="dot" /><path d="M5.6 8.4c2 9.4 10.8 9.4 12.8 0" /></>,
+  spring: <path d="M3 12h2.6l1.5-4.2 3 8.4 3-8.4 3 8.4 1.6-4.2H21" />,
+
+  plates: <path d="M4 5h6.6v6H4zM4 14.4h6.6M4 17h6.6M4 19.6h4.2M13.4 5H20v6h-6.6zM13.4 14.4H20M13.4 17H20M13.4 19.6h4.2" />,
+  tune: <><path d="M4 7.4h8.2M17 7.4h3M4 16.6h3M11.8 16.6H20" /><circle cx="14.6" cy="7.4" r="2.3" /><circle cx="9.4" cy="16.6" r="2.3" /></>,
+  share: <><path d="M13 5.2h6v6M18.6 5.6l-8 8" /><path d="M10.4 6.6H5.2v12.2h12.2v-5.2" /></>,
+  camera: <><path d="M3.6 7.8h4l1.6-2.4h5.6l1.6 2.4h4v11H3.6z" /><circle cx="12" cy="13" r="3.4" /></>,
+  record: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.2" class="dot" /></>,
+  stop: <><circle cx="12" cy="12" r="8" /><path d="M9.2 9.2h5.6v5.6H9.2z" class="dot" /></>,
+  help: <><path d="M8.8 9.2c0-4.3 6.6-4.1 6.6-.2 0 2.6-3.3 2.7-3.3 5.4" /><circle cx="12.1" cy="18" r="1.1" class="dot" /></>,
+  search: <><circle cx="10.6" cy="10.6" r="5.8" /><path d="m15 15 5 5" /></>,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
+  prev: <path d="m14.6 5.6-6.4 6.4 6.4 6.4" />,
+  next: <path d="m9.4 5.6 6.4 6.4-6.4 6.4" />,
+  up: <path d="m5.6 14.6 6.4-6.4 6.4 6.4" />,
+  down: <path d="m5.6 9.4 6.4 6.4 6.4-6.4" />,
+  expand: <path d="M13.6 5H19v5.4M19 5l-6.2 6.2M10.4 19H5v-5.4M5 19l6.2-6.2" />,
+  shrink: <path d="M19 10.6h-5.6V5M13.4 10.6 19.4 4.6M5 13.4h5.6V19M10.6 13.4l-6 6" />,
+} satisfies Record<string, ComponentChildren>;
+
+export type IconName = keyof typeof art;
+
+export function Icon({ name, size = 22 }: { name: IconName; size?: number }): JSX.Element {
+  return (
+    <svg class="icon" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">
+      {art[name]}
+    </svg>
+  );
+}

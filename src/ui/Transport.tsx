@@ -1,0 +1,174 @@
+import type { ComponentChildren, JSX } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { SPAWN_MATERIALS, SPEEDS, type SpawnMaterialId, type Speed, type ToolId, type ToolOptions } from '../app/state.ts';
+import { useUi } from './context.ts';
+import { Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
+import type { IconName } from './icons.tsx';
+import { linearScale, logScale, type Scale } from './scales.ts';
+
+interface ToolInfo {
+  id: ToolId;
+  name: string;
+  shortcut: string;
+  /** What to do with it. Also the instruction in the options slip. */
+  use: string;
+}
+
+const TOOLS: readonly ToolInfo[] = [
+  { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly.' },
+  { id: 'throw', name: 'Throw', shortcut: 'T', use: 'Click to launch a ball from the camera towards the pointer.' },
+  { id: 'spawn', name: 'Spawn', shortcut: 'S', use: 'Click a surface to set a body on it. Hold to pour.' },
+  { id: 'blast', name: 'Blast', shortcut: 'B', use: 'Click to push, pull or stir everything inside the radius.' },
+  { id: 'cut', name: 'Cut', shortcut: 'X', use: 'Drag across cloth, ropes, springs and joints to sever them.' },
+  { id: 'link', name: 'Link', shortcut: 'L', use: 'Drag from one body to another, or to empty space to pin it there.' },
+  { id: 'remove', name: 'Remove', shortcut: 'Del', use: 'Click a body to take it out of the scene.' },
+];
+
+/** 1/8 as a proper case fraction: the fonts have no single glyph for it. */
+export function SpeedLabel({ speed }: { speed: Speed }): JSX.Element {
+  if (speed >= 1) return <>{speed}<span class="times">×</span></>;
+  return <><span class="fraction"><sup>1</sup>⁄<sub>{1 / speed}</sub></span><span class="times">×</span></>;
+}
+
+export function Transport(): JSX.Element {
+  const { state, actions } = useUi();
+  const { ui } = state;
+  const playing = state.playing.value;
+  const tool = state.tool.value;
+  const open = ui.toolOptionsOpen.value;
+  const dock = useRef<HTMLDivElement>(null);
+
+  const choose = (id: ToolId) => {
+    ui.toolOptionsOpen.value = id === tool ? !open : true;
+    actions.setTool(id);
+  };
+
+  return (
+    <div class="transport slip" ref={dock}>
+      <div class="transport-time" role="group" aria-label="Time">
+        <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} shortcut={state.sceneKeys.value.includes(' ') ? 'K' : 'Space'} class="is-primary" onClick={() => actions.togglePlay()} />
+        <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />
+        <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
+        <SpeedControl />
+      </div>
+      <div class="transport-tools" role="group" aria-label="Tools">
+        {TOOLS.map((t) => (
+          <IconButton
+            key={t.id} icon={t.id === 'blast' ? state.toolOptions.value.blast.kind : t.id} label={t.name} shortcut={t.shortcut}
+            pressed={t.id === tool} expanded={t.id === tool && open} onClick={() => choose(t.id)}
+          >
+            <span class="tool-name">{t.name}</span>
+          </IconButton>
+        ))}
+      </div>
+      {open && <ToolSlip key={tool} info={TOOLS.find((t) => t.id === tool)!} dock={dock} />}
+    </div>
+  );
+}
+
+/** A native select: five rarely changed values, and it works everywhere. The label over it shows the fraction. */
+function SpeedControl(): JSX.Element {
+  const { state, actions } = useUi();
+  const speed = state.speed.value;
+  return (
+    <label class="speed icon-button tip-above">
+      <SpeedLabel speed={speed} />
+      <select
+        aria-label="Speed" value={String(speed)}
+        onChange={(e) => {
+          const chosen = SPEEDS.find((s) => String(s) === e.currentTarget.value);
+          if (chosen) actions.setSpeed(chosen);
+        }}
+      >
+        {SPEEDS.map((s) => <option key={s} value={String(s)}>{s < 1 ? `1/${1 / s} speed` : s === 1 ? 'Real time' : 'Double speed'}</option>)}
+      </select>
+      <span class="tip" aria-hidden="true">Speed</span>
+    </label>
+  );
+}
+
+function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElement | null } }): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  // Sit above the tool's own button, without leaving the dock.
+  useLayoutEffect(() => {
+    const button = dock.current?.querySelector<HTMLElement>('.transport-tools [aria-pressed="true"]');
+    const slip = ref.current;
+    if (!button || !slip || !dock.current) return;
+    const box = dock.current.getBoundingClientRect();
+    const target = button.getBoundingClientRect();
+    const centred = target.left + target.width / 2 - box.left - slip.offsetWidth / 2;
+    slip.style.left = `${Math.max(-1, Math.min(centred, box.width - slip.offsetWidth - 1))}px`;
+  }, []);
+  return (
+    <div class="tool-slip slip" ref={ref} role="group" aria-label={`${info.name} options`}>
+      <h3>{info.name}</h3>
+      <p>{info.use}</p>
+      <ToolForm tool={info.id} />
+    </div>
+  );
+}
+
+function Field({ label, value, scale, unit, onChange }: { label: string; value: number; scale: Scale; unit: string; onChange(value: number): void }): JSX.Element {
+  return (
+    <div class="field">
+      <span class="field-name">{label}</span>
+      <Slider label={label} value={value} scale={scale} onChange={onChange} />
+      <NumberField label={label} value={value} scale={scale} onChange={onChange} unit={unit} />
+    </div>
+  );
+}
+
+const SPEED_SCALE = linearScale(1, 100, 1);
+const MASS_SCALE = logScale(0.1, 50_000);
+const SIZE_SCALE = logScale(0.05, 5);
+const DENSITY_SCALE = logScale(10, 20_000);
+const RADIUS_SCALE = logScale(0.2, 50);
+const STRENGTH_SCALE = logScale(0.5, 100);
+
+const shapes: readonly Choice<ToolOptions['spawn']['shape']>[] = [
+  { value: 'box', label: 'Box', icon: 'box' }, { value: 'sphere', label: 'Sphere', icon: 'sphere' }, { value: 'capsule', label: 'Capsule', icon: 'capsule' },
+];
+const fields: readonly Choice<ToolOptions['blast']['kind']>[] = [
+  { value: 'blast', label: 'Blast', icon: 'blast' }, { value: 'attract', label: 'Attract', icon: 'attract' },
+  { value: 'vortex', label: 'Vortex', icon: 'vortex' }, { value: 'wind', label: 'Wind', icon: 'wind' },
+];
+const links: readonly Choice<ToolOptions['link']['kind']>[] = ([['ball', 'Ball'], ['weld', 'Weld'], ['rope', 'Rope'], ['spring', 'Spring']] as const)
+  .map(([value, label]) => ({ value, label, icon: value satisfies IconName }));
+const materials = (Object.keys(SPAWN_MATERIALS) as SpawnMaterialId[]).map((value) => ({ value, label: SPAWN_MATERIALS[value].label }));
+
+function ToolForm({ tool }: { tool: ToolId }): ComponentChildren {
+  const { state, actions } = useUi();
+  const all = state.toolOptions.value;
+  switch (tool) {
+    case 'throw':
+      return (
+        <>
+          <Field label="Speed" value={all.throw.speed} scale={SPEED_SCALE} unit="m/s" onChange={(speed) => actions.setToolOptions('throw', { speed })} />
+          <Field label="Mass" value={all.throw.mass} scale={MASS_SCALE} unit="kg" onChange={(mass) => actions.setToolOptions('throw', { mass })} />
+        </>
+      );
+    case 'spawn':
+      return (
+        <>
+          <Choices look="tiles" label="Shape" value={all.spawn.shape} choices={shapes} onChange={(shape) => actions.setToolOptions('spawn', { shape })} />
+          <Choices label="Material" value={all.spawn.material} choices={materials} onChange={(material) => actions.setToolOptions('spawn', { material, density: SPAWN_MATERIALS[material].density })} />
+          <Field label="Size" value={all.spawn.size} scale={SIZE_SCALE} unit="m" onChange={(size) => actions.setToolOptions('spawn', { size })} />
+          <Field label="Density" value={all.spawn.density} scale={DENSITY_SCALE} unit="kg/m³" onChange={(density) => actions.setToolOptions('spawn', { density })} />
+        </>
+      );
+    case 'blast':
+      return (
+        <>
+          <Choices look="tiles" label="Field" value={all.blast.kind} choices={fields} onChange={(kind) => actions.setToolOptions('blast', { kind })} />
+          <Field label="Radius" value={all.blast.radius} scale={RADIUS_SCALE} unit="m" onChange={(radius) => actions.setToolOptions('blast', { radius })} />
+          <Field label="Strength" value={all.blast.strength} scale={STRENGTH_SCALE} unit="m/s" onChange={(strength) => actions.setToolOptions('blast', { strength })} />
+        </>
+      );
+    case 'link':
+      return <Choices look="tiles" label="Kind of link" value={all.link.kind} choices={links} onChange={(kind) => actions.setToolOptions('link', { kind })} />;
+    case 'grab':
+    case 'cut':
+    case 'remove':
+      return null;
+  }
+}

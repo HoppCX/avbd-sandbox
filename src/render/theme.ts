@@ -1,0 +1,91 @@
+// The two studio set-ups. Everything the page needs to blend with the canvas is exported from here.
+
+import type { Vec3 } from '../scene/types.ts';
+import { hexToLinear, toneMapInverse, type Rgb } from './color.ts';
+import { normalize } from './math.ts';
+import type { ThemeName } from './types.ts';
+
+export interface Theme {
+  /** The void at and below the horizon: the page background should use exactly this. */
+  background: string;
+  /** The void towards the zenith. */
+  backgroundTop: string;
+  /** Drafting ink: grid lines, and a text colour that belongs with the picture. */
+  ink: string;
+  /** Hover outline and tool accents. */
+  accent: string;
+  lighting: Lighting;
+}
+
+/** Radiances are relative to a white matte surface facing the light, so they multiply albedo directly. */
+export interface Lighting {
+  /** Unit vector towards the key light. */
+  sun: Vec3;
+  /** Tangent of the light's angular radius: how fast shadows soften with distance from the caster. */
+  sunTan: number;
+  sunColor: Rgb;
+  sky: Rgb;
+  /** Ambient arriving from the horizon. */
+  side: Rgb;
+  /** Light bounced up from the lit ground. */
+  bounce: Rgb;
+  /** Radiance of the ground in full light at the middle of the pool. */
+  ground: Rgb;
+  /** Radii of the pool of light on the ground, in multiples of the camera's focus distance. */
+  pool: [number, number];
+  /** Strength of the ink grid. */
+  grid: number;
+  bloom: number;
+}
+
+const sunDir = (azimuthDeg: number, elevationDeg: number): Vec3 => {
+  const a = (azimuthDeg * Math.PI) / 180, e = (elevationDeg * Math.PI) / 180;
+  return normalize([Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
+};
+
+const DAY_BACKGROUND = '#f4f1ea';
+const NIGHT_BACKGROUND = '#10172a';
+
+export const THEMES: Readonly<Record<ThemeName, Theme>> = {
+  day: {
+    background: DAY_BACKGROUND,
+    backgroundTop: '#e9e6df',
+    ink: '#3a4256',
+    accent: '#d2553a',
+    lighting: {
+      sun: sunDir(-42, 47),
+      sunTan: 0.055,
+      sunColor: [1.0, 0.925, 0.815],
+      sky: [0.43, 0.455, 0.5],
+      side: [0.34, 0.35, 0.375],
+      bounce: [0.37, 0.35, 0.315],
+      ground: toneMapInverse(hexToLinear(DAY_BACKGROUND)),
+      pool: [4, 14],
+      grid: 0.42,
+      bloom: 0.05,
+    },
+  },
+  night: {
+    background: NIGHT_BACKGROUND,
+    backgroundTop: '#0a0f1e',
+    ink: '#8fa3cc',
+    accent: '#ffb45e',
+    lighting: {
+      sun: sunDir(-58, 44),
+      sunTan: 0.05,
+      sunColor: [1.42, 1.06, 0.68],
+      sky: [0.075, 0.105, 0.18],
+      side: [0.05, 0.07, 0.125],
+      bounce: [0.06, 0.06, 0.075],
+      ground: [0.044, 0.056, 0.098],
+      pool: [0.25, 2.3],
+      grid: 0.2,
+      bloom: 0.09,
+    },
+  },
+};
+
+/** Scene radiance of the void colours: the tone curve maps them back to the exact page colour at exposure 1. */
+export function voidRadiance(theme: Theme): { low: Rgb; high: Rgb } {
+  return { low: toneMapInverse(hexToLinear(theme.background)), high: toneMapInverse(hexToLinear(theme.backgroundTop)) };
+}

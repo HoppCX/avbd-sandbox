@@ -27,6 +27,29 @@ fn qdiff(a: vec4f, b: vec4f) -> vec3f {
 fn qadd(q: vec4f, dw: vec3f) -> vec4f {
   return normalize(q + 0.5 * qmul(vec4f(dw, 0.0), q));
 }
+/// Exact rotation vector of a * b^-1 (shortest arc). qdiff is 2 sin(t/2) instead of t, which drains spin from fast rotors.
+/// WGSL guarantees only 4096 ulp for atan2 and 2^-11 for sin, so the usual range has its own series: t = 4 atan(tan(t/4)).
+fn qlog(a: vec4f, b: vec4f) -> vec3f {
+  let d = qmul(a, qconj(b));
+  let v = select(d.xyz, -d.xyz, d.w < 0.0) / (1.0 + abs(d.w));
+  let t = dot(v, v);
+  if (t < 0.16) {
+    return v * (4.0 + t * (-4.0 / 3.0 + t * (4.0 / 5.0 + t * (-4.0 / 7.0 + t * (4.0 / 9.0 + t * (-4.0 / 11.0 + t * (4.0 / 13.0)))))));
+  }
+  let r = sqrt(t);
+  return v * (4.0 * atan(r) / r);
+}
+/// Rotates q by the world rotation vector w, exactly for any angle.
+fn qexp(q: vec4f, w: vec3f) -> vec4f {
+  let x = 0.25 * dot(w, w);
+  if (x < 2.0) {
+    let s = 0.5 + x * (-1.0 / 12.0 + x * (1.0 / 240.0 + x * (-1.0 / 10080.0 + x * (1.0 / 725760.0))));
+    let c = 1.0 + x * (-0.5 + x * (1.0 / 24.0 + x * (-1.0 / 720.0 + x * (1.0 / 40320.0 + x * (-1.0 / 3628800.0)))));
+    return normalize(qmul(vec4f(w * s, c), q));
+  }
+  let half_angle = sqrt(x);
+  return normalize(qmul(vec4f(w * (0.5 * sin(half_angle) / half_angle), cos(half_angle)), q));
+}
 /// Orthonormal tangent for a unit normal; continuous except near n = -Y.
 fn tangentOf(n: vec3f) -> vec3f {
   let s = select(-1.0, 1.0, n.y >= 0.0);

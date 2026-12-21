@@ -1,0 +1,68 @@
+#import "types"
+#import "math"
+#import "render/frame"
+
+const VIEW_CAMERA: u32 = 0u;
+const VIEW_CASCADE0: u32 = 1u;
+const VIEW_HIGHLIGHT: u32 = 4u;
+const VIEWS: u32 = 5u;
+const CASCADES: u32 = 3u;
+
+const FF_SHADOWS: u32 = 1u;
+const FF_AO: u32 = 2u;
+const FF_GROUND: u32 = 4u;
+const FF_OUTLINE: u32 = 8u;
+const FF_BLOOM: u32 = 16u;
+
+const MESH_BOX: u32 = 0u;
+const MESH_SPHERE: u32 = 1u;
+const MESH_CAPSULE: u32 = 2u;
+const MESH_CYLINDER: u32 = 4u;
+const MESH_TORUS: u32 = 5u;
+const MESH_COIL: u32 = 6u;
+
+const PI: f32 = 3.14159265;
+
+/// One drawable thing this frame, already interpolated and coloured. Written by resolve.wgsl, read by every later stage.
+struct Inst {
+  p: vec3f,
+  bound: f32,        // bounding radius about p; negative = nothing to draw
+  q: vec4f,
+  dims: vec4f,       // see shapes in geometry.ts; w = per-instance random number 0..1
+  rg: u32,           // linear colour, half floats
+  be: u32,           // blue, emissive
+  surf: u32,         // roughness, metalness, pattern, shape (8 bits each)
+  body: u32,
+}
+
+struct Draw {
+  indexCount: u32, instanceCount: u32, firstIndex: u32, baseVertex: u32, firstInstance: u32,
+  base: u32,         // start of this draw's instance indices in the list
+  _p0: u32, _p1: u32,
+}
+
+struct MaterialData { color: vec3f, roughness: f32, metalness: f32, emissive: f32, pattern: u32, _p: u32 }
+
+/// World point seen at a normalised device position and view depth.
+fn worldAt(ndc: vec2f, depth: f32) -> vec3f {
+  return frame.eye.xyz + (frame.forward.xyz + ndc.x * frame.right.xyz + ndc.y * frame.up.xyz) * depth;
+}
+fn pixelNdc(pixel: vec2f) -> vec2f {
+  let uv = pixel * frame.viewport.zw;
+  return vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+}
+/// Reversed infinite projection: depth = near / viewDepth. The empty background reads as a very large number.
+fn viewDepth(z: f32) -> f32 { return frame.eye.w / max(z, 1e-9); }
+
+fn hash11(n: u32) -> f32 {
+  var x = n * 0x9e3779b9u;
+  x = (x ^ (x >> 16u)) * 0x85ebca6bu;
+  x = (x ^ (x >> 13u)) * 0xc2b2ae35u;
+  return f32((x ^ (x >> 16u)) >> 8u) / 16777216.0;
+}
+
+/// Interpolated pose. Quaternions are blended along the shorter arc and renormalised.
+fn blendPose(a: Pose, b: Pose, t: f32) -> Pose {
+  let q = mix(a.q, select(b.q, -b.q, dot(a.q, b.q) < 0.0), t);
+  return Pose(vec4f(mix(a.p.xyz, b.p.xyz, t), 0.0), q / max(length(q), 1e-9));
+}

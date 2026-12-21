@@ -1,0 +1,117 @@
+// A counterweight trebuchet with a hinge release.
+//
+// The arm is hinged on a frame with a hinged counterweight on its short end. A kinematic block holds the counterweight up
+// until it is drawn aside. The stone rides in a cup beside the tip on a ball joint that breaks above a set force. The
+// force on that joint climbs steadily through the throw, so the breaking force picks the release angle, and with it the
+// range.
+import { SceneBuilder } from '../builder.ts';
+import type { SceneDef, SceneOption, SceneRuntime, Vec3 } from '../types.ts';
+import * as quat from '../../math/quat.ts';
+import { floor, onAction, paint, paints, read } from './common.ts';
+
+const RELEASE: SceneOption = { id: 'release', label: 'Release force (kN)', min: 0.28, max: 0.47, step: 0.01, value: 0.39 };
+
+const PIVOT = 3;
+const LONG = 3.4;
+const SHORT = 1.1;
+/** Depth of the counterweight's centre below its hinge. */
+const HANG = 0.55;
+const COUNTERWEIGHT = 200;
+const STONE = 0.15;
+const STONE_MASS = 6;
+
+export const trebuchet: SceneDef = {
+  id: 'trebuchet',
+  title: 'Trebuchet',
+  category: 'machines',
+  caption: 'A hinged counterweight swings the arm. The joint holding the stone breaks on the way over, and the stone flies on.',
+  hint: 'The arm is loosed after a second and a half, or with Space. A stronger release joint throws farther, toward the next stack.',
+  keys: [' '],
+  options: [RELEASE],
+  build(options) {
+    const release = read(options, RELEASE) * 1000;
+    const b = new SceneBuilder();
+    floor(b, [0.68, 0.7, 0.55], 0.6);
+    const timber = paints(b, ['umber', 'sienna'], { roughness: 0.85, pattern: 1 });
+    const iron = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.8 });
+    const stone = paint(b, 'slate', { roughness: 0.9, pattern: 3 });
+    const rim = paint(b, 'bone', { roughness: 0.7 });
+    const crates = paints(b, ['vermilion', 'bone', 'ochre', 'verdigris'], { roughness: 0.7, pattern: 1 });
+
+    for (const side of [-1, 1]) {
+      const z = side * 0.62;
+      b.box([0.1, PIVOT / 2, 0.08], { at: [0, PIVOT / 2, z], motion: 'static', material: timber[0]! });
+      b.box([1.6, 0.06, 0.08], { at: [0, 0.06, side * 0.82], motion: 'static', material: timber[1]! });
+      b.visual(b.anchorBody(), { type: 'cylinder', radius: 0.09, halfLength: 0.12 }, {
+        pos: [0, PIVOT, z], rot: quat.fromAxisAngle([1, 0, 0], Math.PI / 2), material: iron,
+      });
+    }
+
+    // Cocked: the long end points back and down, the short end forward and up.
+    const cock = Math.asin((PIVOT - 0.32) / LONG);
+    const along: Vec3 = [-Math.cos(cock), -Math.sin(cock), 0];
+    const onArm = (s: number): Vec3 => [along[0] * s, PIVOT + along[1] * s, 0];
+    const tip = onArm(LONG);
+    const elbow = onArm(-SHORT);
+
+    const half = (LONG + SHORT) / 2;
+    const arm = b.box([half, 0.075, 0.075], {
+      at: onArm((LONG - SHORT) / 2), rot: quat.fromAxisAngle([0, 0, 1], cock), mass: 25, material: timber[1]!,
+    });
+    b.hinge(b.anchorBody(), arm, [0, PIVOT, 0], [0, 0, 1]);
+
+    const weight = b.compound(
+      [-1, 1].map((side) => ({ shape: { type: 'box' as const, half: [0.32, 0.3, 0.14] as Vec3 }, pos: [0, 0, side * 0.25] as Vec3 })),
+      { at: [elbow[0], elbow[1] - HANG, 0], mass: COUNTERWEIGHT, material: iron },
+    );
+    for (const side of [-1, 1]) {
+      b.visual(weight, { type: 'box', half: [0.05, HANG / 2, 0.025] }, { pos: [0, HANG / 2, side * 0.12], material: iron });
+    }
+    b.hinge(arm, weight, elbow, [0, 0, 1]);
+
+    // The stone sits in a cup beside the tip, clear of the arm, so that once released nothing strikes it again.
+    const beside = 0.25;
+    const ball = b.sphere(STONE, { at: [tip[0], tip[1], beside], mass: STONE_MASS, friction: 0.6, material: stone });
+    b.ball(arm, ball, [tip[0], tip[1], beside], { breakForce: release });
+    b.visual(arm, { type: 'torus', radius: 0.12, tube: 0.022 }, { pos: [-half, -0.1, beside], material: rim });
+    b.visual(arm, { type: 'box', half: [0.04, 0.02, 0.09] }, { pos: [-half, -0.1, 0.13], material: rim });
+
+    // The counterweight stands on a block that later slides out. It starts sunk by the contact slop, so that the block
+    // takes the load from the first step and the arm does not move (and jolt the stone joint) before it is loosed.
+    const underside = elbow[1] - HANG - 0.3;
+    const prop = b.box([0.2, 0.08, 0.42], {
+      at: [elbow[0], underside - 0.08 + 0.002, 0], motion: 'kinematic', friction: 0, material: timber[0]!,
+    });
+
+    // Three slender stacks of crates downrange, one for a soft, a middling and a strong release.
+    for (const [stack, x] of [7.3, 11.25, 15.25].entries()) {
+      for (let level = 0; level < 8; level++) {
+        for (let k = 0; k < 2; k++) {
+          b.box([0.25, 0.25, 0.25], {
+            at: [x, 0.2502 + level * 0.5004, k * 0.52],
+            density: 30,
+            friction: 0.6,
+            material: crates[(level + k + stack) % crates.length]!,
+          });
+        }
+      }
+    }
+
+    let loosed = -1;
+    const loose = (rt: SceneRuntime): void => {
+      if (loosed >= 0) return;
+      loosed = rt.tick;
+      rt.setBodyVelocity(prop, [0, 0, 6]);
+    };
+    const manual = onAction(loose);
+    b.script((rt) => {
+      if (rt.tick === 90) loose(rt);
+      manual(rt);
+      if (loosed >= 0 && rt.tick === loosed + 30) rt.setBodyVelocity(prop, [0, 0, 0]);
+    });
+
+    b.params({ substeps: 4, iterations: 10 });
+    b.camera({ target: [4.5, 2.5, 0], distance: 18, yaw: 0.25, pitch: 0.2 });
+    return b.build();
+  },
+};

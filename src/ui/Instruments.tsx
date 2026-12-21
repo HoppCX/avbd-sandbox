@@ -1,0 +1,210 @@
+import type { ComponentChildren, JSX } from 'preact';
+import { signal, useSignal, type Signal } from '@preact/signals';
+import { useMemo, useRef } from 'preact/hooks';
+import { HISTORY_SERIES, type HistorySeries, type StatsHistory } from '../app/state.ts';
+import { useUi } from './context.ts';
+import { Check, IconButton, Swatch } from './controls.tsx';
+import { energyUnit, formatCount, formatMs, formatValue, gpuTotals, lengthUnit, type Unit } from './format.ts';
+import { LabPanel } from './Lab.tsx';
+import { narrow } from './media.ts';
+import { PLOT_INKS, SERIES_COLORS } from './palette.ts';
+import { drawPlot, sampleAt, type PlotSeries } from './plot.ts';
+import { usePlot } from './usePlot.ts';
+
+interface SeriesInfo {
+  name: string;
+  color: string;
+  strip: StripId;
+}
+type StripId = 'length' | 'energy' | 'time';
+
+const SERIES: Readonly<Record<HistorySeries, SeriesInfo>> = {
+  jointError: { name: 'Joint error', color: SERIES_COLORS[0], strip: 'length' },
+  penetration: { name: 'Penetration', color: SERIES_COLORS[1], strip: 'length' },
+  kineticEnergy: { name: 'Kinetic energy', color: SERIES_COLORS[2], strip: 'energy' },
+  gpuMs: { name: 'GPU time', color: SERIES_COLORS[4], strip: 'time' },
+};
+
+/** Quantities with different units get their own strip above a shared time axis, never a second y axis. */
+const STRIPS: Readonly<Record<StripId, { title: string; unit(max: number): Unit; floor: number }>> = {
+  length: { title: 'Constraint error', unit: lengthUnit, floor: 1e-4 },
+  energy: { title: 'Kinetic energy', unit: energyUnit, floor: 0.01 },
+  time: { title: 'GPU time', unit: () => ({ factor: 1, label: 'ms' }), floor: 0.5 },
+};
+const STRIP_ORDER: readonly StripId[] = ['length', 'energy', 'time'];
+
+/** Which series the large plot shows. Kept outside the component so that closing the panel does not forget it. */
+const chosen = signal<Readonly<Record<HistorySeries, boolean>>>({ jointError: true, penetration: true, kineticEnergy: true, gpuMs: true });
+
+export function Instruments(): JSX.Element | null {
+  const { state } = useUi();
+  const open = state.ui.instrumentsOpen.value;
+  const small = narrow.value;
+  if (small && !open) return null;
+  const toggle = () => void (state.ui.instrumentsOpen.value = !open);
+  const lab = state.lab.value;
+  return (
+    <section class={`instruments slip${open ? ' is-open' : ''}${lab ? ' is-lab' : ''}`} aria-label="Measurements">
+      <IconButton class="corner" icon={small ? 'close' : open ? 'shrink' : 'expand'} label={open ? 'Smaller' : 'Larger'} shortcut={small ? undefined : 'M'} expanded={open} onClick={toggle} />
+      <Readouts />
+      {lab ? <LabPanel model={lab} tall={open} /> : open ? <Recorder /> : <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />}
+    </section>
+  );
+}
+
+function Readouts(): JSX.Element {
+  const { state } = useUi();
+  const stats = state.stats.value;
+  const ms = gpuTotals(stats.gpu);
+  const cells: readonly [string, string, string?][] = [
+    ['bodies', formatCount(stats.bodies)],
+    ['contacts', formatCount(stats.contacts)],
+    ['colours', formatCount(stats.colors)],
+    ['fps', String(Math.round(state.fps.value))],
+    ['solver ms', ms ? formatMs(ms.solver) : '\u2013', ms ? `${formatMs(ms.total)} ms with collision detection` : 'This browser does not expose GPU timestamps'],
+  ];
+  return (
+    <>
+      <dl class="readouts">
+        {cells.map(([name, value, title]) => (
+          <div key={name} title={title}><dt>{name}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
+      {stats.overflow && <p class="warning" role="alert">A GPU buffer is full, so some contacts are being skipped. Try fewer bodies.</p>}
+    </>
+  );
+}
+
+function CompactKey(): JSX.Element {
+  return (
+    <ul class="key">
+      <li><Swatch color={SERIES.jointError.color} />joints</li>
+      <li><Swatch color={SERIES.penetration.color} />penetration</li>
+    </ul>
+  );
+}
+
+/** Reads the ring buffer into arrays that are reused from one redraw to the next. */
+class Samples {
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  count = 0;
+  constructor(readonly name: HistorySeries, capacity: number) {
+    this.x = new Float32Array(capacity);
+    this.y = new Float32Array(capacity);
+  }
+  load(history: StatsHistory): void {
+    this.count = history.read(this.name, this.x, this.y);
+  }
+  toSeries(): PlotSeries {
+    return { x: this.x, y: this.y, count: this.count, color: SERIES[this.name].color };
+  }
+}
+
+function Strip({ strip, series, height, xLabels, log = false, cursor, at, aside }: {
+  strip: StripId; series: readonly HistorySeries[]; height: number; xLabels: boolean; log?: boolean; cursor?: Signal<number | null>;
+  /** Receives the time under the cursor. */
+  at?: Signal<number | null>; aside?: ComponentChildren;
+}): JSX.Element {
+  const { state } = useUi();
+  const unitLabel = useRef<HTMLSpanElement>(null);
+  const key = series.join();
+  const samples = useMemo(() => series.map((s) => new Samples(s, state.history.capacity)), [key]);
+  const settings = useSignal({ log });
+  if (settings.peek().log !== log) settings.value = { log };
+  const info = STRIPS[strip];
+
+  const canvas = usePlot((el, width) => {
+    let max = 0;
+    for (const s of samples) {
+      s.load(state.history);
+      for (let i = 0; i < s.count; i++) if (s.y[i]! > max) max = s.y[i]!;
+    }
+    const first = samples[0]!;
+    const start = first.count ? first.x[0]! : 0;
+    const end = first.count ? first.x[first.count - 1]! : 0;
+    const unit = info.unit(Math.max(max, info.floor));
+    if (unitLabel.current) unitLabel.current.textContent = unit.label;
+    const time = drawPlot(el, {
+      width, height, series: samples.map((s) => s.toSeries()), yScale: log ? 'log' : 'linear', yFactor: unit.factor, yFloor: info.floor,
+      // At least two seconds, so that a fresh plot does not open with a wildly stretched axis.
+      xRange: [start, Math.max(end, start + 2)], xUnit: 's', xLabels, cursor: cursor?.value ?? null,
+    }, PLOT_INKS[state.view.value.theme]);
+    if (at) at.value = time;
+  }, [state.history.version, state.view, settings, ...(cursor ? [cursor] : [])]);
+
+  return (
+    <figure class="strip">
+      <figcaption><span>{info.title}, <span ref={unitLabel} /></span>{aside}</figcaption>
+      <canvas
+        ref={canvas} style={{ height }} role="img" aria-label={`${info.title} over the last seconds`}
+        onPointerMove={cursor && ((e) => void (cursor.value = e.offsetX))} onPointerLeave={cursor && (() => void (cursor.value = null))}
+      />
+    </figure>
+  );
+}
+
+/** The large plot: any of the four series, one strip per unit, a shared crosshair, and the data as a file. */
+function Recorder(): JSX.Element {
+  const { state } = useUi();
+  const cursor = useSignal<number | null>(null);
+  const at = useSignal<number | null>(null);
+  const log = useSignal(false);
+  const on = chosen.value;
+  const strips = STRIP_ORDER.map((id) => ({ id, series: HISTORY_SERIES.filter((s) => SERIES[s].strip === id && on[s]) })).filter((s) => s.series.length > 0);
+  // As tall as fits between the caption and the dock.
+  const height = Math.round(Math.min(120, Math.max(64, (window.innerHeight - 645) / Math.max(1, strips.length))));
+  return (
+    <>
+      <div class="recorder-key">
+        {HISTORY_SERIES.map((s) => (
+          <Check key={s} label={SERIES[s].name} checked={on[s]} onChange={(v) => void (chosen.value = { ...on, [s]: v })}>
+            <Swatch color={SERIES[s].color} />
+            <SeriesValue series={s} at={at} />
+          </Check>
+        ))}
+      </div>
+      {strips.map((s, i) => (
+        <Strip key={`${s.id}:${s.series.join()}`} strip={s.id} series={s.series} height={height + (i === strips.length - 1 ? 16 : 0)} xLabels={i === strips.length - 1} log={log.value && s.id !== 'time'} cursor={cursor} at={i === 0 ? at : undefined} />
+      ))}
+      {strips.length === 0 && <p class="aside">Choose something to plot.</p>}
+      <div class="recorder-foot">
+        <Check label="Logarithmic" checked={log.value} onChange={(v) => void (log.value = v)} />
+        <button type="button" class="link" onClick={() => saveCsv(state.history, state.scene.value?.id ?? 'scene')}>Save as CSV</button>
+      </div>
+    </>
+  );
+}
+
+/** The value under the crosshair; without one, the peak over the plotted window, which is the number worth quoting. */
+function SeriesValue({ series, at }: { series: HistorySeries; at: Signal<number | null> }): JSX.Element {
+  const { state } = useUi();
+  // Follow the readouts' slower rhythm rather than every sample.
+  void state.stats.value;
+  const buffer = useMemo(() => new Samples(series, state.history.capacity), [series]);
+  buffer.load(state.history);
+  let peak = -Infinity;
+  for (let i = 0; i < buffer.count; i++) if (buffer.y[i]! > peak) peak = buffer.y[i]!;
+  const value = at.value === null ? peak : sampleAt(buffer.x, buffer.y, buffer.count, at.value);
+  if (!Number.isFinite(value)) return <span class="series-value">–</span>;
+  const unit = STRIPS[SERIES[series].strip].unit(peak);
+  return <span class="series-value">{at.value === null && 'peak '}{formatValue(value * unit.factor)} {unit.label}</span>;
+}
+
+function saveCsv(history: StatsHistory, name: string): void {
+  const columns = HISTORY_SERIES.map((s) => {
+    const samples = new Samples(s, history.capacity);
+    samples.load(history);
+    return samples;
+  });
+  const rows = ['time_s,joint_error_m,penetration_m,kinetic_energy_J,gpu_ms'];
+  const first = columns[0]!;
+  for (let i = 0; i < first.count; i++) rows.push([first.x[i]!, ...columns.map((c) => c.y[i]!)].map((v) => (Number.isFinite(v) ? String(v) : '')).join(','));
+  const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `avbd-${name}.csv`;
+  link.click();
+  // The download has its own reference by the next task.
+  setTimeout(() => URL.revokeObjectURL(url));
+}
