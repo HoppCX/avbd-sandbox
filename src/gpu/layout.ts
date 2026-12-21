@@ -1,0 +1,310 @@
+// TypeScript mirror of wgsl/types.wgsl, plus the packers that turn a SceneDesc into GPU bytes.
+// Every offset is in 32-bit words. tests/gpu/layout.test.ts compares them with what WGSL reports.
+
+import type { BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+
+export const NONE = 0xffffffff;
+export const MAX_COLORS = 32;
+export const JACOBI_COLOR = 31;
+export const PLANE_BIT = 0x40000000;
+
+export const PF = { VBD: 1, RESCALE: 2, POST_STABILIZE: 4 } as const;
+export const BF = { DYNAMIC: 1, KINEMATIC: 2, PARTICLE: 4, DEAD: 8 } as const;
+export const SHAPE = { BOX: 0, SPHERE: 1, CAPSULE: 2, PLANE: 3 } as const;
+export const JF = {
+  LIN_X: 1, LIN_Y: 2, LIN_Z: 4, SLIDER_LIMIT: 8, ANG_SHIFT: 4,
+  HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024,
+} as const;
+export const ANG_MODE = { free: 0, fixed: 1, hinge: 2, cone: 3 } as const;
+export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
+export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2 } as const;
+export const CNT = {
+  PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
+  COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, COUNT: 16,
+} as const;
+export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, COLOR0: 8, COUNT: 40 } as const;
+
+/** Strides in words. */
+export const PARAMS_WORDS = 44;
+export const POSE_WORDS = 8;
+export const VELOCITY_WORDS = 12;
+export const BODY_WORDS = 24;
+export const COLLIDER_WORDS = 20;
+export const AABB_WORDS = 8;
+export const CONTACT_WORDS = 16;
+export const MANIFOLD_WORDS = 76;
+export const JOINT_WORDS = 56;
+export const SPRING_WORDS = 20;
+export const TET_WORDS = 20;
+
+export const PARAMS = {
+  gravity: 0, dt: 3, invDt: 4, alpha: 5, beta: 6, gamma: 7, kStart: 8, kMax: 9, vbdStiffness: 10, contactSlop: 11,
+  flags: 12, bodyCount: 13, colliderCount: 14, planeCount: 15, jointCount: 16, springCount: 17, tetCount: 18, colorLimit: 19,
+  pairCapacity: 20, manifoldCapacity: 21, hashMask: 22, tick: 23, frictionScale: 24, linearDamping: 25, angularDamping: 26,
+  bvhLeafCount: 27, adjStaticOffsets: 28, adjStaticEntries: 29, adjContactOffsets: 30, adjContactEntries: 31,
+  grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, grabTarget: 40,
+} as const;
+export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yq: 12, inertia: 16, radius: 19, flags: 20 } as const;
+export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
+export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
+export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
+export const JOINT = {
+  bodyA: 0, bodyB: 1, flags: 2, rA: 4, breakForce: 7, rB: 8, breakTorque: 11, qA: 12, qB: 16, limits: 20,
+  swing: 24, motorSpeed: 25, motorMaxTorque: 26, massScale: 27, stiffLin: 28, stiffAng: 29, angScale: 30, peak: 31,
+  lamLin: 32, lamAng: 36, kLin: 40, kAng: 44, c0Lin: 48, c0Ang: 52,
+} as const;
+export const SPRING = {
+  bodyA: 0, bodyB: 1, flags: 2, material: 3, rA: 4, rest: 7, rB: 8, stiffness: 11,
+  damping: 12, breakForce: 13, radius: 14, massScale: 15, lambda: 16, k: 17, c0: 18, load: 19,
+} as const;
+export const TET = { v: 0, dm0: 4, volume: 7, dm1: 8, mu: 11, dm2: 12, lambda: 15, damping: 16, lam: 17, k: 18, c0: 19 } as const;
+
+/** f32 / u32 views over one allocation. */
+export class Words {
+  readonly f: Float32Array<ArrayBuffer>;
+  readonly u: Uint32Array<ArrayBuffer>;
+  constructor(readonly count: number) {
+    this.f = new Float32Array(count);
+    this.u = new Uint32Array(this.f.buffer);
+  }
+}
+
+/** Finite stand-in for Infinity in f32 comparisons. */
+const big = (x: number): number => (Number.isFinite(x) ? x : 3e38);
+
+export function boundingRadius(c: ColliderDesc): number {
+  switch (c.shape.type) {
+    case 'box': return Math.hypot(...c.shape.half);
+    case 'sphere': return c.shape.radius;
+    case 'capsule': return c.shape.radius + c.shape.halfLength;
+    case 'plane': return Infinity;
+  }
+}
+
+export function isParticle(b: BodyDesc): boolean {
+  return b.motion === 'dynamic' && b.inertia[0] === 0 && b.inertia[1] === 0 && b.inertia[2] === 0;
+}
+
+export function bodyFlags(b: BodyDesc): number {
+  if (b.motion === 'static') return 0;
+  if (b.motion === 'kinematic') return BF.KINEMATIC;
+  return BF.DYNAMIC | (isParticle(b) ? BF.PARTICLE : 0);
+}
+
+export function packPose(out: Float32Array, at: number, pos: Vec3, rot: Quat): void {
+  out[at] = pos[0]; out[at + 1] = pos[1]; out[at + 2] = pos[2]; out[at + 3] = 0;
+  out[at + 4] = rot[0]; out[at + 5] = rot[1]; out[at + 6] = rot[2]; out[at + 7] = rot[3];
+}
+
+export function packVelocity(out: Float32Array, at: number, lin: Vec3, ang: Vec3): void {
+  out.set(lin, at); out[at + 3] = 0;
+  out.set(ang, at + 4); out[at + 7] = 0;
+  out.set(lin, at + 8); out[at + 11] = 0;
+}
+
+export function packBody(w: Words, at: number, b: BodyDesc, radius: number): void {
+  const dynamic = b.motion === 'dynamic';
+  packPose(w.f, at + BODY.x0p, b.pos, b.rot);
+  w.f[at + BODY.mass] = dynamic ? b.mass : 0;
+  packPose(w.f, at + BODY.yp, b.pos, b.rot);
+  w.f[at + BODY.gravityScale] = b.gravityScale;
+  w.f.set(dynamic ? b.inertia : [0, 0, 0], at + BODY.inertia);
+  w.f[at + BODY.radius] = radius;
+  w.u[at + BODY.flags] = bodyFlags(b);
+}
+
+export function packCollider(w: Words, at: number, c: ColliderDesc): void {
+  const s = c.shape;
+  w.f.set(c.pos, at + COLLIDER.lp);
+  w.f[at + COLLIDER.radius] = s.type === 'sphere' || s.type === 'capsule' ? s.radius : 0;
+  w.f.set(c.rot, at + COLLIDER.lq);
+  w.f.set(s.type === 'box' ? s.half : s.type === 'capsule' ? [0, s.halfLength, 0] : [0, 0, 0], at + COLLIDER.half);
+  w.f[at + COLLIDER.bound] = big(boundingRadius(c));
+  w.u[at + COLLIDER.body] = c.body;
+  w.u[at + COLLIDER.shape] = { box: SHAPE.BOX, sphere: SHAPE.SPHERE, capsule: SHAPE.CAPSULE, plane: SHAPE.PLANE }[s.type];
+  w.u[at + COLLIDER.groupMask] = ((c.group & 0xffff) | ((c.mask & 0xffff) << 16)) >>> 0;
+  w.u[at + COLLIDER.family] = c.family;
+  w.f[at + COLLIDER.friction] = c.frictionStatic;
+  w.f[at + COLLIDER.friction + 1] = c.frictionDynamic;
+}
+
+const effectiveMass = (a: BodyDesc, b: BodyDesc): number => {
+  const inv = (a.motion === 'dynamic' ? 1 / a.mass : 0) + (b.motion === 'dynamic' ? 1 / b.mass : 0);
+  return inv > 0 ? 1 / inv : 0;
+};
+const effectiveInertia = (a: BodyDesc, b: BodyDesc): number => {
+  const mean = (d: BodyDesc) => (d.inertia[0] + d.inertia[1] + d.inertia[2]) / 3;
+  const inv = (a.motion === 'dynamic' && !isParticle(a) ? 1 / mean(a) : 0) + (b.motion === 'dynamic' && !isParticle(b) ? 1 / mean(b) : 0);
+  return inv > 0 ? 1 / inv : 0;
+};
+
+/** `h` is the substep length: massScale and angScale are effective mass / h^2. */
+export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly BodyDesc[], h: number): void {
+  const a = bodies[j.bodyA]!, b = bodies[j.bodyB]!;
+  let flags = (j.linear[0] ? JF.LIN_X : 0) | (j.linear[1] ? JF.LIN_Y : 0) | (j.linear[2] ? JF.LIN_Z : 0);
+  if (j.sliderLimit) flags |= JF.SLIDER_LIMIT;
+  flags |= ANG_MODE[j.angular.type] << JF.ANG_SHIFT;
+  if (!Number.isFinite(j.linearStiffness)) flags |= JF.LIN_HARD;
+  if (!Number.isFinite(j.angularStiffness)) flags |= JF.ANG_HARD;
+  let lo = 0, hi = 0;
+  if (j.angular.type === 'hinge') {
+    if (j.angular.limit) { flags |= JF.HINGE_LIMIT; [lo, hi] = j.angular.limit; }
+    if (j.angular.motor) {
+      flags |= JF.MOTOR;
+      w.f[at + JOINT.motorSpeed] = j.angular.motor.speed;
+      w.f[at + JOINT.motorMaxTorque] = j.angular.motor.maxTorque;
+    }
+  } else if (j.angular.type === 'cone') {
+    [lo, hi] = j.angular.twist;
+    w.f[at + JOINT.swing] = j.angular.swing;
+  }
+  w.u[at + JOINT.bodyA] = j.bodyA;
+  w.u[at + JOINT.bodyB] = j.bodyB;
+  w.u[at + JOINT.flags] = flags;
+  w.f.set(j.anchorA, at + JOINT.rA);
+  w.f[at + JOINT.breakForce] = big(j.breakForce);
+  w.f.set(j.anchorB, at + JOINT.rB);
+  w.f[at + JOINT.breakTorque] = big(j.breakTorque);
+  w.f.set(j.frameA, at + JOINT.qA);
+  w.f.set(j.frameB, at + JOINT.qB);
+  w.f.set([lo, hi, j.sliderLimit?.[0] ?? 0, j.sliderLimit?.[1] ?? 0], at + JOINT.limits);
+  w.f[at + JOINT.massScale] = effectiveMass(a, b) / (h * h);
+  w.f[at + JOINT.angScale] = effectiveInertia(a, b) / (h * h);
+  w.f[at + JOINT.stiffLin] = big(j.linearStiffness);
+  w.f[at + JOINT.stiffAng] = big(j.angularStiffness);
+}
+
+export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly BodyDesc[], h: number): void {
+  w.u[at + SPRING.bodyA] = s.bodyA;
+  w.u[at + SPRING.bodyB] = s.bodyB;
+  w.u[at + SPRING.flags] = { spring: SF.SPRING, rope: SF.ROPE, rod: SF.ROD }[s.mode];
+  w.u[at + SPRING.material] = s.material;
+  w.f.set(s.anchorA, at + SPRING.rA);
+  w.f[at + SPRING.rest] = s.rest;
+  w.f.set(s.anchorB, at + SPRING.rB);
+  w.f[at + SPRING.stiffness] = big(s.stiffness);
+  w.f[at + SPRING.damping] = s.damping;
+  w.f[at + SPRING.breakForce] = big(s.breakForce);
+  w.f[at + SPRING.radius] = s.radius;
+  w.f[at + SPRING.massScale] = effectiveMass(bodies[s.bodyA]!, bodies[s.bodyB]!) / (h * h);
+}
+
+/** Returns false for a degenerate (zero-volume) element, which is skipped. Orientation is fixed by swapping two vertices. */
+export function packTet(w: Words, at: number, t: TetDesc, bodies: readonly BodyDesc[]): boolean {
+  let [i0, i1, i2, i3] = t.bodies;
+  const sub = (a: number, b: number): Vec3 => {
+    const p = bodies[a]!.pos, q = bodies[b]!.pos;
+    return [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  };
+  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let e1 = sub(i1, i0), e2 = sub(i2, i0), e3 = sub(i3, i0);
+  let det = dot(e1, cross(e2, e3));
+  if (det < 0) { [i2, i3] = [i3, i2]; [e2, e3] = [e3, e2]; det = -det; }
+  if (det < 1e-12) return false;
+  // Rows of Dm^-1 are cross products / det; the struct wants columns.
+  const r0 = cross(e2, e3), r1 = cross(e3, e1), r2 = cross(e1, e2);
+  w.u.set([i0, i1, i2, i3], at + TET.v);
+  for (let c = 0; c < 3; c++) w.f.set([r0[c]! / det, r1[c]! / det, r2[c]! / det], at + TET.dm0 + c * 4);
+  w.f[at + TET.volume] = det / 6;
+  w.f[at + TET.mu] = t.mu;
+  w.f[at + TET.lambda] = t.lambda;
+  w.f[at + TET.damping] = t.damping;
+  return true;
+}
+
+export interface StaticAdjacency {
+  /** N + 1 offsets, relative to the start of `entries`. */
+  offsets: Uint32Array;
+  /** tag << 30 | index */
+  entries: Uint32Array;
+}
+
+/** CSR of joints, springs and tets per body. Static bodies get entries too; the solver never visits them. */
+export function buildStaticAdjacency(
+  bodyCapacity: number,
+  joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB'>[],
+  springs: readonly Pick<SpringDesc, 'bodyA' | 'bodyB'>[],
+  tets: readonly Pick<TetDesc, 'bodies'>[],
+): StaticAdjacency {
+  const offsets = new Uint32Array(bodyCapacity + 1);
+  const each = (visit: (body: number, entry: number) => void): void => {
+    joints.forEach((j, i) => { visit(j.bodyA, i); visit(j.bodyB, i); });
+    springs.forEach((s, i) => { visit(s.bodyA, ((ADJ.SPRING << 30) | i) >>> 0); visit(s.bodyB, ((ADJ.SPRING << 30) | i) >>> 0); });
+    tets.forEach((t, i) => { for (const v of t.bodies) visit(v, ((ADJ.TET << 30) | i) >>> 0); });
+  };
+  each((body) => { offsets[body + 1]!++; });
+  for (let i = 0; i < bodyCapacity; i++) offsets[i + 1]! += offsets[i]!;
+  const entries = new Uint32Array(offsets[bodyCapacity]!);
+  const cursor = offsets.slice();
+  each((body, entry) => { entries[cursor[body]!++] = entry; });
+  return { offsets, entries };
+}
+
+export interface PackedScene {
+  poses: Words;
+  velocities: Words;
+  bodies: Words;
+  /** Broadphase colliders, planes removed. */
+  colliders: Words;
+  colliderCount: number;
+  planes: Words;
+  planeCount: number;
+  joints: Words;
+  springs: Words;
+  tets: Words;
+  /** Degenerate tets are dropped, so this can be lower than scene.tets.length. */
+  tetCount: number;
+  liveTets: TetDesc[];
+}
+
+/** Packs exactly the scene's own objects; capacity padding is the buffer owner's job. */
+export function packScene(scene: SceneDesc, h: number): PackedScene {
+  const n = scene.bodies.length;
+  const radius = new Float64Array(n);
+  for (const c of scene.colliders) {
+    if (c.shape.type === 'plane') continue;
+    radius[c.body] = Math.max(radius[c.body]!, Math.hypot(...c.pos) + boundingRadius(c));
+  }
+  const poses = new Words(n * POSE_WORDS), velocities = new Words(n * VELOCITY_WORDS), bodies = new Words(n * BODY_WORDS);
+  scene.bodies.forEach((b, i) => {
+    packPose(poses.f, i * POSE_WORDS, b.pos, b.rot);
+    packVelocity(velocities.f, i * VELOCITY_WORDS, b.linVel, b.angVel);
+    packBody(bodies, i * BODY_WORDS, b, radius[i]!);
+  });
+  const solid = scene.colliders.filter((c) => c.shape.type !== 'plane');
+  const flat = scene.colliders.filter((c) => c.shape.type === 'plane');
+  const colliders = new Words(solid.length * COLLIDER_WORDS), planes = new Words(flat.length * COLLIDER_WORDS);
+  solid.forEach((c, i) => packCollider(colliders, i * COLLIDER_WORDS, c));
+  flat.forEach((c, i) => packCollider(planes, i * COLLIDER_WORDS, c));
+  const joints = new Words(scene.joints.length * JOINT_WORDS);
+  scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h));
+  const springs = new Words(scene.springs.length * SPRING_WORDS);
+  scene.springs.forEach((s, i) => packSpring(springs, i * SPRING_WORDS, s, scene.bodies, h));
+  const tets = new Words(scene.tets.length * TET_WORDS);
+  const liveTets: TetDesc[] = [];
+  for (const t of scene.tets) if (packTet(tets, liveTets.length * TET_WORDS, t, scene.bodies)) liveTets.push(t);
+  return {
+    poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
+    joints, springs, tets, tetCount: liveTets.length, liveTets,
+  };
+}
+
+/** Writes the solver-parameter half of the uniform; the owner fills in counts, capacities and adjacency offsets. */
+export function packParams(w: Words, p: SolverParams): void {
+  const h = p.dt / p.substeps;
+  w.f.set(p.gravity, PARAMS.gravity);
+  w.f[PARAMS.dt] = h;
+  w.f[PARAMS.invDt] = 1 / h;
+  w.f[PARAMS.alpha] = p.alpha;
+  w.f[PARAMS.beta] = p.beta;
+  w.f[PARAMS.gamma] = p.gamma;
+  w.f[PARAMS.kStart] = p.kStart;
+  w.f[PARAMS.kMax] = p.kMax;
+  w.f[PARAMS.vbdStiffness] = p.vbdStiffness;
+  w.f[PARAMS.contactSlop] = p.contactSlop;
+  w.u[PARAMS.flags] = (p.method === 'vbd' ? PF.VBD : 0) | (p.stiffnessRescaling ? PF.RESCALE : 0) | (p.postStabilize ? PF.POST_STABILIZE : 0);
+  w.f[PARAMS.frictionScale] = p.frictionScale;
+  w.f[PARAMS.linearDamping] = p.linearDamping;
+  w.f[PARAMS.angularDamping] = p.angularDamping;
+}

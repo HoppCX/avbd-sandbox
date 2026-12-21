@@ -1,0 +1,38 @@
+{
+  "name": "avbd-sandbox",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "A GPU-driven Augmented Vertex Block Descent physics laboratory in the browser, built on WebGPU.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src tests tools",
+    "test": "vitest run --project unit",
+    "test:gpu": "vitest run --project gpu",
+    "test:e2e": "node tools/e2e.mjs"
+  },
+  "dependencies": {
+    "@fontsource/libertinus-mono": "^5.3.1",
+    "@fontsource/libertinus-sans": "^5.3.1",
+    "@fontsource/libertinus-serif": "^5.3.1",
+    "@preact/signals": "^2.12.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitest/browser-playwright": "^5.1.2",
+    "@webgpu/types": "^0.1.74",
+    "oxlint": "^1.99.0",
+    "playwright": "^1.63.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
