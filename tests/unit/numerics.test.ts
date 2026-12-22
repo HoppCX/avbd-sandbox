@@ -284,7 +284,9 @@ describe('solver variants', () => {
       run(w, 120, () => (worst = Math.max(worst, -4.5 - w.bodies.x[3 * 21 + 1])));
       return worst;
     };
-    expect(sag(5, 4)).toBeLessThan(0.3 * sag(1, 20));
+    const whole = sag(1, 20);
+    expect(whole).toBeLessThan(0.01);
+    expect(sag(5, 4)).toBeLessThan(0.5 * whole);
   });
 });
 

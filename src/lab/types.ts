@@ -92,8 +92,8 @@ export interface FigureDef {
   hint?: string;
   variants: readonly VariantDef[];
   /**
-   * Shared by the variants. Some defaults are not the paper's (alpha is 0.99, Table 2 has 0.95), so a figure that claims the
-   * paper's settings gives them here, and its caption states the values it really uses.
+   * Shared by the variants. One default is not the paper's: contactAlpha is 0.99, while Table 2 has one alpha of 0.95 for everything. A
+   * figure that claims the paper's settings gives them here, and its caption states the values it really uses.
    */
   params?: Partial<Omit<SolverParams, 'method'>>;
   /** Scene of every variant that does not bring its own. */

@@ -96,8 +96,10 @@ describe('Fig. 7: chain of 50 links with a ball of 50,000 times their mass', () 
     expect(stretch).toBeLessThan(0.02);
     expect(gain).toBeLessThan(0.01);
   });
-  it('still holds together with 5 iterations', () => {
-    expect(swing({ iterations: 5 }).stretch).toBeLessThan(0.12);
+  it('stretches further with 5 iterations but still gains no energy', () => {
+    const { stretch, gain } = swing({ iterations: 5 });
+    expect(stretch).toBeLessThan(0.05);
+    expect(gain).toBeLessThan(0.001);
   });
   it('works the same in single precision', () => {
     const { stretch, gain } = swing({ iterations: 20 }, { ...COLOR, precision: 'f32' });
@@ -159,12 +161,16 @@ describe('Fig. 15: parameters, on the hanging chain', () => {
     return { max: Math.max(...s.map(Math.abs)), end: s[s.length - 1] };
   };
   it('beta: anything from 1 to 1000 works', () => {
-    for (const beta of [1, 10, 100, 1000]) expect(sag({ beta }).max).toBeLessThan(0.4);
+    for (const beta of [1, 10, 100, 1000]) expect(sag({ beta }).max).toBeLessThan(0.03);
   });
   it('alpha: 0 is explosive, 1 never recovers, the rest is fine', () => {
     expect(sag({ alpha: 0 }).max).toBeGreaterThan(2);
-    for (const alpha of [0.75, 0.95, 0.99]) expect(sag({ alpha }).max).toBeLessThan(0.4);
-    expect(sag({ alpha: 1 }).end).toBeGreaterThan(0.3);
+    for (const alpha of [0.75, 0.95, 0.99]) expect(sag({ alpha }).max).toBeLessThan(0.03);
+    // The error made at the start is small, but at 1 all of it stays, while 0.95 makes good half of it.
+    const kept = sag({ alpha: 1 }), repaired = sag({ alpha: 0.95 });
+    expect(kept.end).toBeGreaterThan(0.99 * kept.max);
+    expect(repaired.end).toBeLessThan(0.6 * repaired.max);
+    expect(kept.end).toBeGreaterThan(3 * repaired.end);
   });
   it('gamma: the chain stretches without warm starting', () => {
     const [none, some, most] = [0, 0.75, 0.99].map((gamma) => sag({ gamma }).end);
@@ -173,9 +179,7 @@ describe('Fig. 15: parameters, on the hanging chain', () => {
   });
   it('iterations: more is stiffer', () => {
     const s = [2, 5, 20, 60].map((iterations) => sag({ iterations }).max);
-    // From 5 on. With 2 iterations the chain used to drop 2.5 m, now 1.3 m, which leaves 5 iterations (1.2 m) less to improve on.
-    expect(s[1]).toBeLessThan(s[0]);
-    for (let i = 2; i < s.length; i++) expect(s[i]).toBeLessThan(0.7 * s[i - 1]);
-    expect(s[3]).toBeLessThan(0.15);
+    for (let i = 1; i < s.length; i++) expect(s[i]).toBeLessThan(0.3 * s[i - 1]);
+    expect(s[3]).toBeLessThan(0.01);
   });
 });

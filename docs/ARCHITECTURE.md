@@ -101,7 +101,8 @@ lambda is bounded to a large finite value ("Bounding the Dual Variables").
 
 The paper gives beta = 10 without saying what its scenes weigh, and does not give k_start. Raw numbers cannot suit both a 2 g card and
 a 50 t ball, so stiffness is measured per row in a natural unit. `docs/NUMERICS.md` has the experiments behind the rule. The constants
-live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2, ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10.
+live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2, ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10,
+`heldAccelerationMin` = 3 m/s^2, `heldAccelerationMax` = 30 m/s^2, `loadTime` = 0.2 s, c = `acrossShare` = 0.05.
 
 Every row has a base unit S from its effective mass, constant during a step:
 
@@ -109,15 +110,28 @@ Every row has a base unit S from its effective mass, constant during a step:
     angular rows                      angScale  Sa = 1 / (h^2 (1/IA + 1/IB)),  I = mean principal moment, 1/I = 0 for bodies that do not turn
     tetrahedra                        St = 1 / (h^2 V sum_i w_i |g_i|^2),  g_i = rest gradient of vertex i, w_i = inverse mass
 
-At the start of a step, *before* lambda is multiplied by alpha gamma, the unit of a hard row is raised by the load lambda it carried
-in the previous step:
+At the start of a step, *before* lambda is multiplied by alpha gamma, the unit of a hard row is raised by a share for what it has to hold. For
+contacts that is the load of the previous step, for links the mass m that hangs on them:
 
     contact, all three rows           U = S + lambda_n / (ac h^2)
-    joint linear row r                U = S + |lambda_r| / (a h^2) + T            T = |lambda_lin| / (|anchorA| + |anchorB|)
-    locked joint, along its load      U = S + |lambda_lin| / (a h^2) + |lambda_lin| / (ac h^2) + T
-    locked joint, across its load     U = S + |lambda_lin| / (ac h^2) + T
-    joint angular row r, motor        U = Sa + (|lambda_r| / (a h^2)) sqrt(Sa / S)
-    rope, rod                         U = S + |lambda| / (a h^2)
+
+    link                              F <- F + (|lambda_lin| - F) min(1, h / loadTime)              running mean of the force
+                                      m  = max(F / heldAccelerationMax, min(mu, F / heldAccelerationMin))
+                                      R  = |anchorA| + |anchorB|, counted only on bodies that can turn
+    locked joint, along its load      U = S + m / h^2
+    locked joint, across its load     U = S + c m / h^2 + T                  T = |lambda_lin| / R
+    other joint, linear row r         U = S + clamp(|lambda_r| / a, c m, m) / h^2 + T
+    joint, angular rows               U = Sa + m r^2 / h^2 + M / (a h^2) sqrt(Sa / S)      r = R / 2, M = running mean of |lambda_ang|
+    motor                             U = Sa + |lambda| / (a h^2) sqrt(Sa / S)
+    rope, rod                         U = S + m / h^2
+
+mu is the *carried mass* of `src/sim/carried-mass.ts`, found from masses and links alone: bodies are ranked by their distance in links from the
+nearest fixed body; from the outside in, each passes its mass and all it has received to the links one rank closer, in equal shares. A link
+within a rank gets the reduced mass of its two sides, and an island without a fixed body starts at its heaviest one, where a link with the share
+s of the total t gets s (t - s) / t. Springs, tets and contacts are not part of it. F starts at a mu. It is found again when a link is made,
+breaks or loses a body; where mu grows, F rises to at least a mu. The CPU solver sees a break at once. On the GPU, `LinkMasses` asks for the
+flags when the count of broken links in the statistics changes, so the masses follow a few frames later. A joint whose linear rows have a finite
+stiffness uses m = mu.
 
     hard   k = min(kMax, max(kStart U, min(gamma k, cap U)))          cap = contactWarmCap or jointWarmCap
     soft   k = min(k*, max(kStart S, gamma k))                        springs, tets (k* = lambda_Lame)
@@ -125,15 +139,15 @@ in the previous step:
 
 A joint is *locked* if all three linear rows are hard. Its error d = pA - pB needs no frame, so its rows are fixed in the world for the
 whole step: n = lambda_lin / |lambda_lin| of the last step and two directions across it that share one stiffness, K = k_across I +
-(k_along - k_across) n n^T. When n turns, K is carried over as a tensor (k_along' = n'^T K n', the trace is kept) and both parts are capped
-with jointWarmCap times (S + |lambda_lin| / (a h^2) + T). Why: docs/NUMERICS.md, "Loaded chains".
+(k_along - k_across) n n^T. When n turns, K is carried over as a tensor (k_along' = n'^T K n', the trace is kept). Why all this:
+docs/NUMERICS.md, "Loaded chains".
 
-During the iterations (Eq. 12, 16) the load does not enter:
+During the iterations (Eq. 12, 16) none of this enters:
 
     k <- min(kMax, k* or infinity, k + beta S |C| / L)                 S, Sa or St of the row; only while lambda is inside its bounds
 
-A row whose stiffness equals its load divided by a h^2 is off by a h^2 = 2.8 mm at 60 Hz before the multiplier takes over, whatever the
-masses (ten times that for contacts, which would otherwise answer the load of an impact with a stiffness that outlives it). Both friction
+A link that starts at m / h^2 is off by g h^2 = 2.7 mm at 60 Hz before the multiplier takes over, whatever the masses. A contact is off by ten times that; it
+would otherwise answer the load of an impact with a stiffness that outlives it. Both friction
 rows of a contact share one stiffness, ramped with |(C_t, C_b)| while the contact sticks. In VBD mode hard rows use `vbdStiffness`, soft
 rows k*, and lambda = 0, alpha = 0.
 
@@ -194,7 +208,8 @@ The two swing rows share a vector multiplier. With raw = k t + lambda, Eq. 13 be
 A scalar multiplier along u fails: u flips where the axes align, and the force left over from an impact then throws the limb from side to side.
 
 lamLin / kLin / c0Lin hold the linear rows (of a locked joint: lamLin in world axes, kLin = along, across, across, and the load direction n in
-lamLin.w, kLin.w, c0Lin.w); lamAng.xyz / kAng.xyz the angular rows in the slots named above; lamAng.w / kAng.w the motor.
+lamLin.w, kLin.w, c0Lin.w); `mass` holds mu, and since hard rows have no k*, `stiffLin` and `stiffAng` hold their running means F and M (of a rope or
+rod: `stiffness` mu, `damping` F); lamAng.xyz / kAng.xyz the angular rows in the slots named above; lamAng.w / kAng.w the motor.
 Joints evaluate C* at the current iterate, not by Taylor expansion. Locked linear rows add the geometric-stiffness diagonal from
 d2(R r)/dtheta2 = 1/2 (theta (theta . r) - r |theta|^2), which long tensioned chains need.
 

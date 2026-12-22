@@ -54,9 +54,10 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
 
 1. **Rotation.** The inertial target and the final angular velocity use the exact exponential and logarithm, and free bodies take an implicit
    gyroscopic step. The first-order forms lose 0.35% of the spin per step at 10 rad/s.
-2. **Units of k.** k_start and beta multiply S = effective mass / h^2. The start of a step adds the load the row carried, lambda / (a h^2), and caps what
-   gamma carries over. The cap and the load term are not in the paper. A joint with three hard linear rows aligns them with its load and
-   is softer across it; any basis of the same three constraints is allowed by the paper, the choice of k per direction is ours.
+2. **Units of k.** k_start and beta multiply S = effective mass / h^2. The start of a step adds a share for what the row has to hold: for contacts the
+   load of the last step, for joints, ropes and rods the mass that hangs on them, found from the links and corrected by a slow mean of their
+   force. What gamma carries over is capped. None of this is in the paper, whose k_start is one number for the scene. A joint with three hard linear
+   rows aligns them with its load and is softer across it; any basis of the same three constraints is allowed by the paper, the choice of k per direction is ours.
 3. **Open one-sided rows** stay in H only if the way to the inertial target would close them. Algorithm 1 keeps all of them, which brakes
    bodies that separate (0.018 m/s at 10 iterations, 0.068 at 4).
 4. **Friction.** While sliding, H gets the secant stiffness mu lambda_n / |C_tb| instead of k_t. With k_t a block on a slope slides 11% short of the
@@ -74,7 +75,7 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
 
 ## Where CPU and GPU differ
 
-The stiffness rule is the same one: `tests/gpu/solverParity.test.ts` follows lambda, k and pose of single jointed bodies step by step. These
+The stiffness rule is the same one: `tests/gpu/solverParity.test.ts` follows lambda, k and pose of single jointed bodies, ropes and a loaded chain step by step. These
 differences were found by reading and are not covered by it:
 
 | | CPU | GPU |
@@ -89,8 +90,9 @@ differences were found by reading and are not covered by it:
 
 ## Not reproduced
 
-- **50,000 : 1 at 5 iterations** (Fig. 7b). The chain holds, but the first stretch is larger than with VBD and some runs gain energy. It is
-  reliable from 10 iterations on in the runs of NUMERICS.md.
 - **alpha = 0 on the hanging chain** (Fig. 15). "Explosive" in the paper too, but its ball swings within bounds. Here it is thrown far away.
-- **gamma = 0** (Fig. 15) lets the paper's ball sink to the ground. Here it sags by 0.31 m, because the load term does not depend on gamma.
-- **k_start does not matter** (Sec. 5.6). Here it decides how far the chain stretches after a cold start: 25% with 1 and 5% with 10, at 5 iterations.
+- **gamma = 0** (Fig. 15) lets the paper's ball sink to the ground. Here it sags by 0.29 m, because the stiffness a joint starts with does not depend on
+  gamma. For the same reason the other curves of Fig. 15 lie closer together than in the paper, and alpha = 1 leaves 3 cm of stretch, not a dropped ball.
+
+The chain of Fig. 7b (50,000 : 1, 5 iterations) holds: hanging it stretches by up to 2.8%, swung from horizontal by 4%, and it gains no energy. Like
+the paper's, it bows (by up to 11% of its length, 3% with 20 iterations) and is out of step with the true swing.

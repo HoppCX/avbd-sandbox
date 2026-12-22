@@ -4,6 +4,11 @@
 
 const REF_ACCELERATION: f32 = $REF_ACCELERATION;
 const CONTACT_REF_ACCELERATION: f32 = $CONTACT_REF_ACCELERATION;
+const HELD_ACCELERATION_MIN: f32 = $HELD_ACCELERATION_MIN;
+const HELD_ACCELERATION_MAX: f32 = $HELD_ACCELERATION_MAX;
+const LOAD_TIME: f32 = $LOAD_TIME;
+/// Stiffness of a locked joint across its load, as a share of that along it.
+const ACROSS_SHARE: f32 = $ACROSS_SHARE;
 const RAMP_LENGTH: f32 = $RAMP_LENGTH;
 const CONTACT_WARM_CAP: f32 = $CONTACT_WARM_CAP;
 const JOINT_WARM_CAP: f32 = $JOINT_WARM_CAP;
@@ -15,7 +20,15 @@ fn vbdMode() -> bool { return (params.flags & PF_VBD) != 0u; }
 /// Stiffness at which the force `load` causes an error of `acceleration` h^2.
 fn loadUnit(load: f32, acceleration: f32) -> f32 { return abs(load) * params.invDt * params.invDt / acceleration; }
 
-/// Eq. 19 for a hard row. `unit` is its base unit S raised by the load it carried in the previous step.
+/// Stiffness at which a link holds what hangs on it: m / h^2 for the mass m, unless the mean force it carries says that it must be more
+/// or less. The momentary force must not enter, because stiffness that follows its noise pumps energy.
+fn heldUnit(mass: f32, meanForce: f32) -> f32 {
+  let held = max(meanForce / HELD_ACCELERATION_MAX, min(mass, meanForce / HELD_ACCELERATION_MIN));
+  return held * params.invDt * params.invDt;
+}
+fn runningMean(mean: f32, now: f32) -> f32 { return mean + (now - mean) * min(1.0, params.dt / LOAD_TIME); }
+
+/// Eq. 19 for a hard row. `unit` is its base unit S raised by a share for what it has to hold.
 /// `limit` bounds what is carried over.
 fn warmHard(k: f32, unit: f32, limit: f32) -> f32 {
   if (vbdMode()) { return params.vbdStiffness; }

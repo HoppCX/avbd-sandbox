@@ -487,3 +487,24 @@ describe('collision filters', () => {
     expect(pos(w, 2)[0]).toBeLessThan(5);
   });
 });
+
+// A joint to a fixed body has its anchor there, in coordinates that only say where the scene was put.
+describe('a scene that is moved as a whole', () => {
+  for (const kind of ['fixed', 'hinge', 'free'] as const) {
+    it(`behaves the same, ${kind} joints`, () => {
+      const build = (at: Vec3): SceneDesc => {
+        const s = emptyScene();
+        let previous = addBody(s, { motion: 'static' });
+        for (let i = 0; i < 3; i++) {
+          const next = addBox(s, V.add(at, [0.3 * i + 0.15, 0, 0]), [0.15, 0.05, 0.1], 3);
+          addJoint(s, previous, next, i === 0 ? at : [0.15, 0, 0], [-0.15, 0, 0], { angular: { type: kind }, frameA: [0, 0, 0, 1], frameB: [0, 0, 0, 1] });
+          previous = next;
+        }
+        return s;
+      };
+      const at: Vec3 = [40, 7, -20];
+      const [here, there] = [run(new CpuWorld(build([0, 0, 0])), 60), run(new CpuWorld(build(at)), 60)];
+      for (let i = 1; i <= 3; i++) near(V.sub(pos(there, i), at), pos(here, i), 1e-10);
+    });
+  }
+});

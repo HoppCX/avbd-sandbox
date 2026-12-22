@@ -1,6 +1,7 @@
 import type { AngularMode, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { determinant, fromColumns, inverse } from '../math/mat3.ts';
 import { length, sub } from '../math/vec.ts';
+import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { DEFAULT_PARAMS, NUMERICS } from '../sim/defaults.ts';
 import { Bodies, DYNAMIC, KINEMATIC, PARTICLE } from './bodies.ts';
 import { C0, CONTACT_STRIDE, ContactSystem, ERR, KN, KT, LAMBDA, RA, RB, STICK, type Manifold } from './contacts.ts';
@@ -21,7 +22,7 @@ class JointState {
   readonly a: number;
   readonly b: number;
   readonly angular: AngularMode;
-  /** |anchorA| + |anchorB|: the arms on which the joint's tension acts as a geometric stiffness. */
+  /** |anchorA| + |anchorB|, the arms on which the joint acts, counted only on bodies that can turn. */
   readonly armLength: number;
   /** All three linear rows are hard: they use `basis` instead of the axes of A's frame. */
   readonly locked: boolean;
@@ -31,6 +32,10 @@ class JointState {
   /** S for linear and angular rows: effective mass / h^2 and effective inertia / h^2. */
   massScale = 0;
   angScale = 0;
+  /** Mass that hangs on the joint, and running means of the force and torque it carries. */
+  mass = 0;
+  meanForce = 0;
+  meanTorque = 0;
   motorSpeed = 0;
   /** Hinge angle at x^t. */
   phi0 = 0;
@@ -45,12 +50,13 @@ class JointState {
   /** C* at the latest dual update. */
   readonly err: RealArray;
 
-  constructor(desc: JointDesc, precision: Precision) {
+  constructor(desc: JointDesc, bodies: Bodies, precision: Precision) {
     this.desc = desc;
     this.a = desc.bodyA;
     this.b = desc.bodyB;
     this.angular = desc.angular;
-    this.armLength = Math.max(1e-6, length(desc.anchorA) + length(desc.anchorB));
+    const arm = (body: number, anchor: Vec3): number => (bodies.meanInertia[body] > 0 ? length(anchor) : 0);
+    this.armLength = arm(desc.bodyA, desc.anchorA) + arm(desc.bodyB, desc.anchorB);
     this.locked = desc.linear.every(Boolean) && desc.linearStiffness === Infinity;
     this.basis = realArray(precision, 9);
     loadBasis(1, 0, 0, this.basis);
@@ -71,6 +77,9 @@ interface SpringState {
   readonly b: number;
   broken: boolean;
   massScale: number;
+  /** Of a rope or rod, as for joints. */
+  mass: number;
+  meanForce: number;
   lambda: number;
   k: number;
   c0: number;
@@ -128,6 +137,10 @@ const TAG = 4;
 const colorBit = (c: number): number => (c < 0 ? 0 : 1 << c);
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+/** Mass a link holds: the one that hangs on it, unless the mean force it carries says that it must be more or less. */
+const heldMass = (mass: number, meanForce: number): number =>
+  Math.max(meanForce / NUMERICS.heldAccelerationMax, Math.min(mass, meanForce / NUMERICS.heldAccelerationMin));
 
 /** Well-mixed 32-bit hash of a body index: the colouring priority. */
 function hash(i: number): number {
@@ -223,16 +236,18 @@ export class CpuWorld {
 
     this.joints = scene.joints.map((j) => {
       if (j.bodyA === j.bodyB) throw new Error('a joint needs two different bodies');
-      return new JointState(j, precision);
+      return new JointState(j, this.bodies, precision);
     });
     this.springs = scene.springs.map((desc) => ({
-      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, lambda: 0, k: 0, c0: 0, err: 0,
+      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0,
     }));
     this.tets = [];
     for (const t of scene.tets) {
       const state = makeTet(t, scene, precision);
       if (state) this.tets.push(state);
     }
+
+    this.weigh();
 
     const solved: number[] = [];
     for (let i = 0; i < n; i++) if (this.bodies.flags[i] & DYNAMIC) solved.push(i);
@@ -439,8 +454,8 @@ export class CpuWorld {
   }
 
   /**
-   * Warm-started stiffness of a hard row (Eq. 19). `unit` is the natural stiffness of the row, S plus a share of the load
-   * it carried in the last step. The result stays within [kStart, cap] units. See docs/NUMERICS.md.
+   * Warm-started stiffness of a hard row (Eq. 19). `unit` is the natural stiffness of the row: S plus a share for what it has
+   * to hold. The result stays within [kStart, cap] units. See docs/NUMERICS.md.
    */
   private warmHard(k: number, unit: number, limit: number): number {
     const p = this.params;
@@ -453,6 +468,19 @@ export class CpuWorld {
     const p = this.params;
     if (p.method === 'vbd') return target;
     return Math.min(target, Math.max(p.kStart * scale, p.gamma * k));
+  }
+
+  /** Finds the mass that hangs on every link, at the start and whenever links break. */
+  private weigh(): void {
+    const { joints, springs } = this;
+    const gone = { joint: (i: number) => joints[i].broken, spring: (i: number) => springs[i].broken };
+    const path = loadPath(joints.map((j) => j.desc), springs.map((s) => s.desc), gone);
+    const mass = carriedMass(this.bodies.invMass, path);
+    [...joints, ...springs].forEach((link, i) => {
+      // The mean force follows slowly. A link that has more to hold from now on expects that load at once.
+      if (mass[i] > link.mass) link.meanForce = Math.max(link.meanForce, NUMERICS.refAcceleration * mass[i]);
+      link.mass = mass[i];
+    });
   }
 
   /**
@@ -485,9 +513,10 @@ export class CpuWorld {
     const fade = this.alpha * p.gamma;
     const contactFade = this.contactAlpha * p.gamma;
     const { invMass, meanInertia } = bodies;
-    // Stiffness at which a load F gives an error of refAcceleration * h^2.
+    // Stiffness per load at which that load gives an error of refAcceleration * h^2.
     const perLoad = 1 / (NUMERICS.refAcceleration * h * h);
     const perContactLoad = 1 / (NUMERICS.contactRefAcceleration * h * h);
+    const settle = Math.min(1, h / NUMERICS.loadTime);
 
     for (let i = 0; i < this.contacts.count; i++) {
       const m = this.contacts.manifolds[i];
@@ -521,27 +550,28 @@ export class CpuWorld {
         this.rowC[5] *= over;
       }
       const l = j.lambda;
-      const turning = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) / j.armLength;
-      // Across its load a locked joint stays softer by a fixed factor. As stiff as along it, a few iterations could not swing the load.
-      const load0 = Math.abs(l[0]) * perLoad;
-      const across = Math.abs(l[0]) * perContactLoad;
+      const force = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+      const hard = j.desc.linearStiffness === Infinity;
+      if (hard) j.meanForce += (force - j.meanForce) * settle;
+      j.meanTorque += (Math.sqrt(l[3] * l[3] + l[4] * l[4] + l[5] * l[5]) - j.meanTorque) * settle;
+      const held = (hard ? heldMass(j.mass, j.meanForce) : j.mass) / (h * h);
+      // Tension adds a geometric stiffness |lambda| r, which a linear row meets as |lambda| / r.
+      const turning = j.armLength > 1e-3 ? force / j.armLength : 0;
       // Radius that turns a torque into a comparable force.
       const gyration = Math.sqrt(j.angScale / j.massScale);
-      const swingLoad = Math.hypot(l[4], l[5]);
+      const bending = j.angScale + (held * j.armLength * j.armLength) / 4 + j.meanTorque * perLoad * gyration;
       for (let r = 0; r < JOINT_ROWS; r++) {
         j.c0[r] = this.rowC[r] - j.offset[r];
         const stiffness = rowStiffness(j, r);
-        const scale = r < 3 ? j.massScale : j.angScale;
         if (stiffness === Infinity) {
-          // Both swing rows share one stiffness, hence one load.
-          const load = (j.angular.type === 'cone' && (r === 4 || r === 5) ? swingLoad : Math.abs(l[r])) * perLoad;
-          let unit = r < 3 ? scale + load + turning : scale + load * gyration;
-          let limit = NUMERICS.jointWarmCap * unit;
-          if (r < 3 && j.locked) {
-            limit = NUMERICS.jointWarmCap * (scale + load0 + turning);
-            unit = scale + turning + (r === 0 ? load0 + across : across);
+          let unit = bending;
+          if (r === MOTOR_ROW) unit = j.angScale + Math.abs(l[r]) * perLoad * gyration;
+          else if (r < 3) {
+            const least = NUMERICS.acrossShare * held;
+            if (!j.locked) unit = j.massScale + turning + clamp(Math.abs(l[r]) * perLoad, least, held);
+            else unit = r === 0 ? j.massScale + held : j.massScale + turning + least;
           }
-          j.k[r] = this.warmHard(j.k[r], unit, limit);
+          j.k[r] = this.warmHard(j.k[r], unit, NUMERICS.jointWarmCap * unit);
           l[r] = clamp(l[r] * fade, j.lo[r], j.hi[r]);
         } else {
           // At its real stiffness from the start, unlike springs: a hinge in a long pole feels the whole lever arm, for which
@@ -557,7 +587,9 @@ export class CpuWorld {
       s.c0 = this.evalSpring(s);
       if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, s.massScale, s.desc.stiffness);
       else {
-        s.k = this.warmHard(s.k, s.massScale + Math.abs(s.lambda) * perLoad, NUMERICS.jointWarmCap * (s.massScale + Math.abs(s.lambda) * perLoad));
+        s.meanForce += (Math.abs(s.lambda) - s.meanForce) * settle;
+        const unit = s.massScale + heldMass(s.mass, s.meanForce) / (h * h);
+        s.k = this.warmHard(s.k, unit, NUMERICS.jointWarmCap * unit);
         s.lambda *= fade;
       }
     }
@@ -1222,23 +1254,25 @@ export class CpuWorld {
   }
 
   private breakOverloaded(): void {
+    let broke = false;
     for (const j of this.joints) {
       if (j.broken) continue;
       const { lambda: l, desc } = j;
       const force = Math.hypot(l[0], l[1], l[2]);
       const torque = Math.hypot(l[3], l[4], l[5]);
       if (force <= desc.breakForce && torque <= desc.breakTorque) continue;
-      j.broken = true;
+      j.broken = broke = true;
       l.fill(0);
       j.err.fill(0);
       if (!desc.collide && !this.joints.some((o) => !o.broken && !o.desc.collide && samePair(o, j))) this.contacts.allowPair(j.a, j.b);
     }
     for (const s of this.springs) {
       if (s.broken || Math.abs(s.lambda) <= s.desc.breakForce) continue;
-      s.broken = true;
+      s.broken = broke = true;
       s.lambda = 0;
       s.err = 0;
     }
+    if (broke) this.weigh();
   }
 
   // -------------------------------------------------------------------------------------------------------------------

@@ -156,7 +156,7 @@ struct Joint {
   bodyA: u32,
   bodyB: u32,
   flags: u32,
-  _p0: u32,
+  mass: f32,               // kg that hang on the joint (sim/carried-mass.ts)
   rA: vec3f,               // body-local anchors
   breakForce: f32,
   rB: vec3f,
@@ -168,8 +168,8 @@ struct Joint {
   motorSpeed: f32,
   motorMaxTorque: f32,
   massScale: f32,
-  stiffLin: f32,           // k* when the rows are soft
-  stiffAng: f32,
+  stiffLin: f32,           // k* of soft rows; running mean of the force on hard ones
+  stiffAng: f32,           // the same for angular rows and torque
   angScale: f32,           // effective inertia / dt^2
   peak: f32,               // latest |force| / breakForce style load, for display
   // A joint with JF_LOCKED keeps lamLin in world axes. The w of lamLin, kLin and c0Lin is then the direction of its load (joint.wgsl).
@@ -194,8 +194,8 @@ struct Spring {
   rA: vec3f,
   rest: f32,
   rB: vec3f,
-  stiffness: f32,          // k*
-  damping: f32,
+  stiffness: f32,          // k* of a spring; kg that hang on a rope or rod
+  damping: f32,            // of a spring; running mean of the tension of a rope or rod
   breakForce: f32,
   radius: f32,             // render only
   massScale: f32,

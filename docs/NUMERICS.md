@@ -14,13 +14,13 @@ stiffness per row in units of S = effective mass / h^2, the stiffness at which o
 A stack in grams and a stack in tonnes then behave identically.
 
 S alone is not enough. A link of a chain that carries 50,000 times its own weight has a tiny S, needs a huge k, and at beta S |C| per
-iteration never gets there. The multiplier of the last step already knows the load F, so a hard row starts at least at F / (a h^2).
+iteration never gets there. A hard row therefore starts a step at a stiffness that suits what it has to hold.
 
-- **Joints use a = 10 m/s^2.** With 50, the chain of Fig. 7 stretches 3.9% instead of 0.8% (20 iterations), and 25% instead of 9.6% (5).
-- **Contacts use a = 100 m/s^2.** The load of an impact says nothing about the next step. With a = 10 a few contacts in a collapsing pile
-  become far stiffer than their neighbours, 5 iterations do not converge, and cards leave at hundreds of m/s. In 15 collapses and drops
-  (5 substeps of 5 iterations), 9 exploded with a = 10, 2 with 50, none with 100. The price is 13 mm instead of 4 mm of
-  transient penetration in Fig. 10 with five boxes.
+- **Joints, ropes and rods start at m / h^2, where m is the mass that hangs on them** (next section).
+- **Contacts start at F / (ac h^2)**, F being the force of the last step, with ac = 100 m/s^2. The load of an impact says nothing about the next step.
+  With ac = 10 a few contacts in a collapsing pile become far stiffer than their neighbours, 5 iterations do not converge, and cards leave at
+  hundreds of m/s. In 15 collapses and drops (5 substeps of 5 iterations), 9 exploded with 10, 2 with 50, none with 100. The price is
+  13 mm instead of 4 mm of transient penetration in Fig. 10 with five boxes.
 - **Springs get no load term.** It turned them into constant-extension elements: the bridge of Fig. 4 sagged 0.98 m instead of 0.06 m.
 - **kMax** is a compromise. At 1e9 the lowest box of Fig. 10 sinks in by 75 mm with eight boxes, at 1e10 by 9 mm. At 1e11 and above the
   chain of Fig. 7 becomes erratic with 5 iterations and once tore in single precision.
@@ -30,29 +30,63 @@ iteration never gets there. The multiplier of the last step already knows the lo
 
 A ball of 100 to 500 kg on links of 10 g to 1 kg is what the paper is about, and stretch alone is a bad judge of it. A chain whose joints
 are stiff in every direction is short because it is *locked*: with few iterations the ball cannot swing. We therefore also compare the ball with an
-independent solution (Lagrange's equations in the joint angles, RK4) and watch the energy. Three findings:
+independent solution (Lagrange's equations in the joint angles, RK4) and watch the energy, for at least 6 s: gains often start late.
 
-- **The load term must not make a joint stiff across its load.** In the linearised chain of 50 links at 5 iterations, equal stiffness in all
-  directions lowers the swing frequency to 0.54 of the true one; with |lambda| / arm across the load it is 0.93.
+**Stiffness that follows the force pumps energy.** An earlier version started a joint at |lambda| / (a h^2). lambda is noisy from step to step, so k
+jumped with it, and a spring that is stiffer on the way back than on the way out does work. Rows along the load or in world axes, a smaller or
+larger a, k that rises fast and falls slowly: every rule driven by the momentary force gained energy in some chains. The order of the bodies, the
+initial guess, the cold start, the cap, alpha, beta and gamma were not the cause.
+
+**So the stiffness comes from the mass** (`src/sim/carried-mass.ts`, used by both solvers). Bodies are ranked by their distance from the nearest fixed
+body, counted in links. From the outside in, each hands its mass and all it has received to the links that lead one rank closer, in equal shares. A link
+between two free parts gets their reduced mass. Along its load a joint then starts at S + m / h^2.
+
+**A slow mean of the force corrects m**, since links do not know everything. F is a running mean of |lambda| with a time constant of 0.2 s, and m
+is kept between F / 30 and F / 3 (m/s^2):
+
+- *Too small.* A load that rests on jointed bodies has no link. For a ball of 1 t set down on a bridge of ten 2 kg planks, m alone leaves
+  20 mm of gap for good. With the mean it is 1 mm after a second. With F / 10 or F / 15 instead of F / 30 up to 6 of 20 chains gain energy again.
+- *Too large*, in loops and in ropes that hang slack. A net of ropes with a load of 1 : 10,000 keeps bouncing without the lower bound.
+
+Three more findings:
+
+- **A joint must be softer across its load**, by a factor of 20. In the linearised chain of 50 links at 5 iterations, equal stiffness in all
+  directions lowers the swing frequency to 0.54 of the true one. Shares of 0.03, 0.05 and 0.1 all gain nothing; the smaller, the freer the swing.
 - **The rows must not turn with a link.** In the axes of body A the stored tension turns with every jitter of a 10 g link and pushes it sideways.
-- **The stiffness across must scale with 1 / h^2 too.** With |lambda| / arm alone the ratio of the two grows from 12 to 768 at 8 substeps, and
-  piles of jointed bodies explode. |lambda| / (ac h^2) keeps it fixed.
+- **The mass changes when a link breaks.** With the old masses the light rest of a torn chain is held like the ball that is gone, and climbs
+  instead of falling. The CPU solver weighs the links again at once, the GPU a few frames later, when the count of broken links arrives.
 
-About ten variants were compared on one set of random chains. The chosen one was then run once on 24 new ones (5 to 24 links, ratio 10 to 100,000,
-released at 11 to 86 degrees, 2 s) and on 48 new piles of jacks. Median / worst, % of the length:
+The rule was chosen on three sets of chains and then run once on 24 new ones (5 to 60 links, ratio 10 to 100,000, released at 11 to 86 degrees,
+6 s, no damping). "Before" starts at |lambda| / (10 h^2) along the load. Median / worst, % of the length:
 
-| 24 chains | largest stretch | last second | off the true swing | gain over 2% of m g L |
-| --- | --- | --- | --- | --- |
-| rows in A's axes, alpha 0.99, 5 iterations | 6.4 / 23 | 3.9 / 15 | 43 / 95 | 10 of 24 |
-| **as implemented**, 5 iterations | 4.4 / 16 | 0.5 / 2.7 | 20 / 65 | 1 of 24, by 0.49 |
-| rows in A's axes, alpha 0.99, 10 iterations | 2.9 / 11 | 1.4 / 8.2 | 19 / 58 | 1 of 24 |
-| **as implemented**, 10 iterations | 2.2 / 7.9 | 0.2 / 0.8 | 10 / 38 | none |
-| VBD, 10 iterations | 1.9 / 311 | 0.9 / 215 | 68 / 320 | none |
+| 24 chains | largest stretch | off the true swing within 2 s | gain over 2% of m g L |
+| --- | --- | --- | --- |
+| 3 iterations, before | 6.9 / 25 | 37 / 122 | 14 of 24, worst 1.33 |
+| **3 iterations** | 2.7 / 6.1 | 19 / 37 | none |
+| 5 iterations, before | 4.1 / 16 | 22 / 63 | 4 of 24, worst 0.41 |
+| **5 iterations** | 1.2 / 2.7 | 13 / 40 | none |
+| 10 iterations, before | 2.1 / 9.2 | 13 / 40 | none (3 of 16 in another set) |
+| **10 iterations** | 0.5 / 1.1 | 10 / 41 | none |
+| 8 substeps of 3, before | 0.14 / 2.7 | 18 / 33 | 8 of 24, worst 20 |
+| **8 substeps of 3** | 0.04 / 0.11 | 5 / 11 | 1 of 24, by 0.06 |
 
-**The cold start** makes the largest stretch. In the first step lambda is 0, and the load term can only raise k by a factor of about
-1 + iterations g / a per step. A first step of 200 iterations lowers the peak of an 8-link chain from 3.4% to 0.5% and that of a 50-link chain from
-8.5% to 4.9%, and does not change what follows, so it is not worth a special case. kStart = 10 shortens the peak as well (Fig. 7 in the lab uses
-it), but doubles the error of the swing at 5 iterations.
+Single precision, `postStabilize` and `stiffnessRescaling` give the same picture. Other jointed scenes, also on new random cases:
+
+| | before | now |
+| --- | --- | --- |
+| 96 piles of jacks with tight cones, 8 substeps of 3: energy rose by over 5% | 4 | 0 |
+| 60 double pendulums of rope, thrown, 8 substeps of 3: more energy than at the start | 9, worst 36% | 0 |
+| the same at 5 iterations: worst stretch | 63 mm | 14 mm |
+
+Angular rows had the same flaw. Hard ones now start at Sa + m r^2 / h^2 + a share for the mean torque, r being half the arms of the joint. A
+beam of five welded pieces with 100 kg at its end is 12 cm off the converged motion instead of 18 (10 iterations), a chain of 25 hinges at
+1 : 10,000 no longer gains 0.46 m g L at 8 substeps of 3. Arms count only on bodies that can turn: a joint that hangs in the air has its other anchor in
+world coordinates, and with those as an arm the wall of Fig. 13 broke under its own weight.
+
+What got worse: a joint that suddenly carries a load no link announces opens further at first. The bridge above opens by 20 mm for a moment
+instead of 3, the shoulders of a ragdoll by 12 instead of 3 as it lands. Both close to 1 mm or less. On the other hand the old rule threw the
+ball off that bridge, 3.5 m up, at 8 substeps of 3 iterations. Swung from horizontal with 5 iterations, the chain of Fig. 7 stretches 4.0%
+instead of 1.9%, and no longer gains 0.08 m g L.
 
 ## alpha = 0.99 for contacts
 
@@ -97,7 +131,7 @@ The third is that static or dynamic friction is decided by the last iteration on
 | Fig. 2, springs 1 : 10,000, 5 iterations | within 8 mm of the converged motion (range 0.35 m); VBD is off by 0.3 m with 5 iterations, by up to 0.2 m with 100 |
 | Fig. 4, bridge 1 : 10,000, 5 iterations | sag after 1 s 1.818 m, converged 1.826 m; stiff springs open 4 to 8 mm. VBD (5) has sagged 11.4 m after 20 s, converged 1.05 m |
 | Fig. 6, card tower, 5 x 5 | stands from mu = 0.5, 6 storeys settle by 15 mm, 1e-13 m/s; collapses at 0.4 |
-| Fig. 7, 50 links, 50,000 : 1, swung from horizontal, 6 s | 20 iterations: 1.3% stretch in f64 and f32, no energy gain. 10: 3.2%, gain 0.02 m g L. 5: see the limits. VBD with 20: 21% |
+| Fig. 7, 50 links, 50,000 : 1, swung from horizontal, 8 s | stretch 0.11% with 20 iterations (0.13% in f32), 0.8% with 10, 4.0% with 5, no energy gain with any. VBD tears it to several times its length |
 | Fig. 10, 8x per box, 20 iterations | six boxes (32,768 : 1): 19 mm while landing, then 4.3 mm; eight boxes (2 million : 1): 51 mm, then 9 mm |
 | Fig. 11, v^2 / (2 mu g) | within 2.6%, all of it the time step; 0.05% from the discrete solution (4 iterations) |
 | Slope, tan 0.55, mu 0.6 | creeps 1 micrometre in 20 s |
@@ -110,16 +144,15 @@ The chain of Fig. 7 hanging straight down, cold start, 20 iterations. Sag of the
 
 | beta | 1 | 10 | 100 | 1000 | | alpha | 0 | 0.75 | 0.95 | 0.99 | 1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| largest sag | 0.24 | 0.24 | 0.21 | 0.16 | | | explodes | 0.22 | 0.24 | 0.26 | 0.35, stays |
+| largest sag | 0.017 | 0.017 | 0.017 | 0.017 | | | explodes | 0.017 | 0.017 | 0.017 | 0.027, stays |
 
 | gamma | 0 | 0.25 | 0.75 | 0.99 | | iterations | 2 | 5 | 10 | 20 | 40 | 60 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| largest sag | 0.31 | 0.26 | 0.24 | 0.24 | | | 1.3 | 1.2 | 0.51 | 0.24 | 0.12 | 0.09 |
+| largest sag | 0.29 | 0.12 | 0.039 | 0.017 | | | 0.54 | 0.12 | 0.053 | 0.017 | 0.007 | 0.004 |
 
-Few iterations oscillate, as in the paper. Two curves differ from its Fig. 15. With gamma = 0 its ball sinks to the ground, ours only by 0.31 m,
-because the load term still knows the last multiplier. With alpha = 0 its ball swings wildly within bounds, ours is thrown 70 m. The paper also finds
-that k_start makes no visible difference here; for us kStart = 10 instead of 1 shortens the first stretch at 5 iterations from 25% to 5%. beta matters less here than in the
-paper because the load term does most of its work.
+The order of the curves is that of the paper's Fig. 15, but all of them lie closer together, because a joint starts near the stiffness it needs. With
+gamma = 0 the paper's ball sinks to the ground, ours by 0.29 m. With alpha = 0 its ball swings wildly within bounds, ours is thrown 90 m.
+k_start hardly matters, as the paper says: at 20 iterations the sag is 0.017 m with 1 and 0.010 with 10; 0.1 is too soft (0.13 m).
 
 ## Single precision
 
@@ -136,16 +169,17 @@ constraints are evaluated from x - x^t, never from world positions, and all stif
 
 ## Known limits
 
-- **5 iterations are not enough for 50 links at 50,000 : 1**, which the paper shows. The first stretch reaches 18 to 25%, more than VBD's 15%, and
-  the energy depends on details: released at 45 degrees it gains 0.04 m g L with a ball of 0.25 m and 1.07 with one of 0.4 m, from horizontal 0.09 to
-  1.96. With 10 iterations or more no chain released at 45 degrees gained any, at ratios from 500 to 50,000. 8 substeps of 3 keep
-  the chain within 1% but gain up to 0.4 m g L in 4 s.
-- **Ropes thrown to their end** can gain energy with 8 substeps of 3 iterations: a double pendulum at worst ended with twice what it had.
-- **The hanging chain keeps bouncing** by a few centimetres with 20 iterations. It settles with 40.
+- **8 substeps of 3 iterations can still feed a chain a little energy**: 1 of 24 random chains gained 6%, the 50 links of Fig. 7 gain 1.2%.
+- **5 iterations are few for 50 links.** Nothing is gained, but the ball lags the true swing by up to 40% of the length within 2 s, as in the
+  paper's Fig. 7b, and with 5 or 10 iterations a hanging chain keeps bouncing by 3 to 6 cm. With 20 it comes to rest.
+- **Loads that arrive through contacts** open the joints below them for a moment, see "Loaded chains".
 - **Fig. 10 stands when aligned.** Give each box an offset of 2% of the smallest half width and it topples within 20 s. The lowest box
   carries 4,000 or more times its weight there, and the equilibrium is barely stable.
 - **Many substeps with very few iterations can still feed energy into a collapse.** Of 20 drops of 16 mixed bodies, the energy rose by more than 5% in 3
   with 8 substeps of 3 iterations, in 3 with 8 of 4 and in 1 with 5 of 5; at worst a pile had 44% more than at the start.
+  The load term of the contacts has part in this, for the same reason as that of the joints had. Of 160 drops at 8 substeps of 3, 5 rose by over
+  5% with ac = 100, 1 with 300 or 1,000. But without any load term it was 8 of 40, and with 300 loaded stacks sink in twice as far
+  (1 : 10,000 at 10 iterations 17 mm instead of 7), so it stays. The mass on a contact cannot be read from the scene like that on a link.
 - **A box that lands on a slope steeper than the dynamic friction angle** may start to slide although static friction would hold it: within the
   step of the impact its slip is that of a moving body.
 - **Nearly incompressible tets** (lambda / mu = 100) are about 10% too soft with 10 iterations. At lambda / mu up to 6 the error is 0.5%.

@@ -46,39 +46,43 @@ fn initJoints(@builtin(global_invocation_id) gid: vec3u) {
   let error = jointError(j, frame);
   j.c0Lin = vec4f(error.linear, axis.z);
   j.c0Ang = error.angular;
-  // The load of the previous step raises the unit of a hard row. Tension adds a geometric stiffness |lambda| r that a linear row
-  // meets as |lambda| / r, r being the arms of the joint; without arms there is none.
-  let arms = length(j.rA) + length(j.rB);
-  let turning = select(0.0, length(j.lamLin.xyz) / arms, arms > 1e-3);
-  let gyration = sqrt(j.angScale / max(j.massScale, 1e-30));   // turns a torque into a comparable force
-  var loads = abs(j.lamAng);
-  if (((j.flags >> JF_ANG_SHIFT) & 3u) == ANG_CONE) { loads = vec4f(loads.x, vec2f(length(j.lamAng.yz)), loads.w); }   // one stiffness for both
-  for (var i = 0u; i < 4u; i++) {
-    if (i < 3u && !isLocked(j)) {
-      if ((j.flags & JF_LIN_HARD) != 0u) {
-        j.kLin[i] = warmHard(j.kLin[i], j.massScale + loadUnit(j.lamLin[i], REF_ACCELERATION) + turning, JOINT_WARM_CAP * (j.massScale + loadUnit(j.lamLin[i], REF_ACCELERATION) + turning));
-      } else {
-        j.kLin[i] = j.stiffLin;   // no ramp, see kAng
-      }
-    }
-    if (i == 3u || (j.flags & JF_ANG_HARD) != 0u) {   // slot 3 is the motor, always hard
-      let unit = j.angScale + loadUnit(loads[i], REF_ACCELERATION) * gyration;
-      j.kAng[i] = warmHard(j.kAng[i], unit, JOINT_WARM_CAP * unit);
-    } else {
-      // At its real stiffness from the start, unlike springs: a hinge in a long pole feels the whole lever arm, for which
-      // angScale is far too small. A ramp from there never outruns the decay, and the pole falls over.
-      j.kAng[i] = j.stiffAng;
-    }
-  }
+  // What the joint has to hold raises the unit of its hard rows. Tension adds a geometric stiffness |lambda| r that a linear row meets as
+  // |lambda| / r, r being the arms of the joint; without arms there is none. The arm on a body that cannot turn means nothing: it is the
+  // distance to the origin of the world for a joint that hangs in the air.
+  let hardLin = (j.flags & JF_LIN_HARD) != 0u;
+  let hardAng = (j.flags & JF_ANG_HARD) != 0u;
+  let force = length(j.lamLin.xyz);
+  if (hardLin) { j.stiffLin = runningMean(j.stiffLin, force); }
+  if (hardAng) { j.stiffAng = runningMean(j.stiffAng, length(j.lamAng.xyz)); }
+  let held = heldUnit(j.mass, select(HELD_ACCELERATION_MIN * j.mass, j.stiffLin, hardLin));
+  let least = ACROSS_SHARE * held;
+  let inverseA = inverseInertia(a);
+  let inverseB = inverseInertia(b);
+  let arms = select(0.0, length(j.rA), inverseA > 0.0) + select(0.0, length(j.rB), inverseB > 0.0);
+  let turning = select(0.0, force / arms, arms > 1e-3);
   if (isLocked(j)) {
     // Across its load a locked joint stays softer by a fixed factor. As stiff as along it, a few iterations could not swing the load.
-    let load = length(j.lamLin.xyz);
-    let along = j.massScale + loadUnit(load, REF_ACCELERATION) + turning;
-    let across = loadUnit(load, CONTACT_REF_ACCELERATION);
-    let limit = JOINT_WARM_CAP * along;
-    let kAcross = warmHard(j.kLin.y, j.massScale + turning + across, limit);
-    j.kLin = vec4f(warmHard(j.kLin.x, along + across, limit), kAcross, kAcross, axis.y);
+    let along = j.massScale + held;
+    let across = j.massScale + turning + least;
+    let kAcross = warmHard(j.kLin.y, across, JOINT_WARM_CAP * across);
+    j.kLin = vec4f(warmHard(j.kLin.x, along, JOINT_WARM_CAP * along), kAcross, kAcross, axis.y);
+  } else {
+    for (var i = 0u; i < 3u; i++) {
+      let unit = j.massScale + turning + clamp(loadUnit(j.lamLin[i], REF_ACCELERATION), least, held);
+      j.kLin[i] = select(j.stiffLin, warmHard(j.kLin[i], unit, JOINT_WARM_CAP * unit), hardLin);   // soft: no ramp, see below
+    }
   }
+  let gyration = sqrt(j.angScale / max(j.massScale, 1e-30));   // turns a torque into a comparable force
+  if (hardAng) {
+    let unit = j.angScale + 0.25 * held * arms * arms + loadUnit(j.stiffAng, REF_ACCELERATION) * gyration;
+    for (var i = 0u; i < 3u; i++) { j.kAng[i] = warmHard(j.kAng[i], unit, JOINT_WARM_CAP * unit); }
+  } else {
+    // At its real stiffness from the start, unlike springs: a hinge in a long pole feels the whole lever arm, for which
+    // angScale is far too small. A ramp from there never outruns the decay, and the pole falls over.
+    j.kAng = vec4f(vec3f(j.stiffAng), j.kAng.w);
+  }
+  let motor = j.angScale + loadUnit(j.lamAng.w, REF_ACCELERATION) * gyration;
+  j.kAng.w = warmHard(j.kAng.w, motor, JOINT_WARM_CAP * motor);
   j.lamLin = vec4f(j.lamLin.xyz * warmLambda(linkAlpha()), axis.x);
   j.lamAng *= warmLambda(linkAlpha());
   joints[gid.x] = j;
@@ -96,7 +100,9 @@ fn initSprings(@builtin(global_invocation_id) gid: vec3u) {
   if ((s.flags & 255u) == SF_SPRING) {
     s.k = warmSoft(s.k, s.massScale, s.stiffness);
   } else {
-    s.k = warmHard(s.k, s.massScale + loadUnit(s.lambda, REF_ACCELERATION), JOINT_WARM_CAP * (s.massScale + loadUnit(s.lambda, REF_ACCELERATION)));
+    s.damping = runningMean(s.damping, abs(s.lambda));
+    let unit = s.massScale + heldUnit(s.stiffness, s.damping);
+    s.k = warmHard(s.k, unit, JOINT_WARM_CAP * unit);
   }
   s.lambda *= warmLambda(linkAlpha());
   springs[gid.x] = s;

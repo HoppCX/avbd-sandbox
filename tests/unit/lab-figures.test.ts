@@ -85,7 +85,8 @@ describe('Fig. 7, a pendulum at 50,000:1', () => {
   const floored = (100 * (PENDULUM.pivot - PENDULUM.links * PENDULUM.linkLength - 2 * PENDULUM.ballRadius)) / (PENDULUM.links * PENDULUM.linkLength);
   it('stretches least with AVBD, more with VBD, and lets the ball reach the floor with XPBD and sequential impulse', () => {
     ascending(stretch(), ['AVBD 20', 'AVBD 5', 'VBD 20', 'VBD 5']);
-    expect(stretch()['AVBD 20']).toBeLessThan(5);
+    expect(stretch()['AVBD 20']).toBeLessThan(0.5);
+    expect(stretch()['AVBD 5']).toBeLessThan(4);
     for (const name of ['XPBD 20 sub', 'XPBD 50 it', 'SI 50']) expect(stretch()[name], name).toBeGreaterThan(0.95 * floored);
   });
 });
@@ -132,10 +133,11 @@ describe('Fig. 15, parameters', () => {
   });
   describe('alpha', () => {
     // At alpha 0 this solver throws the ball far away, which the figure's hint says, so it is not part of the claim.
-    const height = measured('lab-fig15-alpha', 'final ball height (m)', (r) => last(r.quote));
+    // The chain hangs 2 m above the floor when it keeps its length.
+    const recovered = measured('lab-fig15-alpha', 'share of the first drop made good at the end', (r) => 1 - (2 - last(r.quote)) / (2 - min(r.quote)));
     it('leaves the stretch uncorrected at 1', () => {
-      expect(height()['alpha 1']).toBeLessThan(height()['alpha 0.95']! - 0.5);
-      expect(height()['alpha 0.75']).toBeGreaterThan(height()['alpha 1']! + 0.5);
+      expect(recovered()['alpha 1']).toBeLessThan(0.02);
+      for (const name of ['alpha 0.75', 'alpha 0.95']) expect(recovered()[name], name).toBeGreaterThan(0.4);
     });
   });
   describe('gamma', () => {
@@ -147,9 +149,10 @@ describe('Fig. 15, parameters', () => {
     const lowest = measured('lab-fig15-iterations', 'lowest ball height (m)', (r) => min(r.plot));
     const final = measured('lab-fig15-iterations', 'final ball height (m)', (r) => last(r.plot));
     // The ball hangs 2 m above the floor when the chain keeps its length.
-    it('lets the ball drop further at the start the fewer there are, and recovers with 10 or more', () => {
-      for (const n of [2, 5]) expect(lowest()[`iterations ${n}`], `${n} iterations`).toBeLessThan(1);
-      ascending(lowest(), ['iterations 5', 'iterations 10', 'iterations 20']);
+    it('lets the ball drop further at the start the fewer there are, and holds it with 10 or more', () => {
+      expect(lowest()['iterations 2']).toBeLessThan(1.6);
+      ascending(lowest(), ['iterations 2', 'iterations 5', 'iterations 10', 'iterations 20']);
+      expect(lowest()['iterations 20']).toBeGreaterThan(1.95);
       for (const n of [10, 20]) expect(final()[`iterations ${n}`], `${n} iterations`).toBeGreaterThan(1.9);
     });
   });

@@ -1,8 +1,11 @@
 // Everything a person can do to a running world.
 import { describe, expect, it } from 'vitest';
+import { readBuffer } from '../../src/gpu/kernel.ts';
+import { JOINT, JOINT_WORDS, SPRING, SPRING_WORDS } from '../../src/gpu/layout.ts';
 import { GpuWorld } from '../../src/gpu/world.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
 import type { SceneDesc, SpawnSpec, Vec3 } from '../../src/scene/types.ts';
+import type { PickHit } from '../../src/sim/types.ts';
 import { guardDevice, makeWorld, run, settledStats, snapshot, testGpu } from './worldRig.ts';
 
 const DOWN: Vec3 = [0, -1, 0];
@@ -118,6 +121,38 @@ describe('editing', () => {
     const { poses } = s;
     expect(Number.isFinite(poses[8]!)).toBe(true);
     expect(distance(s.pos(1), [0, 0.5, 0])).toBeCloseTo(0.25, 2);
+  });
+
+  it('knows the mass that hangs on every link while links are made, cut and removed', async () => {
+    const b = new SceneBuilder();
+    const [top, middle, low] = [2, 3, 50].map((mass, i) => b.box([0.25, 0.25, 0.25], { at: [0, 4 - i, 0], mass }));
+    b.ball(b.anchorBody(), top!, [0, 4.5, 0]);
+    b.ball(top!, middle!, [0, 3.5, 0]);
+    const world = await makeWorld(b.build());
+    const { device } = await testGpu();
+    const masses = async (): Promise<number[]> => {
+      const { joints, springs } = world.render;
+      const j = new Float32Array(await readBuffer(device, joints!.buffer, 0, joints!.count * JOINT_WORDS * 4));
+      const s = new Float32Array(await readBuffer(device, springs!, 0, SPRING_WORDS * 4));
+      return [...Array.from({ length: joints!.count }, (_, i) => j[i * JOINT_WORDS + JOINT.mass]!), s[SPRING.stiffness]!].map((m) => Math.round(m * 1000) / 1000);
+    };
+    const at = (body: number, y: number): PickHit => ({ body, collider: -1, point: [0, 0, 0], local: [0, y, 0], normal: [0, 1, 0], distance: 1, dynamic: true });
+    await run(world, 2);
+    expect(await masses()).toEqual([5, 3, 0]);
+    expect(world.link(at(middle!, -0.25), at(low!, 0.25), 'rope')).toBe(0);
+    expect(await masses()).toEqual([55, 53, 50]);
+    await run(world, 4);
+    world.cut([-5, 2.5, -5], [5, 2.5, -5], [0, 2.5, 5]);
+    // Only the GPU knows what the blade hit. The answer takes the statistics of a tick and one more reading.
+    for (let i = 0; i < 10 && (await masses())[0] !== 5; i++) await run(world, 4);
+    expect((await settledStats(world)).brokenJoints).toBe(1);
+    expect(await masses()).toEqual([5, 3, 0]);
+    expect(world.link(at(middle!, -0.25), at(low!, 0.25), 'ball')).toBe(2);
+    expect(await masses()).toEqual([55, 53, 50, 0]);
+    world.remove(low!);
+    expect((await masses()).slice(0, 2)).toEqual([5, 3]);
+    await run(world, 8);
+    expect((await masses()).slice(0, 2)).toEqual([5, 3]);
   });
 
   it('cuts a cloth, and removes it as one piece', async () => {

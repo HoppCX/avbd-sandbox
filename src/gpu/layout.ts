@@ -2,6 +2,8 @@
 // Every offset is in 32-bit words. tests/gpu/layout.test.ts compares them with what WGSL reports.
 
 import type { BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import { carriedMass, loadPath } from '../sim/carried-mass.ts';
+import { NUMERICS } from '../sim/defaults.ts';
 
 export const NONE = 0xffffffff;
 export const MAX_COLORS = 32;
@@ -49,7 +51,7 @@ export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12,
 export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
 export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
 export const JOINT = {
-  bodyA: 0, bodyB: 1, flags: 2, rA: 4, breakForce: 7, rB: 8, breakTorque: 11, qA: 12, qB: 16, limits: 20,
+  bodyA: 0, bodyB: 1, flags: 2, mass: 3, rA: 4, breakForce: 7, rB: 8, breakTorque: 11, qA: 12, qB: 16, limits: 20,
   swing: 24, motorSpeed: 25, motorMaxTorque: 26, massScale: 27, stiffLin: 28, stiffAng: 29, angScale: 30, peak: 31,
   lamLin: 32, lamAng: 36, kLin: 40, kAng: 44, c0Lin: 48, c0Ang: 52,
 } as const;
@@ -128,6 +130,8 @@ export function packCollider(w: Words, at: number, c: ColliderDesc): void {
   w.f[at + COLLIDER.friction + 1] = c.frictionDynamic;
 }
 
+export const inverseMasses = (bodies: readonly BodyDesc[]): number[] => bodies.map((b) => (b.motion === 'dynamic' ? 1 / b.mass : 0));
+
 const effectiveMass = (a: BodyDesc, b: BodyDesc): number => {
   const inv = (a.motion === 'dynamic' ? 1 / a.mass : 0) + (b.motion === 'dynamic' ? 1 / b.mass : 0);
   return inv > 0 ? 1 / inv : 0;
@@ -138,8 +142,8 @@ const effectiveInertia = (a: BodyDesc, b: BodyDesc): number => {
   return inv > 0 ? 1 / inv : 0;
 };
 
-/** `h` is the substep length: massScale and angScale are effective mass / h^2. */
-export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly BodyDesc[], h: number): void {
+/** `h` is the substep length: massScale and angScale are effective mass / h^2. `mass` is what hangs on the joint, see carriedMass. */
+export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly BodyDesc[], h: number, mass: number): void {
   const a = bodies[j.bodyA]!, b = bodies[j.bodyB]!;
   let flags = (j.linear[0] ? JF.LIN_X : 0) | (j.linear[1] ? JF.LIN_Y : 0) | (j.linear[2] ? JF.LIN_Z : 0);
   if (j.sliderLimit) flags |= JF.SLIDER_LIMIT;
@@ -170,11 +174,14 @@ export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly B
   w.f.set([lo, hi, j.sliderLimit?.[0] ?? 0, j.sliderLimit?.[1] ?? 0], at + JOINT.limits);
   w.f[at + JOINT.massScale] = effectiveMass(a, b) / (h * h);
   w.f[at + JOINT.angScale] = effectiveInertia(a, b) / (h * h);
-  w.f[at + JOINT.stiffLin] = big(j.linearStiffness);
-  w.f[at + JOINT.stiffAng] = big(j.angularStiffness);
+  w.f[at + JOINT.mass] = mass;
+  // Hard rows have no k*. Their slots hold the running means of the force and torque instead.
+  w.f[at + JOINT.stiffLin] = Number.isFinite(j.linearStiffness) ? j.linearStiffness : NUMERICS.refAcceleration * mass;
+  w.f[at + JOINT.stiffAng] = Number.isFinite(j.angularStiffness) ? j.angularStiffness : 0;
 }
 
-export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly BodyDesc[], h: number): void {
+/** `mass` is what hangs on a rope or rod. */
+export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly BodyDesc[], h: number, mass: number): void {
   w.u[at + SPRING.bodyA] = s.bodyA;
   w.u[at + SPRING.bodyB] = s.bodyB;
   w.u[at + SPRING.flags] = { spring: SF.SPRING, rope: SF.ROPE, rod: SF.ROD }[s.mode];
@@ -182,8 +189,9 @@ export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly
   w.f.set(s.anchorA, at + SPRING.rA);
   w.f[at + SPRING.rest] = s.rest;
   w.f.set(s.anchorB, at + SPRING.rB);
-  w.f[at + SPRING.stiffness] = big(s.stiffness);
-  w.f[at + SPRING.damping] = s.damping;
+  // Ropes and rods have neither k* nor damping. They keep the mass and the running mean of their tension there.
+  w.f[at + SPRING.stiffness] = s.mode === 'spring' ? big(s.stiffness) : mass;
+  w.f[at + SPRING.damping] = s.mode === 'spring' ? s.damping : NUMERICS.refAcceleration * mass;
   w.f[at + SPRING.breakForce] = big(s.breakForce);
   w.f[at + SPRING.radius] = s.radius;
   w.f[at + SPRING.massScale] = effectiveMass(bodies[s.bodyA]!, bodies[s.bodyB]!) / (h * h);
@@ -289,10 +297,11 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   const colliders = new Words(solid.length * COLLIDER_WORDS), planes = new Words(flat.length * COLLIDER_WORDS);
   solid.forEach((c, i) => packCollider(colliders, i * COLLIDER_WORDS, c));
   flat.forEach((c, i) => packCollider(planes, i * COLLIDER_WORDS, c));
+  const mass = carriedMass(inverseMasses(scene.bodies), loadPath(scene.joints, scene.springs));
   const joints = new Words(scene.joints.length * JOINT_WORDS);
-  scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h));
+  scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h, mass[i]!));
   const springs = new Words(scene.springs.length * SPRING_WORDS);
-  scene.springs.forEach((s, i) => packSpring(springs, i * SPRING_WORDS, s, scene.bodies, h));
+  scene.springs.forEach((s, i) => packSpring(springs, i * SPRING_WORDS, s, scene.bodies, h, mass[scene.joints.length + i]!));
   const tets = new Words(scene.tets.length * TET_WORDS);
   const liveTets: TetDesc[] = [];
   for (const t of scene.tets) if (packTet(tets, liveTets.length * TET_WORDS, t, scene.bodies)) liveTets.push(t);

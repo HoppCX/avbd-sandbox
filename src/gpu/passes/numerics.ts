@@ -6,6 +6,10 @@ const f32 = (x: number): string => x.toExponential();
 export const STIFFNESS_DEFINES: Record<string, string> = {
   REF_ACCELERATION: f32(NUMERICS.refAcceleration),
   CONTACT_REF_ACCELERATION: f32(NUMERICS.contactRefAcceleration),
+  HELD_ACCELERATION_MIN: f32(NUMERICS.heldAccelerationMin),
+  HELD_ACCELERATION_MAX: f32(NUMERICS.heldAccelerationMax),
+  LOAD_TIME: f32(NUMERICS.loadTime),
+  ACROSS_SHARE: f32(NUMERICS.acrossShare),
   RAMP_LENGTH: f32(NUMERICS.rampLength),
   CONTACT_WARM_CAP: f32(NUMERICS.contactWarmCap),
   JOINT_WARM_CAP: f32(NUMERICS.jointWarmCap),

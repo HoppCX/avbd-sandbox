@@ -54,8 +54,15 @@ function swing(c: Chain, frames: number, substeps = 30): [number, number][] {
   });
 }
 
-/** Everything relative: stretch and distance from the true swing to the length of the chain, energy to that of the hanging ball. */
-function release(c: Chain, params: Partial<SolverParams>, frames = 120): { late: number; off: number; gain: number; truth: boolean } {
+const FRAMES = 360;
+/** The light links of the longest chain are too stiff for RK4 in reasonable time, and two seconds are enough to compare a swing. */
+const COMPARED = 120;
+
+/**
+ * Six seconds, since a chain that gains energy may take several to show it. Everything relative: stretch and distance from the true swing to
+ * the length of the chain, energy to that of the hanging ball.
+ */
+function release(c: Chain, params: Partial<SolverParams>): { peak: number; late: number; off: number; gain: number; truth: boolean } {
   const b = new SceneBuilder();
   const along = [Math.sin(c.angle), -Math.cos(c.angle)] as const;
   const at = (s: number): Vec3 => [along[0] * s, along[1] * s, 0];
@@ -66,17 +73,19 @@ function release(c: Chain, params: Partial<SolverParams>, frames = 120): { late:
   const w = new CpuWorld(b.build(), { angularDamping: 0, ...params }, { order: 'color' });
   const total = c.links * c.length;
   const energy = (): number => (w.kineticEnergy() + w.gravityEnergy()) / (c.ballMass * 9.81 * (total + RADIUS));
-  const start = energy(), reference = c.links <= 20;   // the light links of the longest chain are too stiff for RK4 in reasonable time
-  const truth = reference ? swing(c, frames) : [];
-  let late = 0, off = 0, gain = 0;
-  for (let i = 0; i < frames; i++) {
+  const start = energy(), reference = c.links <= 20;
+  const truth = reference ? swing(c, COMPARED) : [];
+  let peak = 0, late = 0, off = 0, gain = 0;
+  for (let i = 0; i < FRAMES; i++) {
     w.step();
     const [x, y] = w.bodies.position(ball);
-    if (reference) off = Math.max(off, Math.hypot(x - truth[i]![0], y - truth[i]![1]) / total);
+    if (i < truth.length) off = Math.max(off, Math.hypot(x - truth[i]![0], y - truth[i]![1]) / total);
     gain = Math.max(gain, energy() - start);
-    if (i >= frames / 2) late = Math.max(late, (w.jointError().mean * (c.links + 1)) / total);
+    const stretch = (w.jointError().mean * (c.links + 1)) / total;
+    peak = Math.max(peak, stretch);
+    if (i >= FRAMES / 2) late = Math.max(late, stretch);
   }
-  return { late, off, gain, truth: reference };
+  return { peak, late, off, gain, truth: reference };
 }
 
 const chains: Record<string, Chain> = {
@@ -90,15 +99,55 @@ describe('a heavy ball on a light chain', () => {
   for (const [ratio, chain] of Object.entries(chains)) {
     it(`${ratio}, 10 iterations`, () => {
       const r = release(chain, {});
-      expect(r.gain).toBeLessThan(0.03);
-      expect(r.late).toBeLessThan(0.05);
-      // The worst one, 1 : 1,000, is off by 18 % of its length within two seconds.
+      expect(r.gain).toBeLessThan(1e-3);
+      expect(r.peak).toBeLessThan(0.015);
+      if (r.truth) expect(r.off).toBeLessThan(0.12);
+    }, 30_000);
+    it(`${ratio}, 5 iterations`, () => {
+      const r = release(chain, { iterations: 5 });
+      expect(r.gain).toBeLessThan(1e-3);
+      expect(r.peak).toBeLessThan(0.04);
       if (r.truth) expect(r.off).toBeLessThan(0.2);
     }, 30_000);
-    it(`${ratio}, 5 iterations and 8 substeps of 3, no energy from nowhere`, () => {
-      expect(release(chain, { iterations: 5 }).gain).toBeLessThan(0.05);
-      // Known limit: with 3 iterations per substep the chain of 50 links still gains 0.09.
-      expect(release(chain, { substeps: 8, iterations: 3 }).gain).toBeLessThan(0.12);
+    it(`${ratio}, 8 substeps of 3 iterations`, () => {
+      const r = release(chain, { substeps: 8, iterations: 3 });
+      // Known limit: the chain of 50 links gains 0.012 of its energy. The others gain nothing.
+      expect(r.gain).toBeLessThan(0.02);
+      expect(r.peak).toBeLessThan(0.002);
+      if (r.truth) expect(r.off).toBeLessThan(0.1);
     }, 30_000);
   }
+  // With the masses from before the break, the light rest is held like the ball and climbs instead of falling.
+  it('lets go of the ball: what is left of the chain falls and hangs', () => {
+    const links = 20, length = 0.2, angle = 0.9;
+    const at = (s: number): Vec3 => [Math.sin(angle) * s, -Math.cos(angle) * s, 0];
+    const b = new SceneBuilder();
+    const anchor = b.anchorBody();
+    const ball = b.sphere(RADIUS, { at: at(links * length + RADIUS), mass: 1000 });
+    const material = b.material({ color: [1, 1, 1] });
+    const ids = b.chain(Array.from({ length: links + 1 }, (_, i) => at(i * length)), { material, radius: 0.02, linkMass: 0.1, from: anchor, to: ball, family: 1 });
+    const scene = b.build();
+    // The ball alone weighs 9.8 kN.
+    scene.joints[links]!.breakForce = 12_000;
+    for (const params of [{}, { iterations: 5 }, { substeps: 8, iterations: 3 }] as const) {
+      const w = new CpuWorld(scene, params, { order: 'color' });
+      let steps = 0;
+      while (!w.isJointBroken(links) && steps++ < 240) w.step();
+      expect(w.isJointBroken(links)).toBe(true);
+      // Height and motion of the links, -1 when they hang still and +1 when they stand on end.
+      const energy = (): number => ids.reduce((sum, i) => {
+        const [x, y, z] = [0, 1, 2].map((k) => w.bodies.v[3 * i + k]!) as Vec3;
+        return sum + 9.81 * w.bodies.position(i)[1]! + 0.5 * (x * x + y * y + z * z);
+      }, 0) / ((9.81 * links * links * length) / 2);
+      const start = energy();
+      let most = -1, mean = 0;
+      for (let i = 0; i < 300; i++) {
+        w.step();
+        most = Math.max(most, energy());
+        if (i >= 240) mean += energy() / 60;
+      }
+      expect(most).toBeLessThan(start + 0.05);
+      expect(mean).toBeLessThan(-0.8);
+    }
+  }, 30_000);
 });

@@ -9,7 +9,7 @@ afterEach(() => expect(deviceErrors).toEqual([]));
 
 const norm = (v: readonly number[]): number => Math.hypot(...v);
 
-test('a 50,000 : 1 chain stays finite, short and calm in f32', async () => {
+test('a 50,000 : 1 chain takes the jerk of a thrown ball and then hangs, short and calm, in f32', async () => {
   const links = 10, half = 0.25, heavy = 50_000;
   const bodies = [
     fixed(),
@@ -19,23 +19,32 @@ test('a 50,000 : 1 chain stays finite, short and calm in f32', async () => {
   const joints = bodies.slice(1).map((_, i) => joint(i, i + 1, {
     anchorA: i === 0 ? [0, 0, 0] : [0, -half, 0], anchorB: i === links ? [0, 1, 0] : [0, half, 0],
   }));
-  // At the default 10 iterations such a chain gains energy (docs/NUMERICS.md, Fig. 7): the f64 reference then swings out to 2.10 m
-  // instead of 1.56 m.
-  const rig = await Rig.create({ bodies, joints, params: { iterations: 20 } });
-  const length = 2 * half * links + 1;
-  let furthest = 0;
-  for (let k = 0; k < 24; k++) {
-    rig.step(10);
-    const s = await rig.read();
-    const ball = s.pos(links + 1);
-    expect(norm(ball)).toBeGreaterThan(0.98 * length);
-    expect(norm(ball)).toBeLessThan(1.01 * length);
-    for (let i = 1; i < bodies.length; i++) expect(norm(s.ang(i))).toBeLessThan(10);
-    furthest = Math.max(furthest, Math.abs(ball[0]));
-  }
-  // Amplitude of a pendulum started at 2 m/s: v / sqrt(g / L), less what implicit Euler damps away.
-  expect(furthest).toBeGreaterThan(0.75 * 2 * Math.sqrt(length / 9.81));
-  expect(furthest).toBeLessThan(1.05 * 2 * Math.sqrt(length / 9.81));
+  const rig = await Rig.create({ bodies, joints });
+  const length = 2 * half * links + 1, speed = 2;
+  // Height v^2 / 2g is all that the throw can buy: 1.55 m to the side.
+  const reach = Math.sqrt(length ** 2 - (length - speed ** 2 / (2 * 9.81)) ** 2);
+  const watch = async (chunks: number, steps: number): Promise<{ stretch: number; spin: number; side: number }> => {
+    const worst = { stretch: 0, spin: 0, side: 0 };
+    for (let k = 0; k < chunks; k++) {
+      rig.step(steps);
+      const s = await rig.read();
+      const ball = s.pos(links + 1);
+      worst.stretch = Math.max(worst.stretch, Math.abs(norm(ball) / length - 1));
+      worst.side = Math.max(worst.side, Math.abs(ball[0]));
+      for (let i = 1; i < bodies.length; i++) worst.spin = Math.max(worst.spin, norm(s.ang(i)));
+    }
+    return worst;
+  };
+  // The ball is thrown while the links stand still, so the first half second starts with a jerk from the top link to the bottom one.
+  const jerk = await watch(15, 2);
+  expect(jerk.stretch).toBeLessThan(0.005);
+  expect(jerk.spin).toBeLessThan(6);
+  // After that it is a pendulum. Until here is a tenth of its period, so the largest swing is still to come.
+  const hang = await watch(21, 10);
+  expect(hang.stretch).toBeLessThan(0.002);
+  expect(hang.spin).toBeLessThan(2);
+  expect(hang.side).toBeGreaterThan(0.8 * reach);
+  expect(hang.side).toBeLessThan(1.01 * reach);
   rig.destroy();
 });
 

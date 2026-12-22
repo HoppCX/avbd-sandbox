@@ -185,8 +185,6 @@ const figure7: FigureDef = {
   title: 'A heavy pendulum, seven ways',
   caption: 'Fifty light links hold a ball 50,000 times heavier than one of them. Only hard constraints keep the chain its length.',
   hint: 'XPBD and sequential impulse start every step without the chain\'s tension and let the ball fall to the floor. The paper\'s XPBD with substeps holds better than this one.',
-  // A stiffer first guess than usual (the default is 1), so that 5 iterations catch the load within a few frames.
-  params: { kStart: 10 },
   build: hanging,
   variants: inRow(1.25, [
     { label: 'AVBD, 20 iterations', short: 'AVBD 20', method: 'avbd', params: { iterations: 20 }, color: RED },
@@ -366,7 +364,7 @@ const figure11: FigureDef = {
 // ---------------------------------------------------------------------------------------------------------------- Fig. 15
 
 /** Table 2 of the paper, with its 20 iterations. The other figures use this program's defaults. */
-export const PAPER_PARAMS = { alpha: 0.95, beta: 10, gamma: 0.99, iterations: 20 } as const;
+export const PAPER_PARAMS = { alpha: 0.95, contactAlpha: 0.95, beta: 10, gamma: 0.99, iterations: 20 } as const;
 
 function sweep(key: 'alpha' | 'beta' | 'gamma' | 'iterations', symbol: string, values: readonly number[], caption: string, hint?: string): FigureDef {
   const colors = [BLUE, GREEN, OCHRE, RED];
@@ -407,7 +405,7 @@ export const FIGURES: readonly FigureDef[] = [
     'alpha',
     [0, 0.75, 0.95, 1],
     'How much of the old error is left alone each step. At 1 nothing is corrected.',
-    // Not what the paper shows: its curve for alpha = 0 stays with the others.
+    // The paper's curve for alpha = 0 swings wildly too, but its ball stays near the chain's end.
     'Here alpha = 0 throws the ball far out of view: correcting all error in one step feeds energy into this long chain.',
   ),
   sweep('gamma', 'gamma', [0, 0.25, 0.75, 0.99], 'How much of the multiplier and stiffness is carried to the next step.'),
@@ -416,6 +414,6 @@ export const FIGURES: readonly FigureDef[] = [
     'iterations',
     [2, 5, 10, 20],
     'Solver iterations per step, with the paper\'s other settings.',
-    'With 2 or 5 iterations the ball reaches the floor before the chain has built up its tension; with 10 or more it does not.',
+    'The fewer iterations, the further the ball drops before the chain has built up its tension: half a metre with 2, two centimetres with 20.',
   ),
 ];

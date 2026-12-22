@@ -6,6 +6,7 @@ import { growCapacities, nextPow4, planCapacities, type Capacities } from './buf
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
 import { readBuffer } from './kernel.ts';
+import { LinkMasses } from './link-masses.ts';
 import {
   ADJ, BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING_WORDS, VELOCITY_WORDS, Words,
   bodyFlags, boundingRadius, buildStaticAdjacency, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
@@ -65,7 +66,8 @@ export class GpuWorld implements SimWorld {
   private readonly bodies: BodyDesc[];
   private readonly removed = new Set<number>();
   private readonly joints: LinkEnds[];
-  private readonly springs: Pick<SpringDesc, 'bodyA' | 'bodyB'>[];
+  private readonly springs: Pick<SpringDesc, 'bodyA' | 'bodyB' | 'mode'>[];
+  private readonly masses: LinkMasses;
   /** Links made at run time, by slot, and slots whose link is gone for good. */
   private readonly madeJoints = new Set<number>();
   private readonly madeSprings = new Set<number>();
@@ -110,6 +112,7 @@ export class GpuWorld implements SimWorld {
     this.bodies = [...extended.bodies];
     this.joints = [...scene.joints];
     this.springs = [...scene.springs];
+    this.masses = new LinkMasses(this.bodies, this.removed, this.joints, this.springs);
     this.worldBody = scene.bodies.length;
     const { caps, packed } = engine.buffers;
     this.pool = {
@@ -195,6 +198,7 @@ export class GpuWorld implements SimWorld {
     if (this.scene.follow !== undefined) this.followed = m.position;
     // Leftover bodies mean the limit is already too low, by an unknown amount.
     this.setLimit(c[CNT.JACOBI]! > 0 ? 31 : Math.min(31, c[CNT.COLORS]! + COLOR_SLACK));
+    void this.masses.follow(m.brokenJoints, this.engine.links);
     if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);
   }
 
@@ -370,6 +374,7 @@ export class GpuWorld implements SimWorld {
     const gone = isParticle(desc) ? this.softPiece(body) : [body];
     for (const i of gone) this.bury(i);
     this.engine.links.reap();
+    this.engine.links.weigh(this.masses.find());
     this.eraseTriangles(new Set(gone));
     const { pool } = this;
     const slot = body - pool.firstBody;
@@ -396,7 +401,7 @@ export class GpuWorld implements SimWorld {
     const h = this.solverParams.dt / this.solverParams.substeps;
     const take = (free: number[], count: number, capacity: number): number => free.pop() ?? (count < capacity ? count : -1);
 
-    let index: number;
+    let index: number, masses: Float64Array;
     if (kind === 'ball' || kind === 'weld') {
       index = take(this.freeJoints, this.joints.length, caps.joints);
       if (index < 0) return -1;
@@ -406,11 +411,13 @@ export class GpuWorld implements SimWorld {
         angular: { type: rigid ? 'fixed' : 'free' }, linearStiffness: Infinity, angularStiffness: Infinity, breakForce: Infinity, breakTorque: Infinity,
         collide: kind === 'ball',
       };
-      const w = new Words(JOINT_WORDS);
-      packJoint(w, 0, joint, this.bodies, h);
-      queue.writeBuffer(buffers.joints, index * JOINT_WORDS * 4, w.f);
       this.joints[index] = joint;
       this.madeJoints.add(index);
+      this.masses.made('joints', index);
+      masses = this.masses.find();
+      const w = new Words(JOINT_WORDS);
+      packJoint(w, 0, joint, this.bodies, h, masses[index]!);
+      queue.writeBuffer(buffers.joints, index * JOINT_WORDS * 4, w.f);
       links.attachJoint(index);
     } else {
       index = take(this.freeSprings, this.springs.length, caps.springs);
@@ -422,17 +429,21 @@ export class GpuWorld implements SimWorld {
         bodyA, bodyB, anchorA: a.local, anchorB: at, rest: 1, mode: kind, stiffness: mass * omega * omega, damping: 0.2 * mass * omega, breakForce: Infinity,
         radius: 0.018, material: this.addMaterial(kind === 'rope' ? { color: [0.78, 0.68, 0.5], roughness: 0.9 } : { color: [0.55, 0.57, 0.6], roughness: 0.35, metalness: 0.9 }),
       };
-      const w = new Words(SPRING_WORDS);
-      packSpring(w, 0, spring, this.bodies, h);
-      queue.writeBuffer(buffers.springs, index * SPRING_WORDS * 4, w.f);
       this.springs[index] = spring;
       this.madeSprings.add(index);
+      this.masses.made('springs', index);
+      masses = this.masses.find();
+      const w = new Words(SPRING_WORDS);
+      packSpring(w, 0, spring, this.bodies, h, masses[this.joints.length + index]!);
+      queue.writeBuffer(buffers.springs, index * SPRING_WORDS * 4, w.f);
       links.attachSpring(index);
     }
     u[PARAMS.jointCount] = this.joints.length;
     u[PARAMS.springCount] = this.springs.length;
     this.paramsDirty = true;
     buffers.uploadStaticAdjacency(this.joints, this.springs);
+    this.flushParams();
+    links.weigh(masses);
     return index;
   }
 
@@ -479,7 +490,10 @@ export class GpuWorld implements SimWorld {
       const body = pool.firstBody + slot;
       const linked = [...this.madeJoints].some((i) => touches(this.joints[i]!, body)) || [...this.madeSprings].some((i) => touches(this.springs[i]!, body));
       this.bury(body);
-      if (linked) this.engine.links.reap();
+      if (linked) {
+        this.engine.links.reap();
+        this.engine.links.weigh(this.masses.find());
+      }
     }
     pool.order.push(slot);
     return slot;
@@ -493,11 +507,12 @@ export class GpuWorld implements SimWorld {
     const { buffers } = this.engine;
     if (buffers.paramWords.u[PARAMS.grabBody] === body) this.releaseGrab();
     this.device.queue.writeBuffer(buffers.bodies, (body * BODY_WORDS + BODY.flags) * 4, new Uint32Array([bodyFlags(desc) | BF.DEAD]));
-    for (const [made, links, free] of [[this.madeJoints, this.joints, this.freeJoints], [this.madeSprings, this.springs, this.freeSprings]] as const) {
+    for (const [kind, made, links, free] of [['joints', this.madeJoints, this.joints, this.freeJoints], ['springs', this.madeSprings, this.springs, this.freeSprings]] as const) {
       for (const i of made) {
         if (!touches(links[i]!, body)) continue;
         made.delete(i);
         free.push(i);
+        this.masses.freed(kind, i);
       }
     }
     this.engine.invalidateTree();

@@ -1,29 +1,31 @@
 import type { Vec3 } from '../../scene/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
-import { PARAMS, Words } from '../layout.ts';
+import { bind, computeLayout, createKernel, readBuffer } from '../kernel.ts';
+import { JF, JOINT, JOINT_WORDS, PARAMS, SF, SPRING, SPRING_WORDS, Words } from '../layout.ts';
 import { wgsl } from '../shader.ts';
+import { STIFFNESS_DEFINES as defines } from './numerics.ts';
 
-type Entry = 'cutJoints' | 'cutSprings' | 'reapJoints' | 'reapSprings' | 'attachJoint' | 'attachSpring';
+const ENTRIES = ['cutJoints', 'cutSprings', 'reapJoints', 'reapSprings', 'attachJoint', 'attachSpring', 'weighJoints', 'weighSprings'] as const;
+type Entry = (typeof ENTRIES)[number];
 
-/** Cuts, clears and fits joints and springs. Every method submits its own command buffer and takes effect before the next step. */
+/** Cuts, clears, fits and weighs joints and springs. Every method submits its own command buffer and takes effect before the next step. */
 export class LinkEditor {
+  private destroyed = false;
+
   private constructor(
     private readonly device: GPUDevice, private readonly buffers: WorldBuffers, private readonly kernels: Record<Entry, GPUComputePipeline>,
-    private readonly edit: GPUBuffer, private readonly group: GPUBindGroup,
+    private readonly edit: GPUBuffer, private readonly masses: GPUBuffer, private readonly group: GPUBindGroup,
   ) {}
 
   static async create(device: GPUDevice, buffers: WorldBuffers): Promise<LinkEditor> {
-    const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw']);
-    const kernel = (entryPoint: Entry): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `links.${entryPoint}`, code: wgsl('link_edit'), entryPoint, layouts: [layout] });
-    const [cutJoints, cutSprings, reapJoints, reapSprings, attachJoint, attachSpring] = await Promise.all([
-      kernel('cutJoints'), kernel('cutSprings'), kernel('reapJoints'), kernel('reapSprings'), kernel('attachJoint'), kernel('attachSpring'),
-    ]);
+    const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw', 'read']);
+    const kernels = await Promise.all(ENTRIES.map(async (entryPoint) =>
+      [entryPoint, await createKernel(device, { label: `links.${entryPoint}`, code: wgsl('link_edit'), entryPoint, layouts: [layout], defines })] as const));
     const edit = device.createBuffer({ label: 'links.edit', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const b = buffers;
-    const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs], 'links');
-    return new LinkEditor(device, buffers, { cutJoints, cutSprings, reapJoints, reapSprings, attachJoint, attachSpring }, edit, group);
+    const masses = device.createBuffer({ label: 'links.masses', size: (b.caps.joints + b.caps.springs) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs, masses], 'links');
+    return new LinkEditor(device, buffers, Object.fromEntries(kernels) as Record<Entry, GPUComputePipeline>, edit, masses, group);
   }
 
   /** Breaks everything whose visible span crosses the triangle. */
@@ -43,7 +45,37 @@ export class LinkEditor {
   /** Sets the rest length of a spring that has just been written to its present length. */
   attachSpring(index: number): void { this.attach('attachSpring', index); }
 
-  destroy(): void { this.edit.destroy(); }
+  /** Tells every link the mass that hangs on it: joints, then springs. */
+  weigh(masses: ArrayLike<number>): void {
+    if (this.destroyed || masses.length === 0) return;
+    this.device.queue.writeBuffer(this.masses, 0, Float32Array.from(masses));
+    this.sweep('weighJoints', 'weighSprings');
+  }
+
+  /** Indices of the links that are broken by now, or null when the answer does not arrive. */
+  async readBroken(jointCount: number, springCount: number): Promise<{ joints: number[]; springs: number[] } | null> {
+    if (this.destroyed) return null;
+    const list = async (from: GPUBuffer, count: number, words: number, flags: number, bit: number): Promise<number[]> => {
+      if (count === 0) return [];
+      const u = new Uint32Array(await readBuffer(this.device, from, 0, count * words * 4));
+      return Array.from({ length: count }, (_, i) => i).filter((i) => (u[i * words + flags]! & bit) !== 0);
+    };
+    try {
+      const { joints, springs } = this.buffers;
+      const [a, b] = await Promise.all([
+        list(joints, jointCount, JOINT_WORDS, JOINT.flags, JF.BROKEN), list(springs, springCount, SPRING_WORDS, SPRING.flags, SF.BROKEN),
+      ]);
+      return this.destroyed ? null : { joints: a, springs: b };
+    } catch {
+      return null; // destroyed, or the device was lost
+    }
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.edit.destroy();
+    this.masses.destroy();
+  }
 
   private sweep(joints: Entry, springs: Entry): void {
     const u = this.buffers.paramWords.u;

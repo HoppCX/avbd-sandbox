@@ -1,7 +1,7 @@
 #import "types"
 #import "math"
 // Edits of joints and springs that need the current poses, which only the GPU knows: cutting, clearing up after removed bodies,
-// and fitting a new link to where its two bodies are at this moment.
+// and fitting a new link to where its two bodies are at this moment. And one that the CPU works out: the mass that hangs on each link.
 
 struct Edit {
   a: vec3f, index: u32,    // cut: corners of the blade; attach: which joint or spring
@@ -15,6 +15,9 @@ struct Edit {
 @group(0) @binding(3) var<storage, read> bodies: array<Body>;
 @group(0) @binding(4) var<storage, read_write> joints: array<Joint>;
 @group(0) @binding(5) var<storage, read_write> springs: array<Spring>;
+@group(0) @binding(6) var<storage, read> masses: array<f32>;   // joints, then springs
+
+const REF_ACCELERATION: f32 = $REF_ACCELERATION;
 
 fn anchor(body: u32, local: vec3f) -> vec3f { return poses[body].p.xyz + qrot(poses[body].q, local); }
 fn dynamic(body: u32) -> bool { return (bodies[body].flags & BF_DYNAMIC) != 0u; }
@@ -77,4 +80,24 @@ fn attachJoint() {
 fn attachSpring() {
   let s = springs[edit.index];
   springs[edit.index].rest = max(distance(anchor(s.bodyA, s.rA), anchor(s.bodyB, s.rB)), 0.02);
+}
+
+/// The mean force follows slowly. A link that has more to hold from now on expects that load at once.
+fn expected(meanForce: f32, before: f32, now: f32) -> f32 { return select(meanForce, max(meanForce, REF_ACCELERATION * now), now > before); }
+
+@compute @workgroup_size(64)
+fn weighJoints(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= params.jointCount) { return; }
+  let now = masses[gid.x];
+  let j = joints[gid.x];
+  if ((j.flags & JF_LIN_HARD) != 0u) { joints[gid.x].stiffLin = expected(j.stiffLin, j.mass, now); }
+  joints[gid.x].mass = now;
+}
+
+@compute @workgroup_size(64)
+fn weighSprings(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= params.springCount || (springs[gid.x].flags & 255u) == SF_SPRING) { return; }
+  let now = masses[params.jointCount + gid.x];
+  springs[gid.x].damping = expected(springs[gid.x].damping, springs[gid.x].stiffness, now);
+  springs[gid.x].stiffness = now;
 }

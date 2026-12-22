@@ -30,13 +30,21 @@ export const DEFAULT_PARAMS: Readonly<SolverParams> = {
  * are not user parameters. docs/NUMERICS.md has the experiments behind them.
  */
 export const NUMERICS = {
-  /** m/s^2. A row that carries the load F starts with a stiffness that gives an error of refAcceleration * h^2 under F. */
+  /** m/s^2. The usual size of the acceleration that a link has to give its load; turns a load into a mass where only the load is known. */
   refAcceleration: 10,
-  /**
-   * The same for contacts, and for a locked joint across its load. Softer, because the load of an impact says nothing about the next
-   * step (10 makes collapses explode) and because a joint that is as stiff across its load as along it keeps the load from swinging.
-   */
+  /** m/s^2. A contact that carries the load F starts with a stiffness that gives an error of contactRefAcceleration * h^2 under F. */
   contactRefAcceleration: 100,
+  /**
+   * m/s^2. A joint, rope or rod starts with the stiffness m / h^2 of the mass m that hangs on it (sim/carried-mass.ts). The mean force F it
+   * carries corrects m to lie between F / heldAccelerationMax and F / heldAccelerationMin, for loads that arrive through contacts and for
+   * loops, where the links alone do not tell the mass. The momentary force must not enter: stiffness that follows its noise pumps energy.
+   */
+  heldAccelerationMin: 3,
+  heldAccelerationMax: 30,
+  /** s. Time constant of that mean. */
+  loadTime: 0.2,
+  /** Stiffness of a locked joint across its load, as a share of that along it. As stiff as along it, the joint keeps the load from swinging. */
+  acrossShare: 0.05,
   /** Error (m, rad or volume strain) at which the ramp adds beta * S per iteration. */
   rampLength: 1,
   /** Upper limit of the warm-started stiffness, in natural units of the row. */
