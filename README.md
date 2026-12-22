@@ -1,0 +1,130 @@
+# AVBD Sandbox
+
+![Heavy stone balls knock holes in a wall of welded bricks](docs/images/hero.webp)
+
+A physics laboratory in the browser for *Augmented Vertex Block Descent*: rigid bodies, joints, contacts, cloth and soft bodies in one solver,
+with collision detection, solving and rendering on your graphics card through WebGPU. It is laid out like a plate from a journal, and most
+of its plates are the paper's own figures, running live.
+
+**[Open the sandbox](https://hoppcx.github.io/avbd-sandbox/)**
+
+This is an independent implementation written from the paper. It is not by the paper's authors and is not endorsed by them or their employers.
+
+## What you can do
+
+- Pick a plate from the index (`P`): scenes from the paper, structures, machines, cloth and soft bodies, large piles.
+- Get your hands in: grab, throw, spawn, blast, cut, link and remove bodies. Some scenes drive with `W A S D` or act on `Space`.
+- Change the solver while it runs: iterations, substeps, `alpha`, `beta`, `gamma`, and a switch from AVBD to plain VBD (`V`).
+- Compare methods side by side in the Lab figures: AVBD, VBD, XPBD and sequential impulse on the same problem, with a plot of the error.
+- Look inside: colour by solver colour, speed, load or constraint error, draw contacts, joints and the broadphase tree, read the time each
+  pass of Algorithm 1 takes.
+- Switch between day and night (`N`) and between raster and ray-traced lighting, save a picture or record a film, and share a link that
+  restores the scene and its settings.
+
+Press `?` in the application for all keys.
+
+## Gallery
+
+| | | |
+| :---: | :---: | :---: |
+| ![Card tower](public/plates/cards.webp) | ![Chain mail](public/plates/chainmail.webp) | ![Flag on a bending pole](public/plates/flag.webp) |
+| Card tower, Fig. 6 | Chain mail, Fig. 12 | Flag on a bending pole, Fig. 5 |
+| ![Wrecking ball](public/plates/demolition.webp) | ![Trebuchet](public/plates/trebuchet.webp) | ![Tensegrity](public/plates/tensegrity.webp) |
+| Wrecking ball | Trebuchet | Tensegrity |
+| ![Curtain to cut](public/plates/curtain.webp) | ![Jelly and crates](public/plates/jelly.webp) | ![Hopper](public/plates/avalanche.webp) |
+| Curtain to cut | Jelly and crates | Hopper |
+
+## How the solver works
+
+A time step of implicit Euler can be written as one large minimisation: find the positions that are close to where inertia would carry
+every body and that cost the constraints and forces little energy.
+
+*Vertex Block Descent* (VBD) minimises it one body at a time. Each body looks at what touches it, solves a small 6 x 6 system (3 x 3 for a
+particle) and moves. Bodies that do not touch are coloured alike and solved in parallel. This is very stable, but a finite stiffness has to
+be chosen for every contact and joint, and stiff and soft things together converge badly.
+
+*Augmented* VBD adds two things. Every hard constraint gets a multiplier that accumulates the force it has needed so far (an augmented
+Lagrangian), so the error goes to zero without an infinite stiffness. And stiffness starts moderate and is raised only where the error
+persists. Both are carried over to the next step, so a few iterations per step are enough.
+
+- The paper: Chris Giles, Elie Diaz and Cem Yuksel, "Augmented Vertex Block Descent", *ACM Transactions on Graphics* 44(4), article 90,
+  2025. [doi:10.1145/3731195](https://doi.org/10.1145/3731195), [project page](https://graphics.cs.utah.edu/research/projects/avbd/).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the formulation and the passes on the GPU.
+- [docs/NUMERICS.md](docs/NUMERICS.md): the experiments behind the choices the paper leaves open, and the known limits.
+- [docs/FIDELITY.md](docs/FIDELITY.md): Algorithm 1 and the equations checked line by line.
+
+## What is and is not reproduced
+
+Reproduced: Algorithm 1 for rigid bodies and particles with hard and soft constraints, contacts with Coulomb friction, joints that break,
+and scenes after Figs. 1, 3 to 7 and 9 to 14, with comparisons for Figs. 2, 4, 7 to 11 and 15.
+
+Not reproduced, or different on purpose:
+
+- **Side by side with other methods.** The paper compares solvers in Figs. 5, 6, 12 and 13 as well. Here those are GPU scenes with a switch
+  between AVBD and VBD only; the XPBD and sequential impulse baselines run on the processor in the Lab figures.
+- **Fig. 15** (parameter tests): with `alpha = 0` the hanging ball is thrown far away instead of swinging within bounds, and with
+  `gamma = 0` it sags by 0.29 m instead of reaching the ground. The other curves lie closer together than in the paper.
+- **Choices of our own** where the paper is silent or did not work for us: how large a starting stiffness is, the Hessian of sliding
+  friction, `alpha = 0.99` for contacts, the colouring priority, a 4-ary tree for the broadphase. All are listed in
+  [docs/FIDELITY.md](docs/FIDELITY.md#deliberate-deviations).
+- **Speed.** The paper quotes times on an RTX 4090. This project makes no performance claims: it has not been measured on real graphics
+  hardware. The application shows the times of your own card.
+
+## Browser requirements
+
+WebGPU is required; there is no fallback without it.
+
+- Chrome or Edge 113 or later on Windows, macOS and ChromeOS; Chrome 121 or later on Android 12 and up.
+- Safari 26 or later.
+- Firefox 141 or later on Windows, 147 or later on Macs with Apple silicon (145 on macOS 26).
+- Linux: recent Chrome on some drivers, otherwise `chrome://flags/#enable-unsafe-webgpu`.
+
+These are the versions in which the browsers ship WebGPU. The application has so far been run only in Chromium with a software renderer:
+real graphics cards, Firefox, Safari and touch devices are untested.
+
+## Running it locally
+
+Node 22 or later.
+
+```sh
+npm ci
+npm run dev       # development server, prints its address
+npm run build     # type check and build into dist/
+npm run preview   # serve the build
+```
+
+The build uses relative paths, so `dist/` works from any static server. Pushes to `main` are published to GitHub Pages by
+[.github/workflows/ci.yml](.github/workflows/ci.yml) (repository settings: Pages, source "GitHub Actions").
+
+## Tests
+
+```sh
+npm test            # unit tests in Node: CPU solvers, scenes, mathematics, interface logic
+npm run test:gpu    # shaders and engine in a headless Chromium; slow without a graphics card
+npm run test:e2e    # a walk through the application the way a person would use it
+npm run lint
+```
+
+The browser tests need Playwright's Chromium (`npx playwright install chromium`).
+
+## Source
+
+| Path | Contents |
+| --- | --- |
+| `src/scene` | what a scene is, the builder and the catalogue |
+| `src/gpu` | the engine: broadphase, narrowphase, colouring and the AVBD passes, in WGSL |
+| `src/cpu` | double-precision reference solver and the XPBD and sequential impulse baselines |
+| `src/lab` | the side-by-side figures |
+| `src/render` | renderer, raster and ray traced |
+| `src/app`, `src/ui` | loop, input, tools and the Preact interface |
+| `tests`, `tools` | tests; browser walk-through and thumbnail pictures (`node tools/plates.mjs`) |
+
+No physics or 3D library is used.
+
+## Credits and licence
+
+The method is the work of Chris Giles (Roblox), Elie Diaz and Cem Yuksel (University of Utah). The paper is published under CC BY 4.0.
+Mistakes in this implementation are its own.
+
+The code is under the [MIT licence](LICENSE). Preact and the Libertinus fonts keep their own licences, see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
