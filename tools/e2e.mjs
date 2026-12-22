@@ -2,7 +2,7 @@
 //   node tools/e2e.mjs                    the walk-through
 //   node tools/e2e.mjs <dir> <hash>@<ticks>[,<ticks>...] ...    pictures of any scene, e.g. "scene=cards&o.levels=5@0,120"
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { advance, settled, withApp } from './browser.mjs';
 
@@ -147,7 +147,12 @@ async function walkThrough(open) {
     })) {
       for (const value of values) {
         await page.evaluate(([k, v]) => window.__avbd.actions.setView(k, v), [key, value]);
-        await settled(page);
+        if (value !== 'traced') await settled(page);
+        else {
+          // Its running averages take minutes to settle without a graphics card. That it has started and draws is enough.
+          await page.waitForFunction(() => window.__avbd.app.renderer.settleFrames < Infinity, undefined, { timeout: 120_000 });
+          await page.evaluate(async () => { for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame); });
+        }
       }
     }
   });
@@ -160,6 +165,24 @@ async function walkThrough(open) {
     await page.mouse.up();
     await advance(page, 8);
     assert.ok((await stats(page)).brokenJoints > 10);
+  });
+  await step('pictures and films are saved', async () => {
+    const saved = async (act) => {
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), page.evaluate(act)]);
+      return { name: download.suggestedFilename(), bytes: (await stat(await download.path())).size };
+    };
+    const picture = await saved(() => window.__avbd.actions.saveImage());
+    assert.match(picture.name, /\.png$/);
+    assert.ok(picture.bytes > 10_000);
+    const film = await saved(async () => {
+      window.__avbd.state.playing.value = true;
+      window.__avbd.actions.toggleRecording();
+      await new Promise((r) => setTimeout(r, 3000));
+      window.__avbd.actions.toggleRecording();
+      window.__avbd.state.playing.value = false;
+    });
+    assert.match(film.name, /\.webm$/);
+    assert.ok(film.bytes > 10_000, `a film of ${film.bytes} bytes`);
   });
   await step('a figure of the lab runs', async () => {
     await page.evaluate(async () => { window.__avbd.actions.loadScene('lab-fig7'); await new Promise((r) => setTimeout(r, 200)); await window.__avbd.ready(); });

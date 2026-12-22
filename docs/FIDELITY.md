@@ -91,4 +91,6 @@ differences were found by reading and are not covered by it:
 
 - **50,000 : 1 at 5 iterations** (Fig. 7b). The chain holds, but the first stretch is larger than with VBD and some runs gain energy. It is
   reliable from 10 iterations on in the runs of NUMERICS.md.
-- **alpha = 0 on the hanging chain** (Fig. 15) stays bounded in the paper. Here the ball is thrown far away.
+- **alpha = 0 on the hanging chain** (Fig. 15). "Explosive" in the paper too, but its ball swings within bounds. Here it is thrown far away.
+- **gamma = 0** (Fig. 15) lets the paper's ball sink to the ground. Here it sags by 0.31 m, because the load term does not depend on gamma.
+- **k_start does not matter** (Sec. 5.6). Here it decides how far the chain stretches after a cold start: 25% with 1 and 5% with 10, at 5 iterations.

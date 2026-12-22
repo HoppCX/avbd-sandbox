@@ -116,8 +116,9 @@ The chain of Fig. 7 hanging straight down, cold start, 20 iterations. Sag of the
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | largest sag | 0.31 | 0.26 | 0.24 | 0.24 | | | 1.3 | 1.2 | 0.51 | 0.24 | 0.12 | 0.09 |
 
-gamma = 0 lets the chain stretch (it ends 0.11 m too long) and few iterations oscillate, as in the paper. alpha = 0 is worse than there: the
-paper's curve stays with the others, our ball is thrown 70 m. beta matters less here than in the
+Few iterations oscillate, as in the paper. Two curves differ from its Fig. 15. With gamma = 0 its ball sinks to the ground, ours only by 0.31 m,
+because the load term still knows the last multiplier. With alpha = 0 its ball swings wildly within bounds, ours is thrown 70 m. The paper also finds
+that k_start makes no visible difference here; for us kStart = 10 instead of 1 shortens the first stretch at 5 iterations from 25% to 5%. beta matters less here than in the
 paper because the load term does most of its work.
 
 ## Single precision

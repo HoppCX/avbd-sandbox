@@ -58,7 +58,7 @@ export const PARAMS: readonly ParamInfo[] = [
     ...plain('contactAlpha'), name: 'For contacts', ref: '(18)',
     symbol: <Sub><V>α</V><V>n</V></Sub>,
     explanation: 'The same share for contacts, which need more of it. Light things under heavy ones slowly rock themselves apart at 0.95.',
-    equation: <Row><Sub><V>C</V><V>n</V></Sub><O>=</O><SubSup><V>C</V><V>n</V><O>*</O></SubSup><O>−</O><Sub><V>α</V><V>n</V></Sub><SubSup><V>C</V><V>n</V><O>*</O></SubSup><Pt><SubSup><B v="x" /><W></W><V>t</V></SubSup></Pt></Row>,
+    equation: <Row><Cj /><O>=</O><CjStar /><O>−</O><Sub><V>α</V><V>n</V></Sub><CjStar at="t" /></Row>,
     scale: linearScale(0, 1, 0.01),
   },
   {
