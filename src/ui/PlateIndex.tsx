@@ -7,7 +7,7 @@ import { IconButton, Modal } from './controls.tsx';
 import { figureLabel } from './format.ts';
 import { Icon } from './icons.tsx';
 import { coarsePointer } from './media.ts';
-import { CATEGORIES, filterScenes, neighbourEntry } from './plates.ts';
+import { SECTIONS, filterScenes, neighbourEntry, sectionOf } from './plates.ts';
 
 /** The scene gallery, laid out as a journal's list of figures. */
 export function PlateIndex(): JSX.Element {
@@ -54,14 +54,14 @@ export function PlateIndex(): JSX.Element {
           <IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} />
         </header>
         <p class="visually-hidden" role="status">{found.length} plates</p>
-        {CATEGORIES.map((category) => {
-          const scenes = found.filter((d) => d.category === category.id);
+        {SECTIONS.map((section) => {
+          const scenes = found.filter((d) => sectionOf(d) === section.id);
           if (scenes.length === 0) return null;
           return (
-            <section key={category.id} class="index-section">
+            <section key={section.id} class="index-section">
               <div class="index-section-head">
-                <h3>{category.title}</h3>
-                <p>{category.note}</p>
+                <h3>{section.title}</h3>
+                <p>{section.note}</p>
               </div>
               <ul>
                 {scenes.map((def) => (

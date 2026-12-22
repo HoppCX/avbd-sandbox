@@ -2,11 +2,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppActions } from '../../src/app/state.ts';
 import { createState, presentScene, SPAWN_MATERIALS, stateActions } from '../../src/app/state.ts';
+import { FIGURES } from '../../src/lab/figures.ts';
+import { SCENES } from '../../src/scene/catalog.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import { ALGORITHM, ALGORITHM_GROUPS } from '../../src/ui/algorithm.tsx';
 import { MOCK_CATALOG } from '../../src/ui/mock/catalog.ts';
 import { PARAMS, SWITCHES } from '../../src/ui/params.tsx';
-import { filterScenes, neighbourEntry } from '../../src/ui/plates.ts';
+import { filterScenes, neighbourEntry, sectionOf } from '../../src/ui/plates.ts';
 import { loadNeighbour, matchShortcut, SHORTCUTS, type KeyPress } from '../../src/ui/shortcuts.ts';
 
 const actionStub = (): AppActions => ({
@@ -109,6 +111,11 @@ describe('index of plates', () => {
     expect(ids('machines')).toEqual(['walker', 'gears']);
     expect(ids('  ')).toHaveLength(MOCK_CATALOG.length);
     expect(ids('zebra')).toEqual([]);
+  });
+  it('keeps side-by-side figures apart from the scenes with the same number', () => {
+    const numbers = SCENES.map((d) => d.figure).filter(Boolean);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    expect(FIGURES.every((f) => sectionOf({ id: f.id, category: 'paper' }) === 'lab')).toBe(true);
   });
   it('moves by rows and columns', () => {
     // Two rows of three, then a new section with one entry.

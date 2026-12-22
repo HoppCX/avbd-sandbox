@@ -201,7 +201,7 @@ constraints are evaluated from x - x^t, never from world positions, and all stif
 - **Light bodies penetrate by 5 to 10 cm for a moment when they are hit hard.** More iterations do not help. Contacts are found once per step, at most four
   per pair, and linearised, but a 1 kg block in a hopper is turned by 0.3 to 0.5 rad within the step of such an impact and arrives on a corner that was not
   among the four. Substeps do help: in the hopper with 1,000 blocks 2 substeps of 5 iterations leave 0.05 contacts per tick deeper than 30 mm, 1 of 10
-  leaves 2.4, at the same cost for the solver.
+  leaves 2.4, at the same cost for the solver. That scene therefore uses 2 of 5.
 - **Fig. 10 stands when aligned.** Give each box an offset of 2% of the smallest half width and it topples within 20 s. The lowest box
   carries 4,000 or more times its weight there, and the equilibrium is barely stable.
 - **Many substeps with very few iterations can still feed energy into a collapse.** Of 20 drops of 16 mixed bodies, the energy rose by more than 5% in 3

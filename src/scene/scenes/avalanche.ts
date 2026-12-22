@@ -78,6 +78,8 @@ export const avalanche: SceneDef = {
       });
     }
 
+    // Small light blocks at speed turn a lot within one step. Two short ones let a tenth as many sink deep into each other as one long one does.
+    b.params({ substeps: 2, iterations: 5 });
     b.headroom(512);
     b.camera({ target: [0, 2.2, 0], distance: 12, yaw: 0.65, pitch: 0.42 });
     return b.build();
