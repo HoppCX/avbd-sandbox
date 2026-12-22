@@ -88,7 +88,7 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   if (frame.colorMode == MODE_SOLVER) { s.albedo = classColor(v, baryPx); }
   else if (frame.colorMode != MODE_MATERIAL) { s.albedo = rampColor(frame.colorMode, rampPosition(frame.colorMode, v.info)); }
   else if (surface.hasUv != 0u && m.pattern != 0u) { clothPattern(&s, m.pattern, v.uv, uvPx); }
-  let vis = visibilityAt(v.clip.xy, depth, depthSlope);
+  let vis = visibilityAt(v.clip.xy, depth, depthSlope, n);
   var color = shade(s, vis);
   // Woven fuzz scatters a little light at grazing angles.
   let rim = pow(1.0 - saturate(abs(dot(n, normalize(toEye)))), 4.0);

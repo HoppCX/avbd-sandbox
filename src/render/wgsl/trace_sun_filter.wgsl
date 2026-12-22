@@ -39,10 +39,12 @@ fn prepare(@builtin(global_invocation_id) id: vec3u) {
         if (r.r >= 0.0 && r.r < 1.0 && textureLoad(guide, o, 0).y == g.y) { sum += vec2f(r.b, 1.0) * (1.0 - r.r); }
       }
     }
-    // Without a caster in sight, trust the tile.
+    // Without a caster in sight, trust the tile. Even the sharpest edge is one pixel wide.
     let caster = select(0.0, sum.x / sum.y * frame.sun.w * frame.right.w / bitcast<f32>(g.x), sum.y > 0.0);
-    reach = min(0.8 * select(caster, 0.5 * textureLoad(tiles, at / TILE, 0).z, sum.y == 0.0), sqrt(WANTED / (PI * max(light.z, 1.0))));
+    reach = min(0.6 + 0.8 * select(caster, 0.5 * textureLoad(tiles, at / TILE, 0).z, sum.y == 0.0), sqrt(WANTED / (PI * max(light.z, 1.0))));
   }
+  // A pixel without rays of its own has to get as far as the next scout, but no further, or it would blur what the scout shows sharp.
+  if (light.z < 0.5) { reach = max(reach, select(2.8, 1.4, trace.scouts >= 4u)); }
   textureStore(result, at, vec4f(light.x, reach, light.z, 0.0));
 }
 
@@ -60,8 +62,7 @@ fn blur(@builtin(global_invocation_id) id: vec3u) {
   let n = textureLoad(normals, at, 0).xyz;
   let p = worldAt(pixelNdc(vec2f(at) + frame.depthSample.xy), z);
   let slack = 1.5 * z / frame.right.w + 1e-4;
-  // A pixel with many rays is a better witness than one with few, but not without limit.
-  var total = 4.0 * clamp(centre.z, 1.0, 8.0);
+  var total = 4.0 * trust(centre.z, 8.0);
   var sum = centre.x * total;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -71,10 +72,11 @@ fn blur(@builtin(global_invocation_id) id: vec3u) {
       if (other.y == KEY_SKY || dot(n, textureLoad(normals, o, 0).xyz) < 0.9) { continue; }
       let q = worldAt(pixelNdc(vec2f(o) + frame.depthSample.xy), bitcast<f32>(other.x));
       let s = textureLoad(source, o, 0);
-      let w = select(2.0, 1.0, x != 0 && y != 0) * strength * select(clamp(s.z, 1.0, 8.0), 0.0, s.z < 0.5) * saturate(1.5 - abs(dot(n, q - p)) / slack);
+      let w = select(2.0, 1.0, x != 0 && y != 0) * strength * trust(s.z, 8.0) * saturate(1.5 - abs(dot(n, q - p)) / slack);
       sum += s.x * w;
       total += w;
     }
   }
-  textureStore(result, at, vec4f(sum / total, centre.yzw));
+  if (total == 0.0) { textureStore(result, at, centre); return; }
+  textureStore(result, at, vec4f(sum / total, centre.y, max(centre.z, 1.0), 0.0));
 }

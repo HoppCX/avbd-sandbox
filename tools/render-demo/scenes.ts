@@ -162,3 +162,27 @@ export function shadows(): DemoScene {
   w.add({ type: 'sphere', radius: 0.12 }, red, [0.2, 1.7, 1.2]);
   return { world: w, camera: { target: [0, 0.8, 0], distance: 7, yaw: 0.35, pitch: 0.35, fov: 0.72 } };
 }
+
+/** Things in motion among things at rest, for judging what lags behind: a tumbling box, a rolling ball, a swinging slab, a turning fan. */
+export function motion(): DemoScene {
+  const w = new SyntheticWorld();
+  const white = w.material({ color: hex('#e9e4d8'), roughness: 0.8 }), red = w.material({ color: hex('#c24f38'), roughness: 0.6 });
+  const teal = w.material({ color: hex('#2f7f86'), roughness: 0.45 }), ochre = w.material({ color: hex('#dba33c'), roughness: 0.5 });
+  for (let i = 0; i < 4; i++) w.box([0.12, 0.8, 0.12], white, [-1.8 + i * 1.2, 0.8, -1.2], undefined, 0);
+  w.box([2.2, 0.08, 0.2], white, [0, 1.68, -1.2], undefined, 0);
+  const box = w.box([0.25, 0.25, 0.25], red, [0, 0, 0]);
+  const ball = w.add({ type: 'sphere', radius: 0.3 }, ochre, [0, 0, 0]);
+  const slab = w.box([0.5, 0.35, 0.04], teal, [0, 0, 0]);
+  const fan = w.box([0.7, 0.03, 0.1], red, [0, 0, 0]);
+  const animate = (time: number): void => {
+    const set = (body: number, pos: Vec3, rot: Quat): void => { w.positions[body] = pos; w.rotations[body] = rot; };
+    const a = time * 2.4;
+    set(box, [1.5 * Math.cos(a), 0.75, 0.6 + 1.1 * Math.sin(a)], axisAngle([0.3, 1, 0.5], time * 5));
+    set(ball, [1.4 * Math.sin(time * 1.9), 0.3, 1.9], axisAngle([0, 0, -1], (1.4 * Math.sin(time * 1.9)) / 0.3));
+    const swing = 0.9 * Math.sin(time * 3.1);
+    set(slab, [1.2 * Math.sin(swing), 1.6 - 1.2 * Math.cos(swing), -0.8], axisAngle([0, 0, 1], swing));
+    set(fan, [-1.7, 1.1, 0.9], axisAngle([0, 1, 0], time * 7));
+  };
+  animate(0);
+  return { world: w, camera: { target: [0, 0.6, 0.2], distance: 6.2, yaw: 0.35, pitch: 0.42, fov: 0.72 }, animate };
+}

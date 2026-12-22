@@ -22,11 +22,10 @@
 #import "render/trace_shapes"
 #import "render/trace_sampling"
 #import "render/trace_history"
+#import "render/trace_queue"
 
 /// Share of the reach over which the ground occludes.
 const GROUND_REACH: f32 = 0.4;
-
-struct QueueInfo { groups: vec3u, count: u32 }
 
 /// The surface the current pixel shows, when it is of a kind that cannot shade itself. Its own leaf is skipped.
 var<private> own: u32;
@@ -96,6 +95,15 @@ fn lift(source: u32, p: vec3f, side: vec3f) -> vec3f {
   return out;
 }
 
+/// The surface at a random place within the pixel. One fixed point per pixel would draw thin shadows as dashed lines.
+fn spread(source: u32, middle: Seen, z: f32, at: vec2u, index: u32) -> Seen {
+  let ray = worldAt(pixelNdc(vec2f(at) + jitter(at, index)), 1.0) - frame.eye.xyz;
+  let depth = dot(middle.facet, middle.p - frame.eye.xyz) / dot(middle.facet, ray);
+  // Seen edge-on, the pixel covers more of the plane than there is of the surface.
+  if (!(depth > 0.5 * z && depth < 2.0 * z)) { return middle; }
+  return seenAt(source, frame.eye.xyz + ray * depth);
+}
+
 @compute @workgroup_size(64)
 fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
   let i = (group.y * 4096u + group.x) * 64u + lane;
@@ -107,8 +115,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let source = job.y;
 
   let z = textureLoad(depth, at, 0).r;
-  let seen = worldAt(pixelNdc(vec2f(at) + frame.depthSample.xy), z);
-  let start = seenAt(source, seen);
+  let middle = seenAt(source, worldAt(pixelNdc(vec2f(at) + frame.depthSample.xy), z));
   // Only as much as rounding needs: a larger step would carry the origin across the gap between two stacked bodies, into the upper one.
   let clear = 2e-6 * z + 1e-5;
   let kind = kindOf(drawn[source]);
@@ -120,15 +127,17 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   if (sunRays > 0u) {
     let l = frame.sun.xyz;
     let disc = basisOf(l);
-    // Always from the side that faces the light: thin cloth passes on what falls on its back, and solids shade the rest anyway.
-    let side = select(-start.facet, start.facet, dot(start.facet, l) >= 0.0);
-    var o = start.p;
-    if (bent) { o = lift(source, o, side); }
-    o += side * clear;
     var arrived = 0.0;
     var distances = 0.0;
     for (var s = 0u; s < sunRays; s++) {
-      let u = onDisc(sample2(at, trace.frameIndex + s * 97u)) * frame.sun.w;
+      let index = trace.frameIndex + s * 97u;
+      let start = spread(source, middle, z, at, index);
+      // Always from the side that faces the light: thin cloth passes on what falls on its back, and solids shade the rest anyway.
+      let side = select(-start.facet, start.facet, dot(start.facet, l) >= 0.0);
+      var o = start.p;
+      if (bent) { o = lift(source, o, side); }
+      o += side * clear;
+      let u = onDisc(sample2(at, index)) * frame.sun.w;
       let d = normalize(l + u.x * disc.t + u.y * disc.b);
       if (blocked(Ray(o, 0.0, d, 1e5))) {
         // The query stops at any hit, which is as good a sample of the caster's distance as the nearest one.
@@ -142,11 +151,13 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   }
 
   if (skyRays > 0u) {
-    let up = basisOf(start.n);
-    let o = start.p + start.facet * clear;
     var open = 0.0;
     for (var s = 0u; s < skyRays; s++) {
-      let u = sample3(at, trace.frameIndex + s * 97u);
+      let index = trace.frameIndex + s * 97u;
+      let start = spread(source, middle, z, at, index);
+      let o = start.p + start.facet * clear;
+      let up = basisOf(start.n);
+      let u = sample3(at, index);
       let h = onDisc(u.xy);
       var d = up.n * sqrt(max(1.0 - u.x, 0.0)) + h.x * up.t + h.y * up.b;
       // A smooth normal can lean past its facet. Rays into the surface itself are mirrored out of it.

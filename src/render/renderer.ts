@@ -66,6 +66,10 @@ export class Renderer {
   private last: FrameInput | null = null;
   private traced: TracedLighting | null = null;
   private compiling: Promise<void> | null = null;
+  /** The latest frame asked for traced lighting, but its pipelines were not ready. */
+  private awaitsTracing = false;
+  /** Compiling them has failed. */
+  private untraceable = false;
   private destroyed = false;
 
   private constructor(
@@ -123,6 +127,15 @@ export class Renderer {
   /** For tests and tooling. `traced` is null while the raster path draws. */
   get debug(): Pick<Stages, 'instances' | 'surfaces'> & { traced: TracedLighting | null } {
     return { instances: this.stages.instances, surfaces: this.stages.surfaces, traced: this.traced?.active ? this.traced : null };
+  }
+
+  /**
+   * How many frames of one and the same input it takes until the picture stops changing. Traced lighting keeps adding rays, and while
+   * its pipelines are still being compiled there is no telling. A caller that saves energy may stop drawing after that many.
+   */
+  get settleFrames(): number {
+    if (this.traced?.active) return this.traced.settleFrames;
+    return this.awaitsTracing ? Infinity : 2;
   }
 
   /** Compiles the traced lighting mode. Its first use does the same, and shows raster lighting until the pipelines are there. */
@@ -235,11 +248,19 @@ export class Renderer {
 
   /** The traced lighting when it is wanted and possible. Worlds without a BVH, like those of the solver lab, keep the shadow maps. */
   private tracing(input: FrameInput): TracedLighting | null {
+    this.awaitsTracing = false;
     if (input.view.lighting !== 'traced' || !this.world?.bvh) {
       this.traced?.release();
       return null;
     }
-    if (!this.traced) void this.prepareTracing();
+    if (!this.traced && !this.untraceable) {
+      this.awaitsTracing = true;
+      // Whoever has no working pipelines keeps the raster lighting.
+      this.prepareTracing().catch((reason: unknown) => {
+        if (!this.untraceable) console.error('Traced lighting is not available:', reason);
+        this.untraceable = true;
+      });
+    }
     return this.traced;
   }
 

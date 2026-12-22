@@ -54,6 +54,20 @@ fn pixelNdc(pixel: vec2f) -> vec2f {
 /// Reversed infinite projection: depth = near / viewDepth. The empty background reads as a very large number.
 fn viewDepth(z: f32) -> f32 { return frame.eye.w / max(z, 1e-9); }
 
+/// A direction to about three degrees in the eleven bits a half float can hold exactly. Never zero.
+fn normalCode(n: vec3f) -> f32 {
+  let flat = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+  let o = select(flat, (1.0 - abs(flat.yx)) * select(vec2f(-1.0), vec2f(1.0), flat >= vec2f(0.0)), n.z < 0.0);
+  return 1.0 + dot(round((o * 0.5 + 0.5) * 31.0), vec2f(1.0, 32.0));
+}
+fn normalOfCode(packed: f32) -> vec3f {
+  let code = u32(packed) - 1u;
+  let o = vec2f(f32(code & 31u), f32(code >> 5u)) * (2.0 / 31.0) - 1.0;
+  let z = 1.0 - abs(o.x) - abs(o.y);
+  let fold = max(-z, 0.0);
+  return normalize(vec3f(o - select(vec2f(-fold), vec2f(fold), o >= vec2f(0.0)), z));
+}
+
 fn hash11(n: u32) -> f32 {
   var x = n * 0x9e3779b9u;
   x = (x ^ (x >> 16u)) * 0x85ebca6bu;

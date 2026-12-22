@@ -31,6 +31,10 @@ export function createTraceStruct() {
     hashMask: 'u32',
     /** Metres within which geometry darkens the ambient light. */
     skyReach: 'f32',
+    /** Of every 4x4 pixels, how many send rays in each frame whatever happens. */
+    scouts: 'u32',
+    /** Rays per frame for all other pixels together. */
+    budget: 'f32',
   });
 }
 export type TraceStruct = ReturnType<typeof createTraceStruct>;

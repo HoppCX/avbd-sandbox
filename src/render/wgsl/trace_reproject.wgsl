@@ -23,9 +23,9 @@
 @group(0) @binding(16) var outNormals: texture_storage_2d<rgba8snorm, write>;
 
 #import "render/trace_history"
+#import "render/trace_queue"
 #import "render/trace_surface"
 
-struct QueueInfo { groups: vec3u, count: atomic<u32> }
 struct Past { p: vec3f, n: vec3f, known: bool }
 
 /// Where the point p of a surface, with normal n, was in the previous frame.
@@ -79,6 +79,20 @@ fn history(key: u32, before: Past, footprint: f32) -> vec4f {
   return select(vec4f(0.0), sum / total, total > 0.1);
 }
 
+/// Position in the 4x4 Bayer matrix. Consecutive numbers are as far apart as possible, and the first four fill one corner of every 2x2 block.
+fn bayer(at: vec2u) -> u32 {
+  let d = at.x ^ at.y;
+  return ((d & 1u) << 3u) | ((at.y & 1u) << 2u) | (d & 2u) | ((at.y & 2u) >> 1u);
+}
+
+/// Asks for rays on behalf of a pixel that is not a scout.
+fn granted(at: vec2u, rays: u32, priority: u32) -> bool {
+  let before = atomicAdd(&queueInfo.wanted, rays * priority);
+  // Last frame's demand says nothing after a cut. The second limit catches a sudden rush.
+  if ((trace.flags & TF_RESET) != 0u || f32(before) > 8.0 * trace.budget) { return false; }
+  return hash11((at.x | (at.y << 13u)) ^ (trace.frameIndex * 0x9e3779b9u)) < queueInfo.share * f32(priority);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let at = vec2i(id.xy);
@@ -115,26 +129,29 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(outGuide, at, vec4u(bitcast<u32>(z), key, 0u, 0u));
   textureStore(outCarried, at, known);
 
-  // One pixel of every 2x2 block sends rays in each frame. The others join in where that is not enough: when they are new, or
-  // when the edge of a shadow runs nearby. Once all is still and settled, nobody does.
-  let turn = trace.frameIndex & 3u;
-  let scout = all((id.xy & vec2u(1u)) == vec2u(turn & 1u, (turn >> 1u) ^ (turn & 1u)));
+  // The scouts notice whatever changes. Other pixels ask for rays where that is not enough: when they are new, when the edge of a shadow
+  // runs nearby, when things around them move fast, or when all is still and it only takes a little longer to get a perfect picture.
+  let scout = ((bayer(id.xy) - trace.frameIndex * trace.scouts) & 15u) < trace.scouts;
   // Solvers never come to a perfect rest. A thousandth of a pixel per frame is no motion.
   let moving = max(nodes[trace.root].hi.w, extraNodes[trace.extraRoot].hi.w) > 1e-3 * frame.forward.w / frame.right.w;
+  let edge = textureLoad(tiles, at / TILE, 0).z > 0.0;
   // Faces turned away from the sun need no ray, except on cloth, which lets light through. The margin allows for smooth normals.
+  let faces = (trace.flags & TF_SUN) != 0u && (dot(n, frame.sun.xyz) > -0.15 || key == KEY_TRIANGLE);
+  let open = (trace.flags & TF_AO) != 0u;
+  let fresh = (faces && known.z < 0.5) || (open && known.w < 0.5);
   var sunRays = 0u;
-  if ((trace.flags & TF_SUN) != 0u && (dot(n, frame.sun.xyz) > -0.15 || key == KEY_TRIANGLE)) {
-    let edge = textureLoad(tiles, at / TILE, 0).z > 0.0;
+  if (faces) {
     if (known.z < 0.5) { sunRays = FRESH_SUN_RAYS; }
-    else if (moving) { sunRays = select(0u, 1u, scout || (edge && known.z < 48.0)); }
+    else if (moving) { sunRays = select(select(0u, 1u, scout), select(1u, 2u, known.z < 8.0), edge && known.z < 48.0); }
     else if (known.z < select(32.0, SETTLED, edge)) { sunRays = 1u; }
   }
   var skyRays = 0u;
-  if ((trace.flags & TF_AO) != 0u) {
+  if (open) {
     if (known.w < 0.5) { skyRays = FRESH_SKY_RAYS; }
-    else if (moving) { skyRays = select(0u, 1u, scout); }
+    else if (moving) { skyRays = select(0u, 1u, scout || known.w < 12.0); }
     else if (known.w < SETTLED) { skyRays = 1u; }
   }
-  if (sunRays + skyRays == 0u) { return; }
+  let rays = sunRays + skyRays;
+  if (rays == 0u || !(scout || granted(id.xy, rays, select(1u, 4u, fresh)))) { return; }
   queue[atomicAdd(&queueInfo.count, 1u)] = vec2u(id.x | (id.y << 13u) | (sunRays << 26u) | (skyRays << 29u), source);
 }

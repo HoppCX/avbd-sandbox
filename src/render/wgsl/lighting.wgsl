@@ -1,6 +1,6 @@
 // One large key light, a soft hemispheric studio around it, and light bounced up from the ground.
 
-@group(2) @binding(0) var visibility: texture_2d<f32>;   // r = key light, g = ambient occlusion, b = view depth
+@group(2) @binding(0) var visibility: texture_2d<f32>;   // r = key light, g = ambient occlusion, b = view depth, a = packed normal or 0
 
 struct Surface {
   pos: vec3f,
@@ -12,18 +12,26 @@ struct Surface {
   thin: f32,      // 0 solid .. 1 lets light through from behind (cloth)
 }
 
-/// The visibility texture is computed once per pixel, from one depth sample. A fragment on a silhouette may belong to another
-/// surface than that sample, so take the neighbour whose depth agrees.
-fn visibilityAt(pixel: vec2f, depth: f32, slope: f32) -> vec2f {
+/// How badly an entry of the visibility texture fits a fragment. Up to one, it is taken for the same surface.
+fn misfit(entry: vec4f, depth: f32, slack: f32, n: vec3f) -> f32 {
+  let apart = abs(entry.b - depth) / slack;
+  if (entry.a == 0.0) { return apart; }
+  return apart + 4.0 * (1.0 - dot(n, normalOfCode(entry.a)));
+}
+
+/// The visibility texture is computed once per pixel, from one depth sample. A fragment on a silhouette or in a crack may belong to
+/// another surface than that sample, so take the neighbour whose depth and normal agree best.
+fn visibilityAt(pixel: vec2f, depth: f32, slope: f32, n: vec3f) -> vec2f {
   let at = vec2i(pixel);
   let top = vec2i(frame.viewport.xy) - 1;
+  let slack = slope + 0.004 * depth;
   var best = textureLoad(visibility, at, 0);
-  var error = abs(best.b - depth);
-  if (error > slope + 0.004 * depth) {
+  var error = misfit(best, depth, slack, n);
+  if (error > 1.0) {
     for (var i = 0; i < 4; i++) {
       let o = vec2i(select(0, 1 - i, i == 0 || i == 2), select(0, 2 - i, i == 1 || i == 3));
       let v = textureLoad(visibility, clamp(at + o, vec2i(0), top), 0);
-      let e = abs(v.b - depth);
+      let e = misfit(v, depth, slack, n);
       if (e < error) { error = e; best = v; }
     }
   }

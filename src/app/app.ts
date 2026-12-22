@@ -2,9 +2,13 @@
 import { effect } from '@preact/signals';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
 import { GpuWorld } from '../gpu/world.ts';
+import { FIGURES } from '../lab/figures.ts';
+import { LAB_PANELS, LabWorld, labScene } from '../lab/index.ts';
+import * as v3 from '../math/vec.ts';
 import { Renderer } from '../render/index.ts';
-import { SCENES, defaultOptions, findScene } from '../scene/catalog.ts';
-import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams } from '../scene/types.ts';
+import { SCENES, defaultOptions } from '../scene/catalog.ts';
+import type { CameraState } from '../render/types.ts';
+import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
 import { OrbitCamera } from './camera.ts';
@@ -17,8 +21,15 @@ import { presentScene, stateActions, type AppActions, type AppState } from './st
 import { Tools } from './tools.ts';
 
 const FIRST_SCENE = 'wall';
+/** The paper's comparisons come right after its scenes. */
+const CATALOG: readonly SceneDef[] = [
+  ...SCENES.filter((s) => s.category === 'paper'), ...FIGURES.map(labScene), ...SCENES.filter((s) => s.category !== 'paper'),
+];
+const findDef = (id: string): SceneDef | undefined => CATALOG.find((d) => d.id === id);
 /** Seconds between updates of the readouts. */
 const READOUT_PERIOD = 0.125;
+/** Seconds of missing contacts before a warning. */
+const OVERFLOW_PATIENCE = 3;
 /** A device lost again this soon after a restart (ms) will not be saved by another one. */
 const RELAPSE = 20_000;
 /** Beyond two device pixels per CSS pixel the cost quadruples and nobody sees the difference. */
@@ -53,8 +64,12 @@ export class App {
   private restartedAt = -Infinity;
   private tickCount = 0;
   private readoutAge = 0;
+  /** Seconds for which contacts have been dropped. */
+  private overflowAge = 0;
   private seenTick = 0;
   private frameTime = 1 / 60;
+  /** Last known position of the body the camera travels with. */
+  private companion: Vec3 | null = null;
   /** What the latest picture showed, and how many identical ones came before it. */
   private shown = '';
   private repeats = 0;
@@ -66,13 +81,18 @@ export class App {
     this.actions = this.makeActions();
     this.loop = new Loop({
       tickLength: () => state.params.value.dt,
-      rate: () => (state.playing.value && this.world ? state.speed.value : 0),
+      rate: () => (state.playing.value && this.world ? Math.min(state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0),
       tick: () => this.tick(),
       draw: (alpha, dt) => this.draw(alpha, dt),
       idle: () => this.idle(),
     });
-    state.catalog.value = SCENES;
-    new ResizeObserver(() => this.resize()).observe(canvas);
+    state.catalog.value = CATALOG;
+    new ResizeObserver(() => { this.resize(); this.frameLab(); }).observe(canvas);
+    // A figure has to fit between the panels, and the panels have their new size only after a layout.
+    effect(() => {
+      void [state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
+      requestAnimationFrame(() => this.frameLab());
+    });
     window.addEventListener('hashchange', () => this.followHash());
     effect(() => {
       const { colorMode } = state.view.value;
@@ -89,14 +109,14 @@ export class App {
       return;
     }
     const link = decodeHash(location.hash);
-    const def = (link.scene !== null && findScene(link.scene)) || findScene(FIRST_SCENE)!;
+    const def = (link.scene !== null && findDef(link.scene)) || findDef(FIRST_SCENE)!;
     this.state.status.value = { kind: 'running' };
     this.loop.start();
     await this.load(this.requestFor(def, link.options, link.params), link.camera);
   }
 
   /** True when the picture is up to date and nothing in it moves. */
-  get resting(): boolean { return this.repeats > REPEATS; }
+  get resting(): boolean { return this.repeats > Math.max(REPEATS, this.renderer?.settleFrames ?? 0); }
 
   /** Simulates exactly one tick, scene script included. */
   tick(): void {
@@ -104,13 +124,17 @@ export class App {
     if (!world) return;
     const { dt } = world.params;
     this.tools.tick(dt);
-    world.scene.update?.(this.runtime(world, dt));
+    // Figures run their scripts next to their solvers.
+    if (!this.lab) world.scene.update?.(this.runtime(world, dt));
     world.step();
     this.tickCount++;
   }
 
   /** Resolves when the GPU has finished everything submitted so far. */
   idle(): Promise<unknown> { return this.gpu?.device.queue.onSubmittedWorkDone() ?? Promise.resolve(); }
+
+  /** The present view as a PNG. */
+  capture(): Promise<Blob> { return this.renderer?.capture() ?? Promise.reject(new Error('There is nothing to take a picture of.')); }
 
   // ------------------------------------------------------------------------------------------------------------------- device
 
@@ -180,14 +204,21 @@ export class App {
     state.loading.value = { label: `Setting up ${request.def.title.toLowerCase()}`, progress: null };
     await nextPaint();
     if (stale()) return;
-    let world: GpuWorld;
-    let paper: SolverParams;
+    let world: SimWorld;
+    let paper: Readonly<SolverParams>;
+    const figure = FIGURES.find((f) => f.id === request.def.id);
     try {
-      const scene = request.def.build(request.options);
-      paper = { ...DEFAULT_PARAMS, ...scene.params };
-      state.loading.value = { label: `Placing ${scene.bodies.length.toLocaleString('en')} bodies`, progress: null };
-      await nextPaint();
-      world = await this.createWorld(gpu, scene, { ...paper, ...request.overrides });
+      if (figure) {
+        world = await LabWorld.create(gpu.device, figure);
+        paper = world.params;
+        world.setParams(request.overrides);
+      } else {
+        const scene = request.def.build(request.options);
+        paper = { ...DEFAULT_PARAMS, ...scene.params };
+        state.loading.value = { label: `Placing ${scene.bodies.length.toLocaleString('en')} bodies`, progress: null };
+        await nextPaint();
+        world = await this.createWorld(gpu, scene, { ...paper, ...request.overrides });
+      }
     } catch (e) {
       if (stale()) return;
       console.error(e);
@@ -208,6 +239,7 @@ export class App {
     old?.destroy();
     this.tickCount = 0;
     this.seenTick = 0;
+    this.companion = null;
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
     this.camera.setInset(this.coveredWidth());
@@ -216,6 +248,11 @@ export class App {
     if (camera) this.camera.jump(camera);
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, paper);
+    const model = this.lab?.lab.model ?? null;
+    if (model?.tools && !model.tools.includes(state.tool.value)) state.tool.value = model.tools[0] ?? 'grab';
+    state.lab.value = model;
+    state.labAnchors.value = [];
+    if (!camera) requestAnimationFrame(() => this.frameLab());
     state.loading.value = null;
     this.remember();
   }
@@ -232,6 +269,17 @@ export class App {
       this.world = null;
       return GpuWorld.create(gpu, scene, params);
     }
+  }
+
+  /** The running figure of the Lab, or null while an ordinary scene is up. */
+  private get lab(): LabWorld | null { return this.world instanceof LabWorld ? this.world : null; }
+
+  /** Shows all variants of a figure at once, clear of the panels. */
+  private frameLab(): void {
+    const { lab } = this;
+    if (!lab) return;
+    const panels = [...document.querySelectorAll(LAB_PANELS)].map((el) => el.getBoundingClientRect());
+    this.camera.frame(lab.lab.frame({ width: this.canvas.clientWidth, height: this.canvas.clientHeight }, panels), true);
   }
 
   private runtime(world: SimWorld, dt: number): SceneRuntime {
@@ -256,12 +304,25 @@ export class App {
     const { highlight, lines, spheres } = this.tools;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = JSON.stringify([camera, alpha, highlight, lines, spheres, view, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
+    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
     this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
     this.shown = picture;
-    if (this.repeats > REPEATS) return;
+    if (this.resting) return;
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
+    this.showLab(camera);
     renderer.render({ camera, alpha, time: performance.now() / 1000, view, highlight, lines, spheres });
+  }
+
+  private showLab(camera: CameraState): void {
+    const { lab, state } = this;
+    if (!lab) return;
+    state.labVersion.value = lab.lab.version;
+    state.labAnchors.value = lab.lab.anchors(camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight });
+    for (const pull of lab.pulls) this.tools.lines.push({ a: pull.from, b: pull.to, color: [0.82, 0.33, 0.22], width: 2 });
+    if (lab.failure && state.playing.value) {
+      state.playing.value = false;
+      state.notice.value = { text: lab.failure, tone: 'warning' };
+    }
   }
 
   private report(dt: number): void {
@@ -270,6 +331,16 @@ export class App {
     if (world && world.stats.tick !== this.seenTick) {
       this.seenTick = world.stats.tick;
       state.history.push(this.seenTick * world.params.dt, world.stats);
+      if (world.followed) {
+        if (this.companion) this.camera.carry(v3.sub(world.followed, this.companion));
+        this.companion = world.followed;
+      }
+    }
+    // The world enlarges full buffers by itself within a moment. If that does not help, the person should know.
+    const before = this.overflowAge;
+    this.overflowAge = world?.stats.overflow ? before + dt : 0;
+    if (before < OVERFLOW_PATIENCE && this.overflowAge >= OVERFLOW_PATIENCE) {
+      state.notice.value = { text: 'More contacts than the graphics memory can hold. Some are ignored.', tone: 'warning' };
     }
     this.readoutAge += dt;
     if (this.readoutAge < READOUT_PERIOD) return;
@@ -283,8 +354,9 @@ export class App {
   /** Width of the open inspector. On small screens it is a sheet at the bottom that one looks at instead of the scene. */
   private coveredWidth(): number {
     const { inspector, visible } = this.state.ui;
-    if (!inspector.value || !visible.value || this.canvas.clientWidth < 980) return 0;
-    return document.querySelector('.inspector')?.clientWidth ?? 0;
+    if (this.lab || !inspector.value || !visible.value || this.canvas.clientWidth < 980) return 0;
+    // The caption covers some of the other side.
+    return 0.6 * (document.querySelector('.inspector')?.clientWidth ?? 0);
   }
 
   private resize(): void {
@@ -316,7 +388,7 @@ export class App {
     return {
       ...stateActions(state),
       loadScene: (id) => {
-        const def = findScene(id);
+        const def = findDef(id);
         if (!def) return;
         state.playing.value = true;
         void this.load(this.requestFor(def, {}, {}));
@@ -334,8 +406,14 @@ export class App {
         state.playing.value = false;
         this.tick();
       },
-      reset: () => { if (this.request) void this.load(this.request); },
-      resetCamera: () => this.camera.reset(),
+      reset: () => {
+        if (this.lab) {
+          this.lab.reset();
+          this.seenTick = 0;
+          state.history.clear();
+        } else if (this.request) void this.load(this.request);
+      },
+      resetCamera: () => { if (this.lab) this.frameLab(); else this.camera.reset(); },
       shareLink: () => {
         const url = new URL(location.href);
         url.hash = this.link(true);
@@ -345,7 +423,7 @@ export class App {
         });
       },
       saveImage: () => {
-        this.renderer?.capture().then((png) => download(png, `${fileName(state.scene.value?.id ?? 'view', new Date())}.png`), () => say('The picture could not be saved.', 'warning'));
+        this.capture().then((png) => download(png, `${fileName(state.scene.value?.id ?? 'view', new Date())}.png`), () => say('The picture could not be saved.', 'warning'));
       },
       toggleRecording: () => {
         if (this.recorder.seconds !== null) {
@@ -380,7 +458,7 @@ export class App {
   /** Someone edited the address or followed a link to this page. */
   private followHash(): void {
     const link = decodeHash(location.hash);
-    const def = link.scene === null ? undefined : findScene(link.scene);
+    const def = link.scene === null ? undefined : findDef(link.scene);
     if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params), link.camera);
   }
 }

@@ -83,7 +83,12 @@ pivoting is safe. Rotational inertia is R I R^T / h^2 with the current R. Update
 The Hessian ignores clamping by default. With `stiffnessRescaling`, a clamped row uses k~ = |(bound - lambda) / C| (Eq. 14) in H only.
 
 A row that sits on its lower bound with lambda+ <= 0 contributes no force. Whether it still contributes to H is what distinguishes the
-two options above. Keep an inactive contact (lambda = 0 and C < 0) out of H, otherwise separated speculative contacts act as glue.
+two options above.
+
+An open one-sided row (contact, rope, limit: no force now and lambda = 0) stays in H exactly if the way from the iterate to the inertial
+target of the body being solved would close it: C + J (y - x) > 0. Algorithm 1 keeps every open row, which brakes a body that is
+leaving. Dropping them all is worse: a body that was pushed out too far falls back through the constraint, is pushed out again, and so
+on while k grows.
 
 ### Dual update (Algorithm 1 lines 26-35)
 
@@ -108,12 +113,20 @@ At the start of a step, *before* lambda is multiplied by alpha gamma, the unit o
 in the previous step:
 
     contact, all three rows           U = S + lambda_n / (ac h^2)
-    joint linear row r                U = S + |lambda_r| / (a h^2) + |(lambda_0, lambda_1, lambda_2)| / (|anchorA| + |anchorB|)
+    joint linear row r                U = S + |lambda_r| / (a h^2) + T            T = |lambda_lin| / (|anchorA| + |anchorB|)
+    locked joint, along its load      U = S + |lambda_lin| / (a h^2) + |lambda_lin| / (ac h^2) + T
+    locked joint, across its load     U = S + |lambda_lin| / (ac h^2) + T
     joint angular row r, motor        U = Sa + (|lambda_r| / (a h^2)) sqrt(Sa / S)
     rope, rod                         U = S + |lambda| / (a h^2)
 
     hard   k = min(kMax, max(kStart U, min(gamma k, cap U)))          cap = contactWarmCap or jointWarmCap
-    soft   k = min(k*, max(kStart S, gamma k))                        springs, joint rows of finite stiffness, tets (k* = lambda_Lame)
+    soft   k = min(k*, max(kStart S, gamma k))                        springs, tets (k* = lambda_Lame)
+    joint rows of finite stiffness   k = k*                           Sa ignores the lever arm of what hangs on the joint, too small to ramp from
+
+A joint is *locked* if all three linear rows are hard. Its error d = pA - pB needs no frame, so its rows are fixed in the world for the
+whole step: n = lambda_lin / |lambda_lin| of the last step and two directions across it that share one stiffness, K = k_across I +
+(k_along - k_across) n n^T. When n turns, K is carried over as a tensor (k_along' = n'^T K n', the trace is kept) and both parts are capped
+with jointWarmCap times (S + |lambda_lin| / (a h^2) + T). Why: docs/NUMERICS.md, "Loaded chains".
 
 During the iterations (Eq. 12, 16) the load does not enter:
 
@@ -131,8 +144,8 @@ regularises errors inside the slop band, down to -contactSlop. A real gap is kep
 bodies before they touch. Without the slop band the correction of a resting contact switches between 1 - alpha and all of the error as
 the sign of the error changes. Hardly visible at alpha = 0.99, but at 0.95 the card tower walks apart.
 
-alpha defaults to 0.99, not to the 0.95 of Table 2: at 0.95 light bodies under heavy ones slowly rock themselves apart once anything
-breaks their symmetry (docs/NUMERICS.md).
+Joints, ropes and rods use `alpha` = 0.95 as in Table 2. Contacts use `contactAlpha` = 0.99: at 0.95 light bodies under heavy ones slowly
+rock themselves apart once anything breaks their symmetry (docs/NUMERICS.md). Each also scales the warm start of its own multipliers.
 
 ### Contacts
 
@@ -166,17 +179,22 @@ World frames F_A = q_A * frameA, F_B = q_B * frameB with axes a_x, a_y, a_z of F
 | Rows | C* | Jacobian |
 | --- | --- | --- |
 | linear i | a_i . d | A: [a_i, (rA - d) x a_i], B: [-a_i, -(rB x a_i)] |
+| linear, locked joint | e_i . d with e_i fixed in the world, see "Units of k and beta" | A: [e_i, rA x e_i], B: [-e_i, -(rB x e_i)] |
 | fixed i | a_i . qdiff(F_A, F_B) | A: [0, a_i], B: [0, -a_i] |
 | hinge y, z | a_i . (x_B x x_A) with x_B, x_A the hinge axes | A: [0, a_i], B: [0, -a_i] |
 | hinge limit, x | twist angle phi of B relative to A; inequality on lo / hi | A: [0, -w], B: [0, w], w = (x_A + x_B) / (1 + x_A . x_B) |
 | hinge motor, w | (phi - phi^t) - speed h, abs(lambda) <= maxTorque, never regularised | same as the limit |
-| cone swing, y | angle(x_A, x_B) - swing <= 0 | about axis u = normalize(x_A x x_B): A: -u, B: +u |
+| cone swing, y and z | tilt vector t = angle(x_A, x_B) u, u = normalize(x_A x x_B), in the axes a_y, a_z; abs(t) <= swing | exact gradient of t . a_y and t . a_z |
 | cone twist, x | twist of B relative to A after removing swing, inequality | same w as the hinge limit |
 
 The travel of a slider is the position of B along a_x, the *negative* of C*_0, so `sliderLimit` [lo, hi] bounds C*_0 to [-hi, -lo]. A limit
 with two ends is one row: the end nearer to the value at x^t is active for the whole step. phi is wrapped about the middle of its range.
 
-lamLin / kLin / c0Lin hold the linear rows; lamAng.xyz / kAng.xyz the angular rows in the slots named above; lamAng.w / kAng.w the motor.
+The two swing rows share a vector multiplier. With raw = k t + lambda, Eq. 13 becomes the projection lambda+ = raw max(0, 1 - k swing / |raw|).
+A scalar multiplier along u fails: u flips where the axes align, and the force left over from an impact then throws the limb from side to side.
+
+lamLin / kLin / c0Lin hold the linear rows (of a locked joint: lamLin in world axes, kLin = along, across, across, and the load direction n in
+lamLin.w, kLin.w, c0Lin.w); lamAng.xyz / kAng.xyz the angular rows in the slots named above; lamAng.w / kAng.w the motor.
 Joints evaluate C* at the current iterate, not by Taylor expansion. Locked linear rows add the geometric-stiffness diagonal from
 d2(R r)/dtheta2 = 1/2 (theta (theta . r) - r |theta|^2), which long tensioned chains need.
 
@@ -235,6 +253,21 @@ Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents;
 `Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, pad.
 
 The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on 120 Hz and faster displays.
+
+### Traced lighting
+
+`ViewSettings.lighting = 'traced'` replaces shadow maps and screen-space occlusion by rays (`src/render/traced.ts`, `trace-scene.ts`,
+`wgsl/trace_*.wgsl`). Worlds without a tree (`bvh: null`) keep the raster path.
+
+- Rays meet what is drawn, where it is drawn. Every visual, spring and surface triangle gets a 48 B record per frame at its interpolated pose.
+  From the broadphase the renderer takes only the order of the leaves; it refits boxes of its own over the records. Whatever has no collider of
+  its shape (cylinders, tori, decoration, springs, cloth, skins) goes to a second, smaller tree, sorted every 40 frames and refitted every frame.
+- A pixel's sun ray points to a random place on the sun's disc. A sky ray is cosine-distributed with a uniformly random length up to `skyReach`,
+  so the chance that an occluder at distance t counts falls linearly from 1 to 0. The ground plane is intersected analytically.
+- Averages follow the surface (record now, record then), not the screen, and are as long as the light allows: every box carries how far its content
+  moved, every ray reports the fastest one it met, and that caps the number of earlier rays that count.
+- Filters reach as far as the penumbra is wide (distance of the caster times the size of the sun) and retreat as rays add up. After 250 rays per
+  pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`.
 
 ## Testing
 

@@ -1,5 +1,6 @@
 // Final light visibility per pixel, the only lighting input of the main pass besides the uniforms:
-//   r = share of the key light that arrives, g = ambient visibility, b = view depth of the sample they belong to.
+//   r = share of the key light that arrives, g = ambient visibility, b = view depth of the sample they belong to, a = 0 as normals
+//   derived from depth are too rough at edges to match fragments by.
 // Shadow noise is averaged over its 4x4 tile; half-resolution occlusion is upsampled by depth agreement.
 // A ray-traced source only has to write the two input textures (see VisibilitySource in visibility.ts).
 #import "render/common"

@@ -88,6 +88,6 @@ fn bevel(face: vec3f, p: vec3f, extents: vec3f, radius: f32, px: f32) -> Bevel {
   s.albedo = mix(s.albedo, min(s.albedo * 1.35 + 0.035, vec3f(1.0)), edge * 0.55);
   s.pos = world;
   s.n = qrot(inst.q, n);
-  let vis = visibilityAt(v.clip.xy, depth, depthSlope);
+  let vis = visibilityAt(v.clip.xy, depth, depthSlope, s.n);
   return vec4f(haze(shade(s, vis), world), 1.0);
 }

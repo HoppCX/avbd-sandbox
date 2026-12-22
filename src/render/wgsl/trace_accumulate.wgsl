@@ -53,7 +53,8 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) tile: v
       let fresh = light.zw < vec2f(0.5);
       light.z = min(light.z, sunMemory(footprint, motion));
       light.w = min(light.w, skyMemory(motion));
-      if (motion > 0.5 * footprint && !fresh.x) {
+      // Just behind a moving shadow no ray meets the mover any more, but the average is still short and partly stale.
+      if ((motion > 0.5 * footprint || light.z < 8.0) && !fresh.x) {
         let near = surroundings(at, g.y);
         if (near.z > 5.5) { light.x = clamp(light.x, near.x - near.y, near.x + near.y); }
       }
@@ -67,7 +68,9 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) tile: v
         light.y = mix(light.y, sent.g, n / (light.w + n));
         light.w = min(light.w + n, 255.0);
       }
-      if (light.z > 0.5) { cells[lane] = vec3f(light.x, light.x, sent.b * frame.sun.w / footprint); }
+      // Where something passes by at speed, a shadow may arrive any moment. That counts as an edge.
+      let expect = select(0.0, 1.0, motion > 2.0 * footprint);
+      if (light.z > 0.5) { cells[lane] = vec3f(light.x - expect, light.x, sent.b * frame.sun.w / footprint); }
     }
     textureStore(outLight, at, light);
   }

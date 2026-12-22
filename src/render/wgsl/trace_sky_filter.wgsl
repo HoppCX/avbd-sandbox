@@ -2,6 +2,7 @@
 // Three kernels with gaps of 1, 2 and 4 average over some 7, 31 and 132 blocks. Each is only used while the ones before it leave too few rays
 // behind a result, so contact shadows stay narrow even while everything moves.
 #import "render/trace_drawn"
+#import "render/trace_history"
 override STEP: i32 = 1;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -58,7 +59,7 @@ fn blur(@builtin(global_invocation_id) id: vec3u) {
   let p = pointAt(pixelOf(at), z);
   // Curved surfaces leave the plane by a little more with every step.
   let slack = (2.0 + 1.0 * f32(STEP)) * z / frame.right.w + 1e-4;
-  var total = 4.0 * clamp(centre.y, 1.0, 16.0);
+  var total = 4.0 * trust(centre.y, 16.0);
   var sum = centre.x * total;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -69,10 +70,11 @@ fn blur(@builtin(global_invocation_id) id: vec3u) {
       let facing = saturate(dot(n, textureLoad(normals, pixelOf(o), 0).xyz) * 8.0 - 7.0);
       let q = pointAt(pixelOf(o), bitcast<f32>(other.x));
       let s = textureLoad(source, o, 0);
-      let w = select(2.0, 1.0, x != 0 && y != 0) * strength * facing * clamp(s.y, 1.0, 16.0) * saturate(1.5 - abs(dot(n, q - p)) / slack);
+      let w = select(2.0, 1.0, x != 0 && y != 0) * strength * facing * trust(s.y, 16.0) * saturate(1.5 - abs(dot(n, q - p)) / slack);
       sum += s.x * w;
       total += w;
     }
   }
-  textureStore(result, at, vec4f(sum / total, centre.yzw));
+  if (total == 0.0) { textureStore(result, at, centre); return; }
+  textureStore(result, at, vec4f(sum / total, max(centre.y, 1.0), 0.0, 0.0));
 }

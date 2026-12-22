@@ -46,7 +46,7 @@ fn gridLines(p: vec2f, cell: f32, px: vec2f) -> f32 {
   let depth = viewDepth(at.z);
   let depthSlope = fwidth(depth);
 
-  let vis = visibilityAt(at.xy, depth, depthSlope);
+  let vis = visibilityAt(at.xy, depth, depthSlope, vec3f(0.0, 1.0, 0.0));
   let up = frame.sky.rgb;
   let key = frame.sunColor.rgb * frame.sun.y;
   let light = (key * vis.x * mix(1.0, vis.y, 0.25) + up * multiBounce(vis.y, vec3f(0.6))) / (key + up);

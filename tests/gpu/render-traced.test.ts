@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import type { GpuContext } from '../../src/gpu/device.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
-import { BF } from '../../src/gpu/layout.ts';
-import { add, cameraFrame, normalize, scale, sub, transformPoint } from '../../src/render/math.ts';
+import { BF, NONE } from '../../src/gpu/layout.ts';
+import { add, cameraFrame, cross, dot, normalize, scale, sub, transformPoint } from '../../src/render/math.ts';
 import { Renderer } from '../../src/render/renderer.ts';
 import { THEMES } from '../../src/render/theme.ts';
 import { DEFAULT_VIEW, type CameraState, type FrameInput, type ViewSettings } from '../../src/render/types.ts';
@@ -27,7 +27,7 @@ function rig(): Promise<Rig> {
     const watch = <T extends GPUTexture | GPUBuffer>(made: T): T => {
       live.add(made);
       const destroy = made.destroy.bind(made);
-      made.destroy = () => { live.delete(made); return destroy(); };
+      made.destroy = (): undefined => { live.delete(made); destroy(); };
       return made;
     };
     const makeTexture = device.createTexture.bind(device), makeBuffer = device.createBuffer.bind(device);
@@ -54,9 +54,9 @@ const half = (x: number): number => {
   return (x & 0x8000 ? -1 : 1) * (e === 0 ? m * 2 ** -14 : (1 + m) * 2 ** (e - 15));
 };
 
-/** Key light and ambient visibility at world points, as the lit shaders will read them. */
-async function visibility(r: Rig, camera: CameraState): Promise<(p: Vec3) => { sun: number; sky: number }> {
-  const texture = r.textures.get('visibility')!, { width, height } = texture, stride = Math.ceil((width * 8) / 256) * 256;
+/** Two channels of a screen texture at world points: by default key light and ambient visibility, as the lit shaders will read them. */
+async function visibility(r: Rig, camera: CameraState, label = 'visibility', channel = 0): Promise<(p: Vec3) => { sun: number; sky: number }> {
+  const texture = r.textures.get(label)!, { width, height } = texture, stride = Math.ceil((width * 8) / 256) * 256;
   const buffer = r.device.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
   const enc = r.device.createCommandEncoder();
   enc.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, [width, height]);
@@ -69,7 +69,7 @@ async function visibility(r: Rig, camera: CameraState): Promise<(p: Vec3) => { s
     const x = Math.floor((c[0] / c[3] * 0.5 + 0.5) * width), y = Math.floor((0.5 - c[1] / c[3] * 0.5) * height);
     if (x < 0 || y < 0 || x >= width || y >= height) throw new Error(`${p.join()} is not in view`);
     const at = (y * stride) / 2 + x * 4;
-    return { sun: half(words[at]!), sky: half(words[at + 1]!) };
+    return { sun: half(words[at + channel]!), sky: half(words[at + channel + 1]!) };
   };
 }
 
@@ -86,15 +86,224 @@ async function settle(r: Rig, frame: FrameInput, frames = 80): Promise<void> {
   await r.device.queue.onSubmittedWorkDone();
 }
 
+// ---------------------------------------------------------------------------------------------------------- brute-force reference
+
+type Solid = { type: 'box'; half: Vec3; pos: Vec3; rot: Quat } | { type: 'sphere'; radius: number; pos: Vec3 };
+
+const turn = (q: Quat, v: Vec3): Vec3 => {
+  const u: Vec3 = [q[0], q[1], q[2]], t = scale(cross(u, v), 2);
+  return add(add(v, scale(t, q[3])), cross(u, t));
+};
+
+/** Distance at which a ray enters a solid, or Infinity. */
+function enter(s: Solid, o: Vec3, d: Vec3): number {
+  if (s.type === 'sphere') {
+    const m = sub(o, s.pos), b = dot(m, d), disc = b * b - dot(m, m) + s.radius ** 2;
+    const t = -b - Math.sqrt(disc);
+    return disc >= 0 && t >= 0 ? t : Infinity;
+  }
+  const back: Quat = [-s.rot[0], -s.rot[1], -s.rot[2], s.rot[3]];
+  const lo = turn(back, sub(o, s.pos)), ld = turn(back, d);
+  let near = -Infinity, far = Infinity;
+  for (let k = 0; k < 3; k++) {
+    const a = (-s.half[k]! - lo[k]!) / ld[k]!, b = (s.half[k]! - lo[k]!) / ld[k]!;
+    near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b));
+  }
+  return near >= 0 && near <= far ? near : Infinity;
+}
+
+/** What the renderer approximates, by exhaustive sampling over a patch of ground as large as a pixel. */
+function reference(solids: readonly Solid[], p: Vec3, pixel: number, reach: number): { sun: number; sky: number } {
+  const t = normalize(cross(sun, [0, 0, 1])), b = cross(sun, t);
+  const n = 40;
+  let lit = 0, open = 0;
+  for (let i = 0; i < n * n; i++) {
+    const u = (i % n + 0.5) / n, v = (Math.floor(i / n) + 0.5) / n;
+    const at = (k: number): number => (i * k) % 1; // two further dimensions, evenly spread
+    const o: Vec3 = [p[0] + (at(0.7548776662) - 0.5) * pixel, p[1] + 1e-5, p[2] + (at(0.5698402910) - 0.5) * pixel];
+    const r = Math.sqrt(u) * sunTan, a = 2 * Math.PI * v;
+    const towards = normalize(add(sun, add(scale(t, r * Math.cos(a)), scale(b, r * Math.sin(a)))));
+    if (solids.every((s) => enter(s, o, towards) === Infinity)) lit++;
+    const h = Math.sqrt(u), up: Vec3 = [h * Math.cos(a), Math.sqrt(1 - u), h * Math.sin(a)];
+    open += Math.min(...solids.map((s) => Math.min(1, enter(s, o, up) / reach)));
+  }
+  return { sun: lit / n ** 2, sky: open / n ** 2 };
+}
+
+/** The renderer brightens near-black cracks a little, as light bouncing around in them would. */
+const brighten = (open: number): number => open + 0.2 * (1 - open) ** 3;
+
 describe('traced lighting', () => {
-  test('dbg', async () => {
+  test('soft shadows and ambient occlusion match exhaustive sampling, close to contacts and far from them', async () => {
     const r = await rig();
     const w = new SyntheticWorld(), m = w.material('#dddddd');
-    w.box([0.5, 0.5, 0.5], m, [0, 0.5, 0]);
+    const solids: Solid[] = [
+      { type: 'box', half: [0.25, 0.25, 0.25], pos: [-0.9, 0.25, 0.5], rot: axisAngle([0, 1, 0], 0.4) },        // stands on the ground
+      { type: 'box', half: [0.4, 0.03, 0.2], pos: [0.2, 1.3, 0.2], rot: axisAngle([0.2, 1, 0], 0.7) },          // floats high above it
+      { type: 'sphere', radius: 0.2, pos: [-0.6, 0.2, -0.5] },
+    ];
+    for (const s of solids) w.add(s.type === 'box' ? { type: 'box', half: s.half } : { type: 'sphere', radius: s.radius }, m, s.pos, s.type === 'box' ? s.rot : undefined);
     await show(r, w);
-    await settle(r, input(ABOVE));
+    await settle(r, input(ABOVE), 260);
     const at = await visibility(r, ABOVE);
-    for (const x of [0.52, 0.6, 0.7, 0.8, 1, 1.2, 1.5, 2]) console.log(x, JSON.stringify(at([-x, 0, 0])), JSON.stringify(at([x, 0, 0])));
+    const pixel = (2 * 5 * Math.tan(0.3)) / H, reach = 5 * 0.3;
+    let worst = { sun: 0, sky: 0 }, soft = 0, compared = 0;
+    for (let z = -1.2; z <= 1.2; z += 0.1) {
+      for (let x = -1.8; x <= 1.8; x += 0.1) {
+        // Centre of the pixel this point falls into.
+        const q: Vec3 = [(Math.floor(x / pixel) + 0.5) * pixel, 0, (Math.floor(z / pixel) + 0.5) * pixel];
+        const eye = sub(ABOVE.eye, q), far = Math.hypot(...eye);
+        // Skip whatever a solid hides from the camera, with a margin for pixels it only touches.
+        if (solids.some((s) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([i, j]) => enter(s, add(q, [i! * pixel, 0, j! * pixel]), scale(eye, 1 / far)) < Infinity))) continue;
+        const want = reference(solids, q, pixel, reach), got = at(q);
+        compared++;
+        if (want.sun > 0.1 && want.sun < 0.9) soft++;
+        worst = { sun: Math.max(worst.sun, Math.abs(got.sun - want.sun)), sky: Math.max(worst.sky, Math.abs(got.sky - brighten(want.sky))) };
+      }
+    }
+    expect(compared).toBeGreaterThan(500);
+    expect(soft).toBeGreaterThan(20);
+    expect(worst.sun).toBeLessThan(0.08);
+    expect(worst.sky).toBeLessThan(0.06);
+  });
+
+  test('things that move leave neither shadow nor history behind, and things that rest keep theirs', async () => {
+    const r = await rig();
+    const w = new SyntheticWorld(), m = w.material('#dddddd');
+    const mover = w.box([0.25, 0.25, 0.25], m, [-1, 0.6, 0]);
+    w.box([0.2, 0.2, 0.2], m, [1.2, 0.2, -0.9]);
+    const world = await show(r, w);
+    await settle(r, input(ABOVE), 30);
+    // Where the ray towards the middle of the sun would meet the ground, for a box at height 0.6.
+    const under = (x: number): Vec3 => [x - (sun[0] / sun[1]) * 0.6, 0, -(sun[2] / sun[1]) * 0.6];
+    let at = await visibility(r, ABOVE);
+    expect(at(under(-1)).sun).toBeLessThan(0.02);
+    expect(at(under(0.2)).sun).toBeGreaterThan(0.98);
+
+    // 1.2 m in one frame: nothing on the ground may remember.
+    w.positions[mover] = [0.2, 0.6, 0];
+    world.updatePoses();
+    await settle(r, input(ABOVE), 2);
+    at = await visibility(r, ABOVE);
+    expect(at(under(-1)).sun).toBeGreaterThan(0.9);
+    expect(at(under(0.2)).sun).toBeLessThan(0.1);
+
+    // At 3 m/s, or 5 cm per frame, the edges of the shadow lag by a frame or two, and nothing trails behind them.
+    for (let i = 1; i <= 12; i++) {
+      w.positions[mover] = [0.2 - i * 0.05, 0.6, 0];
+      world.updatePoses();
+      r.renderer.render(input(ABOVE));
+    }
+    at = await visibility(r, ABOVE);
+    const [cx, , cz] = under(0.2 - 12 * 0.05);
+    expect(at([cx, 0, cz]).sun).toBeLessThan(0.05);
+    const edge = 0.25 * (1 + Math.abs(sun[0] / sun[1])); // a box throws its own height as well
+    expect(at([cx - edge + 0.1, 0, cz]).sun).toBeLessThan(0.3);
+    expect(at([cx + edge + 0.15, 0, cz]).sun).toBeGreaterThan(0.85);
+    expect(at([cx + edge + 0.25, 0, cz]).sun).toBeGreaterThan(0.97);
+
+    // Rays behind the averages: many on the box itself, whose light did not change, although it travels across the screen.
+    const rays = await visibility(r, ABOVE, r.renderer.debug.traced!.debug.lightLabel, 2);
+    expect(rays([1.2, 0.4, -0.9]).sun).toBeGreaterThan(20);   // at rest
+    expect(rays([w.positions[mover]![0], 0.85, 0]).sun).toBeGreaterThanOrEqual(4);
+  });
+
+  test('a picture at rest settles and all but stops sending rays', async () => {
+    const r = await rig();
+    const w = new SyntheticWorld(), m = w.material('#dddddd');
+    w.box([0.25, 0.25, 0.25], m, [0, 0.25, 0]);
+    const world = await show(r, w);
+    const queued = async (): Promise<number> => new Uint32Array(await readBuffer(r.device, r.renderer.debug.traced!.debug.queueInfo))[3]!;
+    r.renderer.render(input(ABOVE));
+    expect(await queued()).toBeCloseTo((W * H) / 4, -3); // scouts only, whatever the picture demands
+    await settle(r, input(ABOVE), r.renderer.settleFrames);
+    // A tile that finds the faintest rim of a penumbra late in the day takes another round. All others are done.
+    expect(await queued()).toBeLessThan(0.02 * W * H);
+    // The camera may move: known surfaces keep what they know, and only the rim of the picture is new.
+    const nudged = { ...ABOVE, eye: [0.1, 5, 0] as Vec3, target: [0.1, 0, 0] as Vec3 };
+    r.renderer.render(input(nudged));
+    const after = await queued();
+    expect(after).toBeGreaterThan(0);
+    expect(after).toBeLessThan(0.2 * W * H);
+    w.positions[0] = [0, 0.26, 0];
+    world.updatePoses();
+    r.renderer.render(input(nudged));
+    expect(await queued()).toBeGreaterThan((W * H) / 5);
+  });
+
+  test('whatever is drawn casts a shadow, and nothing else does', async () => {
+    const r = await rig();
+    const w = new SyntheticWorld(), m = w.material('#dddddd');
+    const foot = (p: Vec3): Vec3 => [p[0] - (sun[0] / sun[1]) * p[1], 0, p[2] - (sun[2] / sun[1]) * p[1]];
+    const h = 0.4;
+    // Drawn as a ring and a cylinder, while the colliders are capsules and a box.
+    w.add({ type: 'torus', radius: 0.25, tube: 0.06 }, m, [-1.6, h, -0.7]);
+    w.add({ type: 'cylinder', radius: 0.25, halfLength: 0.02 }, m, [-0.8, h, -0.7]);
+    // A cloth with a hole torn into it, a rope, a coil spring, and a body that was removed.
+    const cloth = w.sheet(8, 8, m, (u, v) => [u * 0.8 - 0.4 + 0.2, h, v * 0.8 - 0.4 - 0.7]);
+    const a = w.body([1, h, -0.7]), b = w.body([1.6, h, -0.7]), c = w.body([1, h, 0]), d = w.body([1.6, h, 0]);
+    w.spring(a, b, 0.05, m, 'rope'); w.spring(c, d, 0.012, m, 'spring', 0.4); w.spring(a, a, 0, m);
+    w.springs[2]!.broken = true;
+    const holes = new Set([2 * (3 * 8 + 3), 2 * (3 * 8 + 3) + 1, 2 * (3 * 8 + 4), 2 * (3 * 8 + 4) + 1, 2 * (4 * 8 + 3), 2 * (4 * 8 + 3) + 1, 2 * (4 * 8 + 4), 2 * (4 * 8 + 4) + 1]);
+    w.sheets[0]!.tears = Array.from({ length: 8 * 8 * 2 * 3 }, (_, i) => (holes.has(Math.floor(i / 3)) ? 2 : NONE));
+    w.box([0.2, 0.02, 0.2], m, [-1.2, h, 0.5], undefined, BF.DEAD | BF.DYNAMIC);
+    await show(r, w);
+    await settle(r, input(ABOVE), 90);
+    const at = await visibility(r, ABOVE);
+    const sunAt = (x: number, z: number): number => at(foot([x, h, z])).sun;
+    expect(sunAt(-1.6, -0.7)).toBeGreaterThan(0.95);                        // through the ring
+    expect(sunAt(-1.35, -0.7)).toBeLessThan(0.05);                          // its tube
+    expect(sunAt(-0.8, -0.7)).toBeLessThan(0.02);
+    expect(sunAt(-0.8 + 0.22, -0.7 + 0.22)).toBeGreaterThan(0.95);          // a corner the box collider has and the cylinder has not
+    expect(sunAt(0.2 - 0.3, -0.7 - 0.3)).toBeLessThan(0.02);
+    expect(sunAt(0.2, -0.7)).toBeGreaterThan(0.95);                         // through the hole
+    expect(sunAt(1.3, -0.7)).toBeLessThan(0.1);
+    const coil = Array.from({ length: 30 }, (_, i) => sunAt(1.1 + i * 0.014, 0));
+    expect(Math.min(...coil)).toBeLessThan(0.75);                           // wire and gaps
+    expect(coil.reduce((x, y) => x + y) / 30).toBeGreaterThan(0.5);
+    expect(sunAt(-1.2, 0.5)).toBeGreaterThan(0.98);
+    // Lit from below its smooth normals, the cloth has no pattern of facets on it.
+    for (let i = 0; i < 20; i++) expect(at([-0.1 + i * 0.01, h, -1]).sun).toBeGreaterThan(0.98);
+    void cloth;
+    // Only the two visuals without a collider of their shape went to the second tree, next to springs and triangles.
+    await expect.poll(() => r.renderer.debug.traced!.debug.scene.debug.loose, { timeout: 10_000 }).toBe(2);
+  });
+
+  test('worlds without a tree get shadow maps, and switching back and forth neither leaks nor leaves traces', async () => {
+    const r = await rig();
+    const w = new SyntheticWorld(), m = w.material('#dddddd');
+    w.box([0.25, 0.25, 0.25], m, [0, 0.25, 0]);
+    w.sheet(4, 4, m, (u, v) => [u + 0.5, 0.5, v]);
+    const world = await show(r, w), tree = world.bvh;
+    r.renderer.render(input(ABOVE, { lighting: 'raster' }));
+    const raster = await visibility(r, ABOVE);
+    const points = Array.from({ length: 60 }, (_, i): Vec3 => [-1.5 + i * 0.05, 0, 0.1]);
+    const before = points.map(raster);
+    expect(r.renderer.debug.traced).toBeNull();
+    expect(r.renderer.settleFrames).toBe(2);
+
+    world.bvh = null;
+    r.renderer.render(input(ABOVE));
+    expect(r.renderer.debug.traced).toBeNull();
+    expect(points.map(await visibility(r, ABOVE))).toEqual(before);
+
+    world.bvh = tree;
+    // The stand-in canvas makes a nameless picture for every size and never frees it.
+    const held = (): number => [...r.live].filter((made) => made.label !== '').length;
+    const counts: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      r.renderer.render(input(ABOVE));
+      expect(r.renderer.debug.traced).not.toBeNull();
+      r.renderer.render(input(ABOVE, { antialias: false, shadows: i % 2 === 0, ambientOcclusion: i % 3 > 0 }));
+      r.renderer.resize(W + 16 * (i % 2), H);
+      r.renderer.render(input(ABOVE, { theme: 'night', renderScale: 1.5 }));
+      r.renderer.resize(W, H);
+      r.renderer.render(input(ABOVE, { lighting: 'raster' }));
+      await r.device.queue.onSubmittedWorkDone();
+      counts.push(held());
+    }
+    // One staging buffer may still join while its predecessor is being read.
+    expect(counts[5]! - counts[1]!).toBeLessThanOrEqual(1);
+    expect(points.map(await visibility(r, ABOVE))).toEqual(before);
   });
 });
-void add; void normalize; void scale; void sub; void sun; void sunTan; void axisAngle; void BF; type _ = Quat;

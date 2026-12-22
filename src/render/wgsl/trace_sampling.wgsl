@@ -29,4 +29,10 @@ fn sample3(at: vec2u, index: u32) -> vec3f {
   return vec3f(bits >> vec3u(8u)) / 16777216.0;
 }
 
+/// Where in its pixel a ray starts. Independent of the points above.
+fn jitter(at: vec2u, index: u32) -> vec2f {
+  let start = vec2u(u32(hash11(at.x | (at.y << 16u)) * 16777216.0), u32(hash11(at.y | (at.x << 16u)) * 16777216.0)) << vec2u(8u);
+  return vec2f((start + index * vec2u(0xa54ff53bu, 0x510e527fu)) >> vec2u(8u)) / 16777216.0;
+}
+
 fn onDisc(u: vec2f) -> vec2f { return sqrt(u.x) * vec2f(cos(2.0 * PI * u.y), sin(2.0 * PI * u.y)); }

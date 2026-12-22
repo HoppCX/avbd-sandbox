@@ -9,7 +9,8 @@
 //   compose     the visibility texture that all lit shaders read
 //
 // While something moves, a quarter of the pixels send one sun and one sky ray per frame, plus those near a shadow's edge or newly in
-// view. When everything has come to rest the averages grow to 250 rays, the filters switch themselves off, and the queue stays empty.
+// view, up to a fixed budget (trace_queue.wgsl). When everything has come to rest the averages grow to 250 rays, the filters switch
+// themselves off, and the queue stays empty.
 
 import { createKernel } from '../gpu/kernel.ts';
 import type { RenderWorld } from '../sim/types.ts';
@@ -23,8 +24,20 @@ import { TraceScene } from './trace-scene.ts';
 import { dispatch, type VisibilitySource, type VisibilityTargets } from './visibility.ts';
 
 const TILE = 8;
+/**
+ * Rays per frame, however large the window: scouts first, then everybody else. At 1920x1080 the scouts are one pixel in four; from there on
+ * they get sparser. Each scout sends up to one sun and one sky ray once it has a history.
+ */
+const SCOUTS = 550_000, BUDGET = 700_000;
+/** Rays behind a finished pixel, as in trace_history.wgsl, and a few frames for those that start late. */
+const SETTLED = 250, LATE = 10;
 /** Reach of the ambient occlusion rays, as a share of the distance the camera looks at. */
 const SKY_REACH = 0.3;
+
+const LIGHT_LABELS = ['trace light a', 'trace light b'] as const;
+
+/** Scouts among every 4x4 pixels. */
+const scoutsPerBlock = (pixels: number): number => Math.min(4, Math.max(1, Math.floor((16 * SCOUTS) / pixels)));
 
 type Parity = 0 | 1;
 type Kernels = Awaited<ReturnType<typeof createKernels>>;
@@ -36,7 +49,7 @@ async function createKernels(device: GPUDevice) {
   const layouts = {
     reproject: reproject(uint, 'trace reproject'),
     reprojectMs: reproject(uintMs, 'trace reproject ms'),
-    args: groupLayout(device, 'trace args', COMPUTE, [rw]),
+    args: groupLayout(device, 'trace args', COMPUTE, [uniform, rw]),
     rays: groupLayout(device, 'trace rays', COMPUTE, [uniform, uniform, read, read, read, read, read, texture, half4]),
     accumulate: groupLayout(device, 'trace accumulate', COMPUTE, [uniform, uniform, uint, texture, texture, half4, half4]),
     tiles: groupLayout(device, 'trace tiles', COMPUTE, [texture, half4]),
@@ -48,9 +61,9 @@ async function createKernels(device: GPUDevice) {
     label: `${name} ${entryPoint}`, code: renderWgsl(name), entryPoint, layouts: [layout], defines, ...(step > 0 ? { constants: { STEP: step } } : {}),
   });
   const [reprojectOne, reprojectMs, args, rays, accumulate, tiles, sunPrepare, sun1, sun2, sun4, skyPool, sky1, sky2, sky4, compose] = await Promise.all([
-    kernel('trace_reproject', layouts.reproject, 'main', 0, { KEY_TEXTURE: 'texture_2d<u32>' }),
-    kernel('trace_reproject', layouts.reprojectMs, 'main', 0, { KEY_TEXTURE: 'texture_multisampled_2d<u32>' }),
-    kernel('trace_args', layouts.args), kernel('trace_rays', layouts.rays), kernel('trace_accumulate', layouts.accumulate), kernel('trace_tiles', layouts.tiles),
+    kernel('trace_reproject', layouts.reproject, 'main', 0, { KEY_TEXTURE: 'texture_2d<u32>', COUNTER: 'atomic<u32>' }),
+    kernel('trace_reproject', layouts.reprojectMs, 'main', 0, { KEY_TEXTURE: 'texture_multisampled_2d<u32>', COUNTER: 'atomic<u32>' }),
+    kernel('trace_args', layouts.args, 'main', 0, { COUNTER: 'u32' }), kernel('trace_rays', layouts.rays, 'main', 0, { COUNTER: 'u32' }), kernel('trace_accumulate', layouts.accumulate), kernel('trace_tiles', layouts.tiles),
     kernel('trace_sun_filter', layouts.sun, 'prepare'),
     kernel('trace_sun_filter', layouts.sun, 'blur', 1), kernel('trace_sun_filter', layouts.sun, 'blur', 2), kernel('trace_sun_filter', layouts.sun, 'blur', 4),
     kernel('trace_sky_filter', layouts.sky, 'pool'),
@@ -126,16 +139,25 @@ export class TracedLighting implements VisibilitySource {
   static async create(device: GPUDevice, frame: GPUBuffer, layouts: SceneLayouts): Promise<TracedLighting> {
     const trace = device.createBuffer({ label: 'trace', size: createTraceStruct().words * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const queueInfo = device.createBuffer({
-      label: 'ray queue info', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      label: 'ray queue info', size: 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
     const [scene, kernels, single, multi] = await Promise.all([
       TraceScene.create(device, frame, trace), createKernels(device), taggedPipelines(device, layouts, 1), taggedPipelines(device, layouts, 4),
     ]);
-    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [queueInfo]), { 1: single, 4: multi });
+    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi });
   }
 
   /** Whether it holds a world and a screen, that is, drew the latest frame. */
   get active(): boolean { return this.bound.length > 0; }
+
+  /** Identical frames until the picture is finished. On a large screen the pixels have to take turns, at worst with two rays each. */
+  get settleFrames(): number {
+    if (!this.screen) return 0;
+    const { width, height } = this.screen.targets, pixels = width * height;
+    const scouts = scoutsPerBlock(pixels) / 16;
+    const others = Math.min(1, BUDGET / (2 * pixels * (1 - scouts)));
+    return Math.ceil(SETTLED / (scouts + (1 - scouts) * others)) + LATE;
+  }
 
   /** Attachment for the pipelines in `prepass`. */
   get keys(): GPUTextureView { return this.screen!.keys; }
@@ -159,6 +181,8 @@ export class TracedLighting implements VisibilitySource {
       this.frameIndex,
     ]);
     out.set('skyReach', [camera.focus * SKY_REACH]);
+    out.setU('scouts', [scoutsPerBlock(input.targets.width * input.targets.height)]);
+    out.set('budget', [BUDGET]);
     this.device.queue.writeBuffer(this.trace, 0, out.f);
     this.last = { camera, look };
   }
@@ -166,7 +190,8 @@ export class TracedLighting implements VisibilitySource {
   /** Records and trees. Goes after culling and skinning. */
   encodeScene(enc: GPUCommandEncoder): void {
     this.scene.encode(enc);
-    enc.clearBuffer(this.queueInfo);
+    // The two counters. What follows them is this frame's share, worked out in the previous one.
+    enc.clearBuffer(this.queueInfo, 12, 8);
   }
 
   encode(pass: GPUComputePassEncoder, options: { shadows: boolean; ambientOcclusion: boolean }): void {
@@ -193,9 +218,9 @@ export class TracedLighting implements VisibilitySource {
   /** Call once the frame has been submitted. */
   collect(): void { this.scene.collect(); }
 
-  /** For tests and tooling. `queueInfo` ends with the number of pixels that sent rays. */
-  get debug(): { scene: TraceScene; queueInfo: GPUBuffer; light: GPUTextureView } {
-    return { scene: this.scene, queueInfo: this.queueInfo, light: this.screen!.light[this.scene.parity]! };
+  /** For tests and tooling. Word 3 of `queueInfo` is the number of pixels that sent rays; `lightLabel` names the texture of running averages. */
+  get debug(): { scene: TraceScene; queueInfo: GPUBuffer; lightLabel: string } {
+    return { scene: this.scene, queueInfo: this.queueInfo, lightLabel: LIGHT_LABELS[this.scene.parity] };
   }
 
   /** Follows replaced buffers and textures. Losing the scene or the screen also loses the history. */
@@ -235,7 +260,7 @@ export class TracedLighting implements VisibilitySource {
       samples, targets, keys: keys.createView(), textures,
       queue: device.createBuffer({ label: 'ray queue', size: width * height * 8, usage: GPUBufferUsage.STORAGE }),
       guide: [make('trace guide a', 'rg32uint'), make('trace guide b', 'rg32uint')],
-      light: [make('trace light a', 'rgba16float'), make('trace light b', 'rgba16float')],
+      light: LIGHT_LABELS.map((label) => make(label, 'rgba16float')),
       rays: make('trace rays', 'rgba16float'),
       tilesRaw: make('trace tiles raw', 'rgba16float', TILE), tiles: make('trace tiles', 'rgba16float', TILE),
       skyScratch: make('trace sky', 'rgba16float', 2),

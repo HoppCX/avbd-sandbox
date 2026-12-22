@@ -8,7 +8,7 @@ import { acquireDevice } from '../../src/gpu/device.ts';
 import { THEMES } from '../../src/render/index.ts';
 import { Renderer } from '../../src/render/renderer.ts';
 import { DEFAULT_VIEW, type CameraState, type ColorMode, type FrameInput, type Lighting, type ThemeName } from '../../src/render/types.ts';
-import { pile, shadows, studio } from './scenes.ts';
+import { motion, pile, shadows, studio } from './scenes.ts';
 import { hex } from './synthetic.ts';
 
 declare global {
@@ -26,7 +26,7 @@ async function start(): Promise<void> {
   gpu.device.addEventListener('uncapturederror', (e) => { window.failed = e.error.message; console.error(e.error.message); });
   void gpu.device.lost.then((info) => { window.failed = `Device lost (${info.reason}): ${info.message}`; console.error(window.failed); });
   const name = text('scene', 'studio');
-  const demo = name === 'pile' ? pile(number('count', 100_000)) : name === 'shadows' ? shadows() : studio();
+  const demo = name === 'pile' ? pile(number('count', 100_000)) : name === 'shadows' ? shadows() : name === 'motion' ? motion() : studio();
   // Bare plaster shows light and nothing else.
   if (query.get('clay') === '1') demo.world.materials.forEach((_, i, all) => { all[i] = { color: hex('#d9d5cc'), roughness: 0.9 }; });
   const world = demo.world.build(gpu.device);

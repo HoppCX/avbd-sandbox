@@ -26,9 +26,11 @@ fn coilAway(p: vec3f, h: f32, radius: f32) -> vec3f {
 fn seenTriangle(r: Drawn, p: vec3f) -> Seen {
   let m = cross(r.b - r.a, r.c - r.a);
   let facet = m * select(-1.0, 1.0, dot(m, frame.eye.xyz - p) >= 0.0) / max(length(m), 1e-20);
-  let w = saturate(barycentric(r, p));
+  // Points on the rim of a pixel may lie past the edge, where the plane of this triangle runs under its neighbour.
+  var w = saturate(barycentric(r, p));
+  w /= w.x + w.y + w.z;
   let n = w.x * unpackNormal(r.kind >> 4u) + w.y * unpackNormal(r.bw) + w.z * unpackNormal(r.cw);
-  return Seen(p, n * select(-1.0, 1.0, dot(n, facet) >= 0.0) / max(length(n), 1e-9), facet);
+  return Seen(w.x * r.a + w.y * r.b + w.z * r.c, n * select(-1.0, 1.0, dot(n, facet) >= 0.0) / max(length(n), 1e-9), facet);
 }
 
 /// `p` is the point that the depth buffer gives. Source trace.empty is the ground.
