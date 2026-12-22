@@ -128,7 +128,7 @@ export const bridge: SceneDef = {
       });
     });
 
-    b.camera({ target: [0, 1.9, 0], distance: 12.5, yaw: 0.5, pitch: 0.25 });
+    b.camera({ target: [0.5, 1.8, 0], distance: 14.5, yaw: 0.5, pitch: 0.25 });
     return b.build();
   },
 };

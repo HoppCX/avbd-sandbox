@@ -15,7 +15,7 @@ export const jelly: SceneDef = {
   title: 'Jelly and crates',
   category: 'soft',
   caption: 'Neo-Hookean jelly blocks and wooden crates stacked on each other, solved together with the rest of the scene.',
-  hint: 'Drag a corner of a jelly block, or lower the stiffness until the crates sink in.',
+  hint: 'Drag a corner of a jelly block. The tallest tower is too soft to carry itself and buckles; from 100 kPa it stands.',
   options: [SOFTNESS],
   build(options) {
     const mu = read(options, SOFTNESS) * 1000;
