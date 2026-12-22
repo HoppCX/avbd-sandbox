@@ -12,7 +12,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (m >= min(counters[CNT_MANIFOLDS], params.manifoldCapacity)) { return; }
   let decay = warmLambda();
   for (var c = 0u; c < min(manifolds[m].count, 4u); c++) {
-    let unit = manifolds[m].massScale + loadUnit(manifolds[m].c[c].lambdaN);
+    let unit = manifolds[m].massScale + loadUnit(manifolds[m].c[c].lambdaN, CONTACT_REF_ACCELERATION);
     manifolds[m].c[c].lambdaN *= decay;
     manifolds[m].c[c].lambdaT *= decay;
     manifolds[m].c[c].lambdaB *= decay;

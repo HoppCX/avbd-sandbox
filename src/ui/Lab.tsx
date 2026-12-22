@@ -32,7 +32,10 @@ export function LabLabels(): JSX.Element | null {
       const el = items[i] as HTMLElement;
       const anchor = anchors[i];
       el.style.visibility = anchor?.visible ? 'visible' : 'hidden';
-      if (anchor) el.style.transform = `translate(${anchor.x.toFixed(1)}px, ${anchor.y.toFixed(1)}px) translateX(-50%)`;
+      if (!anchor) continue;
+      el.style.transform = `translate(${anchor.x.toFixed(1)}px, ${anchor.y.toFixed(1)}px) translateX(-50%)`;
+      const note = el.lastElementChild!;
+      if (note.textContent !== (anchor.note ?? '')) note.textContent = anchor.note ?? '';
     }
   });
   if (!model) return null;
@@ -43,6 +46,7 @@ export function LabLabels(): JSX.Element | null {
           <Swatch color={v.color} />
           {/* Side by side on a phone there is room for the letter only; the key under the plot has the rest. */}
           <span>{narrow.value ? <b>{subLabel(i)}</b> : <VariantName variant={v} index={i} />}</span>
+          <span class="lab-note" />
         </li>
       ))}
     </ul>
@@ -84,7 +88,7 @@ function LabPlotCanvas({ height, cursor, at }: { height: number; cursor: Signal<
     let end = 0;
     for (const s of plot.series) if (s.count) end = Math.max(end, s.x[s.count - 1]!);
     at.value = drawPlot(el, {
-      width, height, yScale: plot.yScale, yFactor: 1, xRange: plot.xRange ?? [0, Math.max(end, 1)], xUnit: '', xLabels: true, cursor: cursor.value,
+      width, height, yScale: plot.yScale, ...(plot.yRange ? { yRange: plot.yRange } : {}), yFactor: 1, xRange: plot.xRange ?? [0, Math.max(end, 1)], xUnit: '', xLabels: true, cursor: cursor.value,
       series: plot.series.map((s) => ({ x: s.x, y: s.y, count: s.count, color: variants[s.variant]?.color ?? 'gray' })),
     }, PLOT_INKS[state.view.value.theme]);
   }, [state.lab, state.labVersion, state.view, cursor]);

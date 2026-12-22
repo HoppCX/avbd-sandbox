@@ -118,12 +118,18 @@ export interface LabPlot {
   yScale: 'linear' | 'log';
   /** Fixed x range, so that all variants fill the same axis; null follows the data. */
   xRange: readonly [number, number] | null;
+  /** Fixed y range, for figures in which one variant would dwarf the others. Default: follows the data. */
+  yRange?: readonly [number, number];
   series: readonly LabSeries[];
 }
 
 export interface LabModel {
   variants: readonly LabVariant[];
   plot: LabPlot | null;
+  /** Parameters in which the variants differ, or that define them. Sliders for these have no effect. */
+  pinned?: readonly (keyof SolverParams)[];
+  /** Tools that work in a figure. Default: all. */
+  tools?: readonly ToolId[];
 }
 
 /** Where a variant's sub-caption goes, in CSS pixels from the top left of the canvas. */
@@ -131,6 +137,8 @@ export interface LabAnchor {
   x: number;
   y: number;
   visible: boolean;
+  /** The variant's telling number, on a line of its own: "0.4 % stretch". */
+  note?: string;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ statistics

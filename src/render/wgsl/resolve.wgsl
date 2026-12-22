@@ -1,8 +1,7 @@
 // Turns VisualInstance + poses + materials into Inst records: interpolation, colour mode and tint happen once per frame
 // here instead of once per vertex in five geometry passes.
 #import "render/common"
-
-struct VisualInstance { lp: vec4f, lq: vec4f, dims: vec4f, body: u32, shape: u32, material: u32, flags: u32 }
+#import "render/visual"
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> palette: array<vec4f, 51>;

@@ -10,6 +10,8 @@ export const B = {
   rw: { buffer: { type: 'storage' } },
   texture: { texture: { sampleType: 'unfilterable-float' } },
   filtered: { texture: { sampleType: 'float' } },
+  uint: { texture: { sampleType: 'uint' } },
+  uintMs: { texture: { sampleType: 'uint', multisampled: true } },
   depth: { texture: { sampleType: 'depth' } },
   depthMs: { texture: { sampleType: 'depth', multisampled: true } },
   depthArray: { texture: { sampleType: 'depth', viewDimension: '2d-array' } },

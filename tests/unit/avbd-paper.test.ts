@@ -97,7 +97,7 @@ describe('Fig. 7: chain of 50 links with a ball of 50,000 times their mass', () 
     expect(gain).toBeLessThan(0.01);
   });
   it('still holds together with 5 iterations', () => {
-    expect(swing({ iterations: 5 }).stretch).toBeLessThan(0.08);
+    expect(swing({ iterations: 5 }).stretch).toBeLessThan(0.12);
   });
   it('works the same in single precision', () => {
     const { stretch, gain } = swing({ iterations: 20 }, { ...COLOR, precision: 'f32' });

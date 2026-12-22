@@ -167,6 +167,8 @@
 .lab-labels { position: absolute; inset: 0; pointer-events: none; }
 .lab-labels li { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; visibility: hidden; font: 400 var(--t-text) / 1.2 var(--serif); white-space: nowrap; will-change: transform; }
 .lab-labels .key-line { width: 30px; }
+.lab-note { margin-top: -2px; color: var(--ink-2); font: 400 var(--t-small) / 1.2 var(--mono); }
+.lab-note:empty { display: none; }
 .lab-key { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--rule); }
 .lab-key li { display: flex; align-items: center; gap: 9px; min-height: 23px; }
 .lab-key-name { flex: 1; font-family: var(--serif); font-size: 1rem; }

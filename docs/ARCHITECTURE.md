@@ -96,8 +96,7 @@ lambda is bounded to a large finite value ("Bounding the Dual Variables").
 
 The paper gives beta = 10 without saying what its scenes weigh, and does not give k_start. Raw numbers cannot suit both a 2 g card and
 a 50 t ball, so stiffness is measured per row in a natural unit. `docs/NUMERICS.md` has the experiments behind the rule. The constants
-live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2,
-ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10.
+live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2, ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10.
 
 Every row has a base unit S from its effective mass, constant during a step:
 
@@ -122,15 +121,15 @@ During the iterations (Eq. 12, 16) the load does not enter:
 
 A row whose stiffness equals its load divided by a h^2 is off by a h^2 = 2.8 mm at 60 Hz before the multiplier takes over, whatever the
 masses (ten times that for contacts, which would otherwise answer the load of an impact with a stiffness that outlives it). Both friction
-rows of a contact share one stiffness, ramped with |(C_t, C_b)| while the contact sticks. In VBD mode hard rows
-use `vbdStiffness`, soft rows k*, and lambda = 0, alpha = 0.
+rows of a contact share one stiffness, ramped with |(C_t, C_b)| while the contact sticks. In VBD mode hard rows use `vbdStiffness`, soft
+rows k*, and lambda = 0, alpha = 0.
 
 ### Regularisation (Eq. 18)
 
 C(x) = C*(x) - alpha C*(x^t). For the limits of joints and for ropes only the *violated* part of C*(x^t) is regularised. A contact also
 regularises errors inside the slop band, down to -contactSlop. A real gap is kept in full, otherwise speculative contacts would brake
-bodies before they touch. Without the slop band every resting contact switches between "correct 1%" and "correct 100%" as its error
-changes sign, and that switch alone makes stacks rattle.
+bodies before they touch. Without the slop band the correction of a resting contact switches between 1 - alpha and all of the error as
+the sign of the error changes. Hardly visible at alpha = 0.99, but at 0.95 the card tower walks apart.
 
 alpha defaults to 0.99, not to the 0.95 of Table 2: at 0.95 light bodies under heavy ones slowly rock themselves apart once anything
 breaks their symmetry (docs/NUMERICS.md).

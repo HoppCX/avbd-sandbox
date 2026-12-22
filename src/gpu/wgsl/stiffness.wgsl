@@ -3,6 +3,7 @@
 // Uses the global `params: Params`. The $ constants come from NUMERICS in src/sim/defaults.ts, which the CPU solver shares.
 
 const REF_ACCELERATION: f32 = $REF_ACCELERATION;
+const CONTACT_REF_ACCELERATION: f32 = $CONTACT_REF_ACCELERATION;
 const RAMP_LENGTH: f32 = $RAMP_LENGTH;
 const CONTACT_WARM_CAP: f32 = $CONTACT_WARM_CAP;
 const JOINT_WARM_CAP: f32 = $JOINT_WARM_CAP;
@@ -11,8 +12,8 @@ const LAMBDA_MAX: f32 = $LAMBDA_MAX;
 
 fn vbdMode() -> bool { return (params.flags & PF_VBD) != 0u; }
 
-/// Stiffness at which the force `load` causes an error of REF_ACCELERATION h^2.
-fn loadUnit(load: f32) -> f32 { return abs(load) * params.invDt * params.invDt / REF_ACCELERATION; }
+/// Stiffness at which the force `load` causes an error of `acceleration` h^2.
+fn loadUnit(load: f32, acceleration: f32) -> f32 { return abs(load) * params.invDt * params.invDt / acceleration; }
 
 /// Eq. 19 for a hard row. `unit` is its base unit S raised by the load it carried in the previous step.
 fn warmHard(k: f32, unit: f32, cap: f32) -> f32 {

@@ -56,12 +56,12 @@ function Readouts(): JSX.Element {
   const { state } = useUi();
   const stats = state.stats.value;
   const ms = gpuTotals(stats.gpu);
-  const cells: readonly [string, string, string?][] = [
+  const cells: readonly (readonly [string, string, string?])[] = [
     ['bodies', formatCount(stats.bodies)],
     ['contacts', formatCount(stats.contacts)],
-    ['colours', formatCount(stats.colors)],
+    ...(stats.cpuMs === undefined ? [['colours', formatCount(stats.colors)] as const] : []),
     ['fps', String(Math.round(state.fps.value))],
-    ['solver ms', ms ? formatMs(ms.solver) : '\u2013', ms ? `${formatMs(ms.total)} ms with collision detection` : 'This browser does not expose GPU timestamps'],
+    stats.cpuMs !== undefined ? ['solver ms', formatMs(stats.cpuMs), 'Processor time per step, all solvers together'] : ['solver ms', ms ? formatMs(ms.solver) : '\u2013', ms ? `${formatMs(ms.total)} ms with collision detection` : 'This browser does not expose GPU timestamps'],
   ];
   return (
     <>

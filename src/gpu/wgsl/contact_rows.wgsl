@@ -20,7 +20,7 @@ fn contactForce(c0: vec3f, delta: vec3f, lambda: vec3f, k: vec3f, friction: vec2
   if (normal < 0.0) { out.k.x = clampedStiffness(k.x, 0.0, lambda.x, c.x); }
 
   let load = select(coneLoad, out.lambda.x, coneLoad < 0.0);
-  let bound = select(friction.y, friction.x, sticking) * params.frictionScale * load;
+  let bound = select(friction.y, friction.x, sticking) * load;   // frictionScale is already in `friction`
   if (bound <= 0.0) {
     out.slip = out.lambda.x > 0.0;   // frictionless
     return out;

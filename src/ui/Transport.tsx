@@ -34,6 +34,8 @@ export function Transport(): JSX.Element {
   const { state, actions } = useUi();
   const { ui } = state;
   const playing = state.playing.value;
+  /** Null: all of them. A figure of the Lab can only be pulled on. */
+  const usable = state.lab.value?.tools ?? null;
   const tool = state.tool.value;
   const open = ui.toolOptionsOpen.value;
   const dock = useRef<HTMLDivElement>(null);
@@ -55,7 +57,7 @@ export function Transport(): JSX.Element {
         {TOOLS.map((t) => (
           <IconButton
             key={t.id} icon={t.id === 'blast' ? state.toolOptions.value.blast.kind : t.id} label={t.name} shortcut={t.shortcut}
-            pressed={t.id === tool} expanded={t.id === tool && open} onClick={() => choose(t.id)}
+            pressed={t.id === tool} expanded={t.id === tool && open} disabled={usable !== null && !usable.includes(t.id)} onClick={() => choose(t.id)}
           >
             <span class="tool-name">{t.name}</span>
           </IconButton>

@@ -10,9 +10,22 @@ import { renderWgsl } from './modules.ts';
 
 interface Sheet {
   triangleCount: number;
+  /** Triangles of all surfaces before this one. */
+  firstTriangle: number;
+  doubleSided: boolean;
+  alive: GPUBuffer;
   skin: GPUBindGroup;
   draw: GPUBindGroup;
   owned: GPUBuffer[];
+}
+
+export interface Skin {
+  /** Per body: interpolated position. */
+  readonly positions: GPUBuffer;
+  /** Per body: smooth normal, vec4i, unnormalised. */
+  readonly normals: GPUBuffer;
+  /** `alive`: three body indices per triangle, NONE when torn. */
+  readonly sheets: readonly { readonly alive: GPUBuffer; readonly triangleCount: number; readonly firstTriangle: number; readonly doubleSided: boolean }[];
 }
 
 export class SurfaceStage {
@@ -59,15 +72,18 @@ export class SurfaceStage {
       skin: bind(device, this.layouts.shared, [frame, world.posesPrev, world.posesCurr, positions, normals]),
       draw: group(device, this.drawLayout, [frame, this.palette, positions, normals, world.materials, world.bodyInfo]),
     };
+    let firstTriangle = 0;
     this.sheets = world.surfaces.filter((s) => s.triangleCount > 0).map((s) => {
+      const first = firstTriangle;
+      firstTriangle += s.triangleCount;
       const info = make('skin info', 16, GPUBufferUsage.UNIFORM);
       const look = make('surface info', 16, GPUBufferUsage.UNIFORM);
       const alive = make('live triangles', s.triangleCount * 12, GPUBufferUsage.STORAGE);
       const tears = s.tearSprings && world.springs ? s.tearSprings : null;
       device.queue.writeBuffer(info, 0, new Uint32Array([s.triangleCount, tears ? 1 : 0, 0, 0]));
-      device.queue.writeBuffer(look, 0, new Uint32Array([s.material, s.doubleSided ? 1 : 0, s.uvs ? 1 : 0, 0]));
+      device.queue.writeBuffer(look, 0, new Uint32Array([s.material, s.doubleSided ? 1 : 0, s.uvs ? 1 : 0, first]));
       return {
-        triangleCount: s.triangleCount,
+        triangleCount: s.triangleCount, firstTriangle: first, doubleSided: s.doubleSided, alive,
         skin: bind(device, this.layouts.sheet, [info, s.triangles, tears ?? this.empty, tears ? world.springs! : this.empty, alive]),
         draw: bind(device, this.sheetLayout, [look, alive, s.uvs ?? this.empty]),
         owned: [info, look, alive],
@@ -102,8 +118,11 @@ export class SurfaceStage {
     }
   }
 
+  /** What encodeSkin() writes, for passes that want the drawn triangles. */
+  get skin(): Skin | null { return this.vertices && { positions: this.vertices.positions, normals: this.vertices.normals, sheets: this.sheets }; }
+
   get debug(): { positions: GPUBuffer; normals: GPUBuffer; alive: GPUBuffer[] } | null {
-    return this.vertices && { positions: this.vertices.positions, normals: this.vertices.normals, alive: this.sheets.map((s) => s.owned[2]!) };
+    return this.vertices && { positions: this.vertices.positions, normals: this.vertices.normals, alive: this.sheets.map((s) => s.alive) };
   }
 
   private release(): void {

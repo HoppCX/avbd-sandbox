@@ -20,6 +20,8 @@ export interface PlotSpec {
   /** Multiplies y before labelling: 1000 for metres shown as millimetres. */
   yFactor: number;
   xRange: readonly [number, number];
+  /** Fixed y axis, in raw y units. Curves are cut off where they leave it. Default: whatever the data needs. */
+  yRange?: readonly [number, number];
   /** Smallest top of a linear axis, in raw y units, so that noise around zero stays flat. */
   yFloor?: number;
   xUnit: string;
@@ -118,7 +120,7 @@ export function drawPlot(canvas: HTMLCanvasElement, spec: PlotSpec, inks: PlotIn
   const top = PLOT_MARGIN.top;
   const bottom = spec.height - (spec.xLabels ? PLOT_MARGIN.bottom : 6);
   const [x0, x1] = spec.xRange;
-  const [y0, y1] = yRange(spec.series, spec.yScale, spec.yFloor);
+  const [y0, y1] = spec.yRange ?? yRange(spec.series, spec.yScale, spec.yFloor);
   const log = spec.yScale === 'log';
   const px = (x: number) => left + ((x - x0) / (x1 - x0 || 1)) * (right - left);
   const py = log
@@ -189,7 +191,7 @@ export function drawPlot(canvas: HTMLCanvasElement, spec: PlotSpec, inks: PlotIn
   for (const s of spec.series) {
     const i = nearestSample(s.x, s.count, x);
     const v = s.y[i];
-    if (v === undefined || !Number.isFinite(v)) continue;
+    if (v === undefined || !Number.isFinite(v) || v > y1 || (!log && v < y0)) continue;
     ctx.beginPath();
     ctx.arc(px(s.x[i]!), log ? py(Math.max(v, y0)) : py(v), 4, 0, Math.PI * 2);
     ctx.fillStyle = s.color;

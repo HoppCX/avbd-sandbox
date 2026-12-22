@@ -75,6 +75,8 @@ export interface FrameState {
   springCount: number;
   groundY: number | null;
   bvhLeaves: number;
+  /** Shadows come from rays this frame, so nothing needs to be drawn into the shadow maps. */
+  traced?: boolean;
 }
 
 export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): void {
@@ -120,7 +122,7 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   // The occlusion radius follows the size of what is being looked at, so a card house and a tower both read as solid.
   const aoRadius = Math.min(2.5, Math.max(0.03, cam.focus * 0.07));
   out.set('alpha', [Math.min(1, Math.max(0, input.alpha)), input.time, input.view.exposure, aoRadius, light.bloom, s.shadowRes]);
-  const flags = (input.view.shadows ? FF.SHADOWS : 0) | (input.view.ambientOcclusion ? FF.AO : 0) | (input.view.bloom ? FF.BLOOM : 0)
+  const flags = (input.view.shadows && !s.traced ? FF.SHADOWS : 0) | (input.view.ambientOcclusion ? FF.AO : 0) | (input.view.bloom ? FF.BLOOM : 0)
     | (s.groundY !== null ? FF.GROUND : 0) | (input.highlight >= 0 ? FF.OUTLINE : 0);
   out.setU('flags', [flags, COLOR_MODES[input.view.colorMode], s.visualCount, s.springCount, input.highlight >>> 0, s.bvhLeaves]);
 }

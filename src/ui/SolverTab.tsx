@@ -29,8 +29,12 @@ export function SolverTab(): JSX.Element {
     return { onPointerEnter: choose, onPointerDown: choose, onFocusIn: choose };
   };
 
-  const visible = PARAMS.filter((p) => !p.only || p.only === params.method);
-  const changed = visible.some((p) => p.read(params) !== p.read(paper)) || SWITCHES.some((s) => params[s.key] !== paper[s.key]) || params.method !== paper.method;
+  /** What the variants of a Lab figure differ in is not for the sliders to change. */
+  const pinned = state.lab.value?.pinned ?? [];
+  const free = (p: ParamInfo): boolean => !pinned.includes(p.write(p.read(params), params)[0]);
+  const visible = PARAMS.filter((p) => (pinned.includes('method') || !p.only || p.only === params.method) && free(p));
+  const switches = SWITCHES.filter((s) => !pinned.includes(s.key));
+  const changed = visible.some((p) => p.read(params) !== p.read(paper)) || switches.some((s) => params[s.key] !== paper[s.key]) || params.method !== paper.method;
 
   return (
     <>
@@ -57,14 +61,14 @@ export function SolverTab(): JSX.Element {
         <section class="section">
           <div class="method" {...about('method')}>
             <h3>Method</h3>
-            <Choices
+            {pinned.includes('method') ? <span class="ref">set by each variant</span> : <Choices
               label="Method" value={params.method} choices={[{ value: 'avbd', label: <b>AVBD</b>, name: 'AVBD' }, { value: 'vbd', label: 'VBD' }]}
               onChange={(m) => actions.setParam('method', m)}
-            />
+            />}
           </div>
           {visible.map((p) => <ParamRow key={p.id} info={p} about={about(p.id)} />)}
           <div class="switches">
-            {SWITCHES.map((s) => (
+            {switches.map((s) => (
               <div key={s.key} {...about(s.key)}>
                 <Check label={s.name} checked={params[s.key]} onChange={(v) => actions.setParam(s.key, v)}>
                   <span class="ref">{s.ref}</span>

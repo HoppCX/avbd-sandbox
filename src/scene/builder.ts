@@ -606,8 +606,8 @@ export class SceneBuilder {
         corner(i, j); corner(i + 1, j + 1); corner(i, j + 1);
       }
     }
-    const surface: SurfaceDesc = { triangles, uvs, material: o.material, doubleSided: true };
-    if (o.tear !== undefined) surface.tearSprings = tearSprings;
+    // Given for unbreakable cloth too: the knife cuts springs of any strength.
+    const surface: SurfaceDesc = { triangles, tearSprings, uvs, material: o.material, doubleSided: true };
     this.surfaces.push(surface);
     return { nx, ny, family, at };
   }

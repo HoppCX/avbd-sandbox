@@ -1,0 +1,595 @@
+import { solidProperties } from '../scene/builder.ts';
+import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
+import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import type { FieldEvent, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
+import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
+import type { GpuContext } from './device.ts';
+import { Engine } from './engine.ts';
+import { readBuffer } from './kernel.ts';
+import {
+  ADJ, BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING_WORDS, VELOCITY_WORDS, Words,
+  bodyFlags, boundingRadius, buildStaticAdjacency, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
+} from './layout.ts';
+import { PhaseTimer } from './passes/phase-timer.ts';
+import type { Measurement } from './passes/stats.ts';
+import { MATERIAL_WORDS, VISUAL_WORDS, groundHeight, packMaterial, packVisual, uploadSurface } from './render-data.ts';
+
+/** Materials added while running: the tools use a handful, scripts perhaps a few more. */
+const SPARE_MATERIALS = 128;
+/** Ticks between measurements, and between those that also time the phases. */
+const STATS_EVERY = 2;
+const TIMING_EVERY = 16;
+/** Colours encoded beyond the latest count, so that a few new contacts do not push bodies into the Jacobi bucket. */
+const COLOR_SLACK = 3;
+const GRAB_FREQUENCY = 5; // Hz
+
+type LinkEnds = Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>;
+
+/** The body that links to thin air hang from. It has no collider and sits at the origin. */
+const WORLD_BODY: BodyDesc = {
+  pos: [0, 0, 0], rot: [0, 0, 0, 1], linVel: [0, 0, 0], angVel: [0, 0, 0], motion: 'static', mass: 0, inertia: [0, 0, 0], gravityScale: 1,
+};
+
+/** Where the objects added at run time go: one body, one collider and one visual each, in slots after the scene's own. */
+interface SpawnPool {
+  readonly firstBody: number;
+  readonly firstCollider: number;
+  readonly firstVisual: number;
+  readonly size: number;
+  /** Slots that have been handed out at least once. */
+  used: number;
+  /** Live slots, oldest first. */
+  order: number[];
+  free: number[];
+}
+
+/** AVBD on the GPU. State lives in GPU buffers; the CPU keeps descriptions (masses, links) but never positions. */
+export class GpuWorld implements SimWorld {
+  readonly scene: SceneDesc;
+  readonly render: RenderWorld;
+  private readonly device: GPUDevice;
+  private readonly timer: PhaseTimer | null;
+  private readonly posesPrev: GPUBuffer;
+  private readonly posesCurr: GPUBuffer;
+  private readonly visuals: GPUBuffer;
+  private readonly materials: GPUBuffer;
+  private readonly surfaces: readonly RenderSurface[];
+  private readonly surfaceDescs: readonly SurfaceDesc[];
+  private readonly materialSlots = new Map<string, number>();
+  private materialCount: number;
+  private visualCount: number;
+  private generation = 1;
+
+  /** Descriptions by body slot. Only motion, mass and inertia are kept up to date; positions are those at creation. */
+  private readonly bodies: BodyDesc[];
+  private readonly removed = new Set<number>();
+  private readonly joints: LinkEnds[];
+  private readonly springs: Pick<SpringDesc, 'bodyA' | 'bodyB'>[];
+  /** Links made at run time, by slot, and slots whose link is gone for good. */
+  private readonly madeJoints = new Set<number>();
+  private readonly madeSprings = new Set<number>();
+  private readonly freeJoints: number[] = [];
+  private readonly freeSprings: number[] = [];
+  private readonly motorSpeeds = new Map<number, number>();
+  private readonly worldBody: number;
+  private readonly pool: SpawnPool;
+  private liveBodies: number;
+
+  private solverParams: SolverParams;
+  private paramsDirty = false;
+  private tick = 0;
+  private latest: SimStats;
+  private growing = false;
+  private full = false;
+  private destroyed = false;
+
+  /** `planned` overrides the estimated buffer sizes; buffers that turn out too small grow while running. */
+  static async create(gpu: GpuContext, scene: SceneDesc, params: Partial<SolverParams> = {}, planned: Partial<Capacities> = {}): Promise<GpuWorld> {
+    const { device } = gpu;
+    const all: SolverParams = { ...DEFAULT_PARAMS, ...scene.params, ...params };
+    const extended: SceneDesc = { ...scene, bodies: [...scene.bodies, WORLD_BODY] };
+    const surfaces = scene.surfaces.map((s) => uploadSurface(device, s));
+    const caps: Capacities = { ...planCapacities(extended, bindingLimit(device)), ...planned };
+    const engine = await allocate(device, () => Engine.create(device, extended, caps, all, surfaces));
+    if (!engine) {
+      surfaces.forEach(destroySurface);
+      throw new Error('The graphics device does not have enough memory for this scene.');
+    }
+    return new GpuWorld(gpu, scene, extended, all, engine, surfaces);
+  }
+
+  private constructor(gpu: GpuContext, scene: SceneDesc, private readonly extended: SceneDesc, params: SolverParams, private engine: Engine, surfaces: readonly RenderSurface[]) {
+    const { device } = gpu;
+    this.device = device;
+    this.scene = scene;
+    this.solverParams = params;
+    this.surfaces = surfaces;
+    this.surfaceDescs = scene.surfaces;
+    this.timer = gpu.timestamps ? new PhaseTimer(device) : null;
+    this.bodies = [...extended.bodies];
+    this.joints = [...scene.joints];
+    this.springs = [...scene.springs];
+    this.worldBody = scene.bodies.length;
+    const { caps, packed } = engine.buffers;
+    this.pool = {
+      firstBody: extended.bodies.length, firstCollider: packed.colliderCount, firstVisual: scene.visuals.length,
+      size: caps.bodies - extended.bodies.length, used: 0, order: [], free: [],
+    };
+    this.liveBodies = scene.bodies.reduce((n, b) => n + (b.motion === 'dynamic' ? 1 : 0), 0);
+
+    const make = (label: string, words: number): GPUBuffer => device.createBuffer({
+      label, size: Math.max(16, words * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+    });
+    this.posesPrev = make('posesPrev', caps.bodies * POSE_WORDS);
+    this.posesCurr = make('posesCurr', caps.bodies * POSE_WORDS);
+    for (const b of [this.posesPrev, this.posesCurr]) device.queue.writeBuffer(b, 0, packed.poses.f);
+
+    this.visualCount = scene.visuals.length;
+    const visuals = new Words(Math.max(1, this.visualCount) * VISUAL_WORDS);
+    scene.visuals.forEach((v, i) => packVisual(visuals, i * VISUAL_WORDS, v));
+    this.visuals = make('visuals', (this.visualCount + this.pool.size) * VISUAL_WORDS);
+    if (this.visualCount > 0) device.queue.writeBuffer(this.visuals, 0, visuals.f);
+
+    this.materialCount = Math.max(1, scene.materials.length);
+    const materials = new Words(this.materialCount * MATERIAL_WORDS);
+    if (scene.materials.length === 0) packMaterial(materials, 0, { color: [0.7, 0.7, 0.7] });
+    scene.materials.forEach((m, i) => { packMaterial(materials, i * MATERIAL_WORDS, m); this.materialSlots.set(JSON.stringify(m), i); });
+    this.materials = make('materials', (this.materialCount + SPARE_MATERIALS) * MATERIAL_WORDS);
+    device.queue.writeBuffer(this.materials, 0, materials.f);
+
+    this.latest = {
+      tick: 0, bodies: this.liveBodies, manifolds: 0, contacts: 0, pairs: 0, colors: 0, jacobiBodies: 0, overflow: false, maxPenetration: 0,
+      maxJointError: 0, meanJointError: 0, kineticEnergy: 0, brokenJoints: 0, gpu: null,
+    };
+    this.render = this.renderView(groundHeight(scene));
+  }
+
+  get params(): Readonly<SolverParams> { return this.solverParams; }
+  get bodyCount(): number { return this.liveBodies; }
+  get stats(): SimStats { return this.latest; }
+  get capacities(): Readonly<Capacities> { return this.engine.buffers.caps; }
+
+  setParams(patch: Partial<SolverParams>): void {
+    this.solverParams = { ...this.solverParams, ...patch };
+    packParams(this.engine.buffers.paramWords, this.solverParams);
+    this.paramsDirty = true;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------ stepping
+
+  step(): void {
+    if (this.destroyed) return;
+    const { device, engine, timer } = this;
+    const { buffers } = engine;
+    const tick = ++this.tick;
+    if (this.paramsDirty) {
+      buffers.uploadParams();
+      this.paramsDirty = false;
+    }
+    const bytes = buffers.paramWords.u[PARAMS.bodyCount]! * POSE_WORDS * 4;
+    const enc = device.createCommandEncoder({ label: 'tick' });
+    enc.copyBufferToBuffer(this.posesCurr, 0, this.posesPrev, 0, bytes);
+    const fields = enc.beginComputePass({ label: 'fields' });
+    engine.fields.encode(fields);
+    fields.end();
+    const timed = timer?.ready && tick % TIMING_EVERY === 0 ? timer : null;
+    engine.encodeTick(enc, this.solverParams, timed);
+    enc.copyBufferToBuffer(buffers.poses, 0, this.posesCurr, 0, bytes);
+    if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick);
+    timed?.resolve(enc);
+    device.queue.submit([enc.finish()]);
+
+    void timed?.collect().then((gpu) => { if (gpu) this.latest = { ...this.latest, gpu }; });
+    void engine.stats.collect().then((m) => { if (m && this.engine === engine) this.receive(m); });
+  }
+
+  private receive(m: Measurement): void {
+    const c = m.counters;
+    const droppedPairs = c[CNT.PAIRS_DROPPED]!, droppedManifolds = c[CNT.MANIFOLDS_DROPPED]!;
+    this.latest = {
+      tick: m.tick, bodies: this.liveBodies, manifolds: c[CNT.MANIFOLDS]!, contacts: c[CNT.CONTACTS]!, pairs: c[CNT.PAIRS_BOX]! + c[CNT.PAIRS_OTHER]!,
+      colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds > 0, maxPenetration: m.maxPenetration,
+      maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
+    };
+    // Leftover bodies mean the limit is already too low, by an unknown amount.
+    this.setLimit(c[CNT.JACOBI]! > 0 ? 31 : Math.min(31, c[CNT.COLORS]! + COLOR_SLACK));
+    if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);
+  }
+
+  /** Every colour up to the limit costs a dispatch per iteration, used or not. */
+  private setLimit(limit: number): void {
+    const { u } = this.engine.buffers.paramWords;
+    // Fall slowly: colour counts fluctuate, and a limit that is too low costs convergence, one that is too high only a little time.
+    const next = Math.max(limit, u[PARAMS.colorLimit]! - 1);
+    if (next === u[PARAMS.colorLimit]) return;
+    u[PARAMS.colorLimit] = next;
+    this.paramsDirty = true;
+  }
+
+  /** Builds a second engine with larger buffers while the first keeps running, then moves the state over between two ticks. */
+  private async grow(droppedPairs: number, droppedManifolds: number): Promise<void> {
+    const { caps } = this.engine.buffers;
+    const room = (now: number, dropped: number): number => (dropped > 0 ? Math.ceil(now * 1.5 + dropped * 2) : now);
+    const next = growCapacities(caps, { pairs: room(caps.pairs, droppedPairs), manifolds: room(caps.manifolds, droppedManifolds) }, bindingLimit(this.device));
+    if (next.pairs === caps.pairs && next.manifolds === caps.manifolds) {
+      this.full = true;
+      return;
+    }
+    this.growing = true;
+    const engine = await allocate(this.device, () => Engine.create(this.device, this.extended, next, this.solverParams, this.surfaces));
+    this.growing = false;
+    if (!engine) {
+      this.full = true;
+      return;
+    }
+    if (this.destroyed) {
+      engine.destroy();
+      return;
+    }
+    const old = this.engine;
+    const from = old.buffers.paramWords.u, to = engine.buffers.paramWords.u;
+    for (const at of [PARAMS.bodyCount, PARAMS.colliderCount, PARAMS.bvhLeafCount, PARAMS.jointCount, PARAMS.springCount, PARAMS.colorLimit]) to[at] = from[at]!;
+    for (let at: number = PARAMS.grabBody; at < PARAMS.adjExcludeOffsets; at++) to[at] = from[at]!;
+    to.set(from.subarray(PARAMS.grabTarget, PARAMS.grabTarget + 3), PARAMS.grabTarget);
+    packParams(engine.buffers.paramWords, this.solverParams);
+    engine.buffers.uploadParams();
+    engine.buffers.uploadStaticAdjacency(this.joints, this.springs);
+    engine.adopt(old);
+    this.engine = engine;
+    this.generation++;
+    old.destroy();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------ handling
+
+  async pick(origin: Vec3, direction: Vec3): Promise<PickHit | null> {
+    const length = Math.hypot(...direction);
+    if (this.destroyed || !(length > 0)) return null;
+    const unit: Vec3 = [direction[0] / length, direction[1] / length, direction[2] / length];
+    this.flushParams();
+    this.engine.refreshTree();
+    const [solid, skin] = await Promise.all([this.engine.rays.cast(origin, unit), this.engine.surfacePicker.cast(origin, unit, 1e6)]);
+    // Cloth vertices are spheres just outside the skin, so the two agree to within a radius wherever both are hit.
+    const hit = !solid || (skin && skin.distance < solid.distance) ? skin : solid;
+    return hit && { ...hit, dynamic: this.isDynamic(hit.body) };
+  }
+
+  grab(body: number, local: Vec3, target: Vec3): void {
+    if (!this.isDynamic(body)) return;
+    const { u, f } = this.engine.buffers.paramWords;
+    // Pulling one link of a chain or one vertex of a cloth has to move all that hangs on it, so the spring is made for the
+    // mass of the whole assembly. The limits keep a light body from being torn off by the force meant for a heavy one.
+    const own = this.bodies[body]!.mass;
+    const mass = Math.min(this.assembly(body).reduce((sum, i) => sum + this.bodies[i]!.mass, 0), 2000 * own);
+    const omega = 2 * Math.PI * GRAB_FREQUENCY;
+    u[PARAMS.grabBody] = body;
+    f[PARAMS.grabStiffness] = mass * omega * omega;
+    f[PARAMS.grabDamping] = 2 * mass * omega;
+    f[PARAMS.grabMaxForce] = Math.max(400 * own, 40 * mass);
+    f.set(local, PARAMS.grabAnchor);
+    this.moveGrab(target);
+  }
+
+  moveGrab(target: Vec3): void {
+    this.engine.buffers.paramWords.f.set(target, PARAMS.grabTarget);
+    this.paramsDirty = true;
+  }
+
+  releaseGrab(): void {
+    this.engine.buffers.paramWords.u[PARAMS.grabBody] = NONE;
+    this.paramsDirty = true;
+  }
+
+  field(event: FieldEvent): void { this.engine.fields.add(event); }
+
+  setMotorSpeed(joint: number, speed: number): void {
+    if (this.motorSpeeds.get(joint) === speed || !(joint >= 0 && joint < this.joints.length)) return;
+    this.motorSpeeds.set(joint, speed);
+    this.device.queue.writeBuffer(this.engine.buffers.joints, (joint * JOINT_WORDS + JOINT.motorSpeed) * 4, new Float32Array([speed]));
+  }
+
+  setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void {
+    if (!this.bodies[body] || this.removed.has(body)) return;
+    const { velocities } = this.engine.buffers;
+    this.device.queue.writeBuffer(velocities, body * VELOCITY_WORDS * 4, new Float32Array(linVel));
+    if (angVel) this.device.queue.writeBuffer(velocities, (body * VELOCITY_WORDS + 4) * 4, new Float32Array(angVel));
+    this.engine.invalidateTree();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------- editing
+
+  spawn(spec: SpawnSpec): number {
+    const { pool } = this;
+    const slot = this.takeSlot();
+    if (slot < 0) return -1;
+    const body = pool.firstBody + slot, collider = pool.firstCollider + slot, visual = pool.firstVisual + slot;
+    const { shape } = spec;
+    const { volume, moments } = solidProperties(shape);
+    const density = spec.density ?? 1000, friction = spec.friction ?? 0.6;
+    const desc: BodyDesc = {
+      pos: spec.pos, rot: spec.rot ?? [0, 0, 0, 1], linVel: spec.linVel ?? [0, 0, 0], angVel: spec.angVel ?? [0, 0, 0], motion: 'dynamic',
+      mass: density * volume, inertia: [density * moments[0], density * moments[1], density * moments[2]], gravityScale: 1,
+    };
+    const solid: ColliderDesc = {
+      body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], frictionStatic: friction, frictionDynamic: friction, group: 1, mask: 0xffff, family: 0,
+    };
+    this.bodies[body] = desc;
+    this.removed.delete(body);
+    this.liveBodies++;
+
+    const { buffers } = this.engine;
+    const { queue } = this.device;
+    const pose = new Float32Array(POSE_WORDS), velocity = new Float32Array(VELOCITY_WORDS);
+    packPose(pose, 0, desc.pos, desc.rot);
+    packVelocity(velocity, 0, desc.linVel, desc.angVel);
+    for (const b of [buffers.poses, this.posesPrev, this.posesCurr]) queue.writeBuffer(b, body * POSE_WORDS * 4, pose);
+    queue.writeBuffer(buffers.velocities, body * VELOCITY_WORDS * 4, velocity);
+    const write = (target: GPUBuffer, index: number, words: number, pack: (w: Words) => void): void => {
+      const w = new Words(words);
+      pack(w);
+      queue.writeBuffer(target, index * words * 4, w.f);
+    };
+    write(buffers.bodies, body, BODY_WORDS, (w) => packBody(w, 0, desc, boundingRadius(solid)));
+    write(buffers.colliders, collider, COLLIDER_WORDS, (w) => packCollider(w, 0, solid));
+    const material = this.addMaterial(spec.material ?? { color: [0.75, 0.72, 0.66] });
+    write(this.visuals, visual, VISUAL_WORDS, (w) => packVisual(w, 0, { body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], material }));
+
+    const { u } = buffers.paramWords;
+    u[PARAMS.bodyCount] = pool.firstBody + pool.used;
+    u[PARAMS.colliderCount] = pool.firstCollider + pool.used;
+    u[PARAMS.bvhLeafCount] = nextPow4(u[PARAMS.colliderCount]!);
+    this.visualCount = pool.firstVisual + pool.used;
+    this.paramsDirty = true;
+    this.engine.invalidateTree();
+    return body;
+  }
+
+  addMaterial(material: MaterialDesc): number {
+    const key = JSON.stringify(material);
+    const known = this.materialSlots.get(key);
+    if (known !== undefined) return known;
+    // When the table is full the newest entry is repainted. Only a script inventing colours without end gets here.
+    const capacity = this.materials.size / (MATERIAL_WORDS * 4);
+    const slot = Math.min(this.materialCount, capacity - 1);
+    if (slot === this.materialCount) this.materialCount++;
+    else for (const [k, v] of this.materialSlots) if (v === slot) this.materialSlots.delete(k);
+    this.materialSlots.set(key, slot);
+    const w = new Words(MATERIAL_WORDS);
+    packMaterial(w, 0, material);
+    this.device.queue.writeBuffer(this.materials, slot * MATERIAL_WORDS * 4, w.f);
+    return slot;
+  }
+
+  /** Takes a body out of the world. A vertex of a cloth or soft body takes the whole piece with it. Planes stay. */
+  remove(body: number): void {
+    const desc = this.bodies[body];
+    if (!desc || body === this.worldBody || this.removed.has(body)) return;
+    if (this.scene.colliders.some((c) => c.body === body && c.shape.type === 'plane')) return;
+    const gone = isParticle(desc) ? this.softPiece(body) : [body];
+    for (const i of gone) this.bury(i);
+    this.engine.links.reap();
+    this.eraseTriangles(new Set(gone));
+    const { pool } = this;
+    const slot = body - pool.firstBody;
+    if (slot >= 0) {
+      pool.order.splice(pool.order.indexOf(slot), 1);
+      pool.free.push(slot);
+    }
+  }
+
+  cut(a: Vec3, b: Vec3, c: Vec3): void {
+    this.flushParams();
+    this.engine.links.cut(a, b, c);
+  }
+
+  link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number {
+    const bodyA = a.body, bodyB = b && b.body >= 0 ? b.body : this.worldBody;
+    const at: Vec3 = b ? (b.body >= 0 ? b.local : b.point) : a.point;
+    const descA = this.bodies[bodyA], descB = this.bodies[bodyB];
+    if (!descA || !descB || bodyA === bodyB || (!this.isDynamic(bodyA) && !this.isDynamic(bodyB))) return -1;
+    if (this.removed.has(bodyA) || this.removed.has(bodyB)) return -1;
+    const { buffers, links } = this.engine;
+    const { queue } = this.device;
+    const { caps, paramWords: { u } } = buffers;
+    const h = this.solverParams.dt / this.solverParams.substeps;
+    const take = (free: number[], count: number, capacity: number): number => free.pop() ?? (count < capacity ? count : -1);
+
+    let index: number;
+    if (kind === 'ball' || kind === 'weld') {
+      index = take(this.freeJoints, this.joints.length, caps.joints);
+      if (index < 0) return -1;
+      const rigid = kind === 'weld' && !isParticle(descA) && !isParticle(descB);
+      const joint: JointDesc = {
+        bodyA, bodyB, anchorA: a.local, anchorB: at, frameA: [0, 0, 0, 1], frameB: [0, 0, 0, 1], linear: [true, true, true],
+        angular: { type: rigid ? 'fixed' : 'free' }, linearStiffness: Infinity, angularStiffness: Infinity, breakForce: Infinity, breakTorque: Infinity,
+        collide: kind === 'ball',
+      };
+      const w = new Words(JOINT_WORDS);
+      packJoint(w, 0, joint, this.bodies, h);
+      queue.writeBuffer(buffers.joints, index * JOINT_WORDS * 4, w.f);
+      this.joints[index] = joint;
+      this.madeJoints.add(index);
+      links.attachJoint(index);
+    } else {
+      index = take(this.freeSprings, this.springs.length, caps.springs);
+      if (index < 0) return -1;
+      // The spring is matched to what hangs on it: about 1.5 Hz, lightly damped.
+      const inverse = (i: number): number => (this.isDynamic(i) ? 1 / this.assembly(i).reduce((sum, k) => sum + this.bodies[k]!.mass, 0) : 0);
+      const mass = 1 / (inverse(bodyA) + inverse(bodyB)), omega = 2 * Math.PI * 1.5;
+      const spring: SpringDesc = {
+        bodyA, bodyB, anchorA: a.local, anchorB: at, rest: 1, mode: kind, stiffness: mass * omega * omega, damping: 0.2 * mass * omega, breakForce: Infinity,
+        radius: 0.018, material: this.addMaterial(kind === 'rope' ? { color: [0.78, 0.68, 0.5], roughness: 0.9 } : { color: [0.55, 0.57, 0.6], roughness: 0.35, metalness: 0.9 }),
+      };
+      const w = new Words(SPRING_WORDS);
+      packSpring(w, 0, spring, this.bodies, h);
+      queue.writeBuffer(buffers.springs, index * SPRING_WORDS * 4, w.f);
+      this.springs[index] = spring;
+      this.madeSprings.add(index);
+      links.attachSpring(index);
+    }
+    u[PARAMS.jointCount] = this.joints.length;
+    u[PARAMS.springCount] = this.springs.length;
+    this.paramsDirty = true;
+    buffers.uploadStaticAdjacency(this.joints, this.springs);
+    return index;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------ the rest
+
+  async readState(): Promise<{ poses: Float32Array; velocities: Float32Array }> {
+    const { buffers } = this.engine;
+    const count = buffers.paramWords.u[PARAMS.bodyCount]!;
+    const [poses, velocities] = await Promise.all([
+      readBuffer(this.device, buffers.poses, 0, count * POSE_WORDS * 4), readBuffer(this.device, buffers.velocities, 0, count * VELOCITY_WORDS * 4),
+    ]);
+    return { poses: new Float32Array(poses), velocities: new Float32Array(velocities) };
+  }
+
+  refreshTree(): void {
+    this.flushParams();
+    this.engine.refreshTree();
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.engine.destroy();
+    this.timer?.destroy();
+    this.surfaces.forEach(destroySurface);
+    for (const b of [this.posesPrev, this.posesCurr, this.visuals, this.materials]) b.destroy();
+  }
+
+  private isDynamic(body: number): boolean { return this.bodies[body]?.motion === 'dynamic' && !this.removed.has(body); }
+
+  private flushParams(): void {
+    if (!this.paramsDirty) return;
+    this.engine.buffers.uploadParams();
+    this.paramsDirty = false;
+  }
+
+  private takeSlot(): number {
+    const { pool } = this;
+    if (pool.size === 0) return -1;
+    let slot = pool.free.pop();
+    if (slot === undefined && pool.used < pool.size) slot = pool.used++;
+    if (slot === undefined) {
+      slot = pool.order.shift()!;
+      const body = pool.firstBody + slot;
+      const linked = [...this.madeJoints].some((i) => touches(this.joints[i]!, body)) || [...this.madeSprings].some((i) => touches(this.springs[i]!, body));
+      this.bury(body);
+      if (linked) this.engine.links.reap();
+    }
+    pool.order.push(slot);
+    return slot;
+  }
+
+  /** Marks a body as dead: the broadphase, the solver and the renderer pass over it from now on. */
+  private bury(body: number): void {
+    const desc = this.bodies[body]!;
+    if (desc.motion === 'dynamic') this.liveBodies--;
+    this.removed.add(body);
+    const { buffers } = this.engine;
+    if (buffers.paramWords.u[PARAMS.grabBody] === body) this.releaseGrab();
+    this.device.queue.writeBuffer(buffers.bodies, (body * BODY_WORDS + BODY.flags) * 4, new Uint32Array([bodyFlags(desc) | BF.DEAD]));
+    for (const [made, links, free] of [[this.madeJoints, this.joints, this.freeJoints], [this.madeSprings, this.springs, this.freeSprings]] as const) {
+      for (const i of made) {
+        if (!touches(links[i]!, body)) continue;
+        made.delete(i);
+        free.push(i);
+      }
+    }
+    this.engine.invalidateTree();
+  }
+
+  /** Draws the triangles of removed vertices as nothing. */
+  private eraseTriangles(gone: ReadonlySet<number>): void {
+    this.surfaceDescs.forEach((desc, s) => {
+      const { triangles } = desc;
+      if (!triangles.some((v) => gone.has(v))) return;
+      const left = triangles.slice();
+      for (let t = 0; t < left.length; t += 3) {
+        const corners = [left[t]!, left[t + 1]!, left[t + 2]!];
+        if (corners.some((v) => this.removed.has(v))) left.fill(left[t]!, t, t + 3);
+      }
+      this.device.queue.writeBuffer(this.surfaces[s]!.triangles, 0, left);
+    });
+  }
+
+  /** All dynamic bodies connected to this one through joints, springs and tetrahedra. */
+  private assembly(body: number): number[] { return this.connected(body, () => true); }
+
+  /** The cloth or soft body a vertex belongs to. */
+  private softPiece(body: number): number[] { return this.connected(body, (i, tag) => tag !== ADJ.JOINT && isParticle(this.bodies[i]!)); }
+
+  private connected(start: number, follow: (body: number, tag: number) => boolean): number[] {
+    const { liveTets } = this.engine.buffers.packed;
+    const { offsets, entries } = buildStaticAdjacency(this.bodies.length, this.joints, this.springs, liveTets);
+    const seen = new Set([start]);
+    const list = [start];
+    for (const i of list) {
+      for (let e = offsets[i]!; e < offsets[i + 1]!; e++) {
+        const tag = entries[e]! >>> ADJ.TAG_SHIFT, index = entries[e]! & ADJ.INDEX_MASK;
+        const link = tag === ADJ.JOINT ? this.joints[index]! : tag === ADJ.SPRING ? this.springs[index]! : null;
+        for (const other of link ? [link.bodyA, link.bodyB] : liveTets[index]!.bodies) {
+          if (seen.has(other) || !this.isDynamic(other) || !follow(other, tag)) continue;
+          seen.add(other);
+          list.push(other);
+        }
+      }
+    }
+    return list;
+  }
+
+  /** The renderer reads this object every frame, so it always reflects the current engine. */
+  private renderView(groundY: number | null): RenderWorld {
+    // The getters of the literal have a `this` of their own.
+    // oxlint-disable-next-line typescript/no-this-alias
+    const world = this;
+    return {
+      get generation() { return world.generation; },
+      posesPrev: this.posesPrev,
+      posesCurr: this.posesCurr,
+      bodyCapacity: this.engine.buffers.caps.bodies,
+      get bodies() { return world.engine.buffers.bodies; },
+      visuals: this.visuals,
+      get visualCount() { return world.visualCount; },
+      materials: this.materials,
+      get materialCount() { return world.materialCount; },
+      get bodyInfo() { return world.engine.solver.bodyInfo; },
+      surfaces: this.surfaces,
+      get springs() { return world.engine.buffers.springs; },
+      get springCount() { return world.springs.length; },
+      get contacts() {
+        const { manifolds, counters } = world.engine.buffers;
+        return { manifolds: manifolds[world.engine.slot], counters };
+      },
+      get joints() { return { buffer: world.engine.buffers.joints, count: world.joints.length }; },
+      get bvh() {
+        const { bvh, leaves, colliders, paramWords: { u } } = world.engine.buffers;
+        return { nodes: bvh, leaves, colliders, leafCount: u[PARAMS.bvhLeafCount]!, colliderCount: u[PARAMS.colliderCount]! };
+      },
+      groundY,
+    };
+  }
+}
+
+const touches = (link: Pick<JointDesc, 'bodyA' | 'bodyB'>, body: number): boolean => link.bodyA === body || link.bodyB === body;
+
+const bindingLimit = (device: GPUDevice): number => Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
+
+function destroySurface(s: RenderSurface): void {
+  s.triangles.destroy();
+  s.tearSprings?.destroy();
+  s.uvs?.destroy();
+}
+
+/** Runs an engine factory, which allocates its buffers before its first await. Null when the device is out of memory. */
+async function allocate(device: GPUDevice, create: () => Promise<Engine>): Promise<Engine | null> {
+  device.pushErrorScope('out-of-memory');
+  const pending = create();
+  const failure = device.popErrorScope();
+  const engine = await pending;
+  if ((await failure) === null) return engine;
+  engine.destroy();
+  return null;
+}

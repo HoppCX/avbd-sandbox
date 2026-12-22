@@ -13,7 +13,8 @@ export type { ManifoldSlot } from './adjacency.ts';
 
 const SLOT = 256;
 
-interface LinkKernels {
+interface DualKernels {
+  contacts: GPUComputePipeline;
   joints: GPUComputePipeline;
   springs: GPUComputePipeline;
   tets: GPUComputePipeline;
@@ -41,9 +42,8 @@ export class Solver {
     private readonly finish: FinishPass,
     private readonly primal: GPUComputePipeline,
     private readonly copy: GPUComputePipeline,
-    private readonly dualContacts: GPUComputePipeline,
-    private readonly dualLinks: LinkKernels,
-    private readonly dualLinksLast: LinkKernels,
+    private readonly dual: DualKernels,
+    private readonly dualLast: DualKernels,
     private readonly groups: {
       primal: readonly [GPUBindGroup, GPUBindGroup];
       slots: GPUBindGroup;
@@ -61,22 +61,25 @@ export class Solver {
     const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read']);
     const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw']);
 
-    const linkKernels = async (last: boolean): Promise<LinkKernels> => {
+    const dualKernels = async (last: boolean): Promise<DualKernels> => {
+      const constants = { LAST: last ? 1 : 0 };
       const link = (entryPoint: string): Promise<GPUComputePipeline> => createKernel(device, {
-        label: `dual.${entryPoint}`, code: wgsl('dual_links'), entryPoint, layouts: [linkLayout], defines, constants: { LAST: last ? 1 : 0 },
+        label: `dual.${entryPoint}`, code: wgsl('dual_links'), entryPoint, layouts: [linkLayout], defines, constants,
       });
-      const [joints, springs, tets] = await Promise.all([link('dualJoints'), link('dualSprings'), link('dualTets')]);
-      return { joints, springs, tets };
+      const [contacts, joints, springs, tets] = await Promise.all([
+        createKernel(device, { label: 'dual.contacts', code: wgsl('dual_contacts'), layouts: [contactLayout], defines, constants }),
+        link('dualJoints'), link('dualSprings'), link('dualTets'),
+      ]);
+      return { contacts, joints, springs, tets };
     };
-    const [adjacency, coloring, init, finish, primal, copy, dualContacts, links, linksLast] = await Promise.all([
+    const [adjacency, coloring, init, finish, primal, copy, dual, dualLast] = await Promise.all([
       AdjacencyPass.create(device, buffers, scan),
       ColoringPass.create(device, buffers),
       InitPass.create(device, buffers),
       FinishPass.create(device, buffers),
       createKernel(device, { label: 'primal', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines }),
       createKernel(device, { label: 'primal.copy', code: wgsl('primal_copy'), layouts: [copyLayout] }),
-      createKernel(device, { label: 'dual.contacts', code: wgsl('dual_contacts'), layouts: [contactLayout], defines }),
-      linkKernels(false), linkKernels(true),
+      dualKernels(false), dualKernels(true),
     ]);
 
     // One 256-byte slot { colour, stabilize } per colour, then the same again for the post-stabilisation sweep.
@@ -92,7 +95,7 @@ export class Solver {
     const contactGroup = (slot: ManifoldSlot): GPUBindGroup => bind(device, contactLayout, [
       buffers.params, buffers.counters, buffers.manifolds[slot], buffers.poses, buffers.bodies,
     ], 'dual.contacts');
-    return new Solver(buffers, adjacency, coloring, init, finish, primal, copy, dualContacts, links, linksLast, {
+    return new Solver(buffers, adjacency, coloring, init, finish, primal, copy, dual, dualLast, {
       primal: [primalGroup(0), primalGroup(1)],
       slots: bind(device, slotLayout, [{ buffer: slots, size: 16 }], 'primal.slot'),
       copy: bind(device, copyLayout, [buffers.poses, buffers.order], 'primal.copy'),
@@ -136,15 +139,15 @@ export class Solver {
     pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.COLOR0 + JACOBI_COLOR));
   }
 
-  /** Lines 26-35. The last update of a step also records loads and breakage. */
+  /** Lines 26-35. The last update of a step also records sticking, loads and breakage. */
   encodeDual(pass: GPUComputePassEncoder, slot: ManifoldSlot, last: boolean): void {
     const u = this.buffers.paramWords.u;
     // VBD has no dual state; it still needs the closing sweep, which measures the forces.
     if ((u[PARAMS.flags]! & PF.VBD) !== 0 && !last) return;
-    pass.setPipeline(this.dualContacts);
+    const kernels = last ? this.dualLast : this.dual;
+    pass.setPipeline(kernels.contacts);
     pass.setBindGroup(0, this.groups.contacts[slot]);
     pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.MANIFOLDS));
-    const kernels = last ? this.dualLinksLast : this.dualLinks;
     pass.setBindGroup(0, this.groups.links);
     for (const [kernel, count] of [
       [kernels.joints, u[PARAMS.jointCount]!], [kernels.springs, u[PARAMS.springCount]!], [kernels.tets, u[PARAMS.tetCount]!],

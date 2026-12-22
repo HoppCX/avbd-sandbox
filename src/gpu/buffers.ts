@@ -1,4 +1,4 @@
-import type { SceneDesc, SolverParams } from '../scene/types.ts';
+import type { JointDesc, SceneDesc, SolverParams, SpringDesc } from '../scene/types.ts';
 import {
   AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
   POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
@@ -35,11 +35,21 @@ export interface CapacityHints {
   manifoldsPerCollider?: number;
 }
 
+const fitter = (maxBinding: number) => (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
+
+/** More room for what overflowed. Returns the same numbers when the device cannot bind larger buffers. */
+export function growCapacities(caps: Capacities, want: { pairs: number; manifolds: number }, maxBinding: number): Capacities {
+  const fit = fitter(maxBinding);
+  const manifolds = Math.max(caps.manifolds, fit(want.manifolds, MANIFOLD_WORDS));
+  // A single indirect dispatch reaches 65535 workgroups of 64 pairs.
+  return { ...caps, pairs: Math.max(caps.pairs, Math.min(fit(want.pairs, 2), 65535 * 64)), manifolds, hash: nextPow2(manifolds * 2) };
+}
+
 export function planCapacities(scene: SceneDesc, maxBinding: number, hints: CapacityHints = {}): Capacities {
   const spare = scene.spawnHeadroom ?? 2048;
   const solid = scene.colliders.filter((c) => c.shape.type !== 'plane').length;
   const colliders = Math.max(1, solid + spare);
-  const fit = (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
+  const fit = fitter(maxBinding);
   const manifolds = fit(Math.max(1024, Math.ceil(colliders * (hints.manifoldsPerCollider ?? 5))), MANIFOLD_WORDS);
   const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length);
   return {
@@ -170,7 +180,11 @@ export class WorldBuffers {
   }
 
   /** Call again after joints or springs are added at runtime. */
-  uploadStaticAdjacency(joints = this.scene.joints, springs = this.scene.springs, tets = this.packed.liveTets): void {
+  uploadStaticAdjacency(
+    joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>[] = this.scene.joints,
+    springs: readonly Pick<SpringDesc, 'bodyA' | 'bodyB'>[] = this.scene.springs,
+    tets = this.packed.liveTets,
+  ): void {
     const put = (at: number, words: Uint32Array): void => {
       if (words.length > 0) this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[at]! * 4, words as Uint32Array<ArrayBuffer>);
     };

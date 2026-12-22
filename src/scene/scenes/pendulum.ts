@@ -37,6 +37,8 @@ export const pendulum: SceneDef = {
     b.chain(points, { radius: 0.022, linkMass: LINK_MASS, material: link, from: b.anchorBody(), to: ball });
     b.visual(b.anchorBody(), { type: 'box', half: [0.35, 0.05, 0.12] }, { pos: v3.add(pivot, [0, 0.06, 0]), material: post });
 
+    // With the default alpha of 0.99 the chain creeps back from its first stretch for minutes.
+    b.params({ iterations: 20, alpha: 0.95 });
     b.camera({ target: [0, pivot[1] * 0.5, 0], distance: 13, yaw: 0.15, pitch: 0.05 });
     return b.build();
   },

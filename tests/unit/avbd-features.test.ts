@@ -75,7 +75,7 @@ describe('joint Jacobians', () => {
         w.step();
         s.evalJoint(s.joints[0]);
         const J = { on: [...s.rowOn], lin: [...s.rowLin], a: [...s.rowAngA], b: [...s.rowAngB] };
-        expect(J.on.reduce((x, y) => x + y)).toBe({ ball: 3, weld: 6, hinge: 7, cone: 5 }[name]);
+        expect(J.on.reduce((x, y) => x + y)).toBe({ ball: 3, weld: 6, hinge: 7, cone: 6 }[name]);
         const { x, q: quats } = w.bodies;
         const e = 1e-6;
         const nudged = (body: number, dof: number, sign: number): number[] => {

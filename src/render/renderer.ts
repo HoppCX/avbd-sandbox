@@ -2,7 +2,8 @@
 //
 //   cull       resolve instances, cull and pick detail per view, write indirect draws; skin the surfaces
 //   depth      camera prepass (reversed Z, 4x MSAA) and three shadow cascades
-//   visibility linear depth + normals, key-light visibility, ambient occlusion, denoise (compute, see visibility.ts)
+//   visibility linear depth + normals, key-light visibility, ambient occlusion, denoise (compute, see visibility.ts), or, instead of
+//              the cascades and everything after them, rays through the physics BVH (see traced.ts)
 //   lit        backdrop, ground, instances, surfaces: every pixel shaded once
 //   post       bloom, tone curve, outline, dither, then the overlays at canvas resolution
 
@@ -14,13 +15,17 @@ import { B, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
 import { InstanceStage } from './instances.ts';
 import { CASCADES, cameraFrame, fitCascades } from './math.ts';
 import { OverlayStage } from './overlay.ts';
-import { DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, compileScene, scenePipelines, shadowPipelines, type PassPipelines, type ScenePipelines } from './pipelines.ts';
+import {
+  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, compileScene, scenePipelines, shadowPipelines,
+  type PassPipelines, type SceneLayouts, type ScenePipelines,
+} from './pipelines.ts';
 import { PostStage } from './post.ts';
 import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
 import { FrameTimer } from './timer.ts';
+import { TracedLighting } from './traced.ts';
 import type { FrameInput } from './types.ts';
-import { RasterSource, VisibilityStage } from './visibility.ts';
+import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
 const SHADOW_RESOLUTION = 2048;
 
@@ -41,6 +46,7 @@ interface Targets {
   height: number;
   samples: 1 | 4;
   textures: GPUTexture[];
+  visibility: VisibilityTargets;
   depth: GPUTextureView;
   /** Multisampled colour, or null when rendering straight into `scene`. */
   color: GPUTextureView | null;
@@ -58,12 +64,15 @@ export class Renderer {
   /** Buffers the current bind groups refer to, to notice replacements. */
   private bound: { generation: number; buffers: readonly unknown[] } | null = null;
   private last: FrameInput | null = null;
+  private traced: TracedLighting | null = null;
+  private compiling: Promise<void> | null = null;
+  private destroyed = false;
 
   private constructor(
     private readonly gpu: GpuContext, private readonly canvas: HTMLCanvasElement,
     private readonly frameBuffer: GPUBuffer, private readonly palette: GPUBuffer, private readonly shadowMap: GPUTexture,
     private readonly cascadeViews: readonly GPUTextureView[], private readonly frameGroup: GPUBindGroup, private readonly stages: Stages,
-    format: GPUTextureFormat,
+    private readonly layouts: SceneLayouts, format: GPUTextureFormat,
   ) {
     const context = canvas.getContext('webgpu');
     if (!context) throw new Error('The canvas has no WebGPU context.');
@@ -105,14 +114,24 @@ export class Renderer {
       shadowPipelines(device, layouts, modules), scenePipelines(device, layouts, modules, 1), scenePipelines(device, layouts, modules, 4),
     ]);
     return new Renderer(gpu, canvas, frameBuffer, palette, shadowMap, cascadeViews, group(device, frameLayout, [frameBuffer]),
-      { instances, surfaces, visibility, source, post, overlay, shadow, scene: { 1: single, 4: multi } }, format);
+      { instances, surfaces, visibility, source, post, overlay, shadow, scene: { 1: single, 4: multi } }, layouts, format);
   }
 
   /** Smoothed GPU time of a frame, or null when the device cannot measure it. */
   get gpuMs(): number | null { return this.timer?.milliseconds ?? null; }
 
-  /** For tests and tooling. */
-  get debug(): Pick<Stages, 'instances' | 'surfaces'> { return this.stages; }
+  /** For tests and tooling. `traced` is null while the raster path draws. */
+  get debug(): Pick<Stages, 'instances' | 'surfaces'> & { traced: TracedLighting | null } {
+    return { instances: this.stages.instances, surfaces: this.stages.surfaces, traced: this.traced?.active ? this.traced : null };
+  }
+
+  /** Compiles the traced lighting mode. Its first use does the same, and shows raster lighting until the pipelines are there. */
+  prepareTracing(): Promise<void> {
+    this.compiling ??= TracedLighting.create(this.gpu.device, this.frameBuffer, this.layouts).then((traced) => {
+      if (this.destroyed) traced.destroy(); else this.traced = traced;
+    });
+    return this.compiling;
+  }
 
   setWorld(world: RenderWorld | null): void {
     this.world = world;
@@ -134,6 +153,7 @@ export class Renderer {
     this.last = input;
     this.bindWorld();
     const targets = this.ensureTargets(input);
+    const traced = this.tracing(input);
     const { view } = input;
     const { sun } = THEMES[view.theme].lighting;
     const camera = cameraFrame(input.camera, this.canvas.width / this.canvas.height);
@@ -144,18 +164,23 @@ export class Renderer {
     const groundY = this.world && this.world.groundY !== null && camera.eye[1] > this.world.groundY ? this.world.groundY : null;
     writeFrame(this.frame, input, {
       camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
-      shadowRes: SHADOW_RESOLUTION, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1,
+      shadowRes: SHADOW_RESOLUTION, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null,
     });
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
+    traced?.prepare({
+      world: this.world!, insts: instances.insts!, skin: surfaces.skin, targets: targets.visibility, samples: targets.samples,
+      camera, sun, ground: groundY !== null, shadows: view.shadows, ambientOcclusion: view.ambientOcclusion,
+    });
 
     const enc = device.createCommandEncoder({ label: 'frame' });
     overlay.prepare(enc, input);
     instances.encodeCulling(enc, visualCount, springCount, this.timer?.begin());
     surfaces.encodeSkin(enc);
+    traced?.encodeScene(enc);
     const scene = this.stages.scene[targets.samples];
-    this.encodeDepth(enc, targets, scene, groundY !== null);
-    if (view.shadows) this.encodeShadows(enc);
-    visibility.encode(enc, source, targets.samples, { shadows: view.shadows, ambientOcclusion: view.ambientOcclusion });
+    this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, groundY !== null, traced?.keys);
+    if (view.shadows && !traced) this.encodeShadows(enc);
+    visibility.encode(enc, traced ?? source, targets.samples, { shadows: view.shadows, ambientOcclusion: view.ambientOcclusion });
     this.encodeLit(enc, targets, scene, groundY !== null);
     if (input.highlight >= 0) this.encodeMask(enc, targets, scene);
     if (view.bloom) post.encodeBloom(enc);
@@ -170,6 +195,7 @@ export class Renderer {
     this.timer?.resolve(enc);
     device.queue.submit([enc.finish()]);
     this.timer?.collect();
+    traced?.collect();
   }
 
   /** PNG of the latest frame. A WebGPU canvas can only be read in the task that drew it, so the frame is drawn again. */
@@ -184,6 +210,8 @@ export class Renderer {
   destroy(): void {
     const { instances, surfaces, visibility, post, overlay } = this.stages;
     for (const stage of [instances, surfaces, visibility, post, overlay]) stage.destroy();
+    this.destroyed = true;
+    this.traced?.destroy();
     this.targets?.textures.forEach((t) => t.destroy());
     this.targets = null;
     this.timer?.destroy();
@@ -203,6 +231,16 @@ export class Renderer {
     this.stages.surfaces.setWorld(w);
     this.stages.overlay.setWorld(w);
     this.bound = { generation: w.generation, buffers };
+  }
+
+  /** The traced lighting when it is wanted and possible. Worlds without a BVH, like those of the solver lab, keep the shadow maps. */
+  private tracing(input: FrameInput): TracedLighting | null {
+    if (input.view.lighting !== 'traced' || !this.world?.bvh) {
+      this.traced?.release();
+      return null;
+    }
+    if (!this.traced) void this.prepareTracing();
+    return this.traced;
   }
 
   private ensureTargets(input: FrameInput): Targets {
@@ -227,24 +265,25 @@ export class Renderer {
     const depth = make('depth', DEPTH_FORMAT, samples, true);
     const scene = make('scene', SCENE_FORMAT, 1, true).createView();
     const mask = make('outline mask', MASK_FORMAT, 1, true).createView();
+    const visibility = this.stages.visibility.resize(width, height, depth);
     this.targets = {
-      width, height, samples, textures, depth: depth.createView(), scene, mask,
+      width, height, samples, textures, visibility, depth: depth.createView(), scene, mask,
       color: samples > 1 ? make('scene ms', SCENE_FORMAT, samples, false).createView() : null,
       maskMs: samples > 1 ? make('outline mask ms', MASK_FORMAT, samples, false).createView() : null,
     };
-    this.stages.source.setTargets(this.stages.visibility.resize(width, height, depth));
+    this.stages.source.setTargets(visibility);
     this.stages.post.resize(width, height, scene, mask);
     this.stages.overlay.resize(this.stages.visibility.result);
     return this.targets;
   }
 
-  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, ground: boolean): void {
+  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], ground: boolean, keys?: GPUTextureView): void {
     const pass = enc.beginRenderPass({
-      label: 'depth', colorAttachments: [],
+      label: 'depth', colorAttachments: keys ? [{ view: keys, loadOp: 'clear', storeOp: 'store' }] : [],
       depthStencilAttachment: { view: targets.depth, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
-    this.drawScene(pass, VIEW_CAMERA, scene.depth);
-    if (ground) this.drawFlat(pass, scene.depth.ground, GROUND_VERTICES);
+    this.drawScene(pass, VIEW_CAMERA, pipelines);
+    if (ground) this.drawFlat(pass, pipelines.ground, GROUND_VERTICES);
     pass.end();
   }
 

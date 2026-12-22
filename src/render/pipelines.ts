@@ -9,6 +9,8 @@ export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 /** SECTORS * RINGS * 6 in ground.wgsl. */
 export const GROUND_VERTICES = 48 * 28 * 6;
 export const MASK_FORMAT: GPUTextureFormat = 'r8unorm';
+/** Object keys, low and high half. One 32-bit channel could not be multisampled. */
+export const KEY_FORMAT: GPUTextureFormat = 'rg16uint';
 
 export interface SceneLayouts {
   frame: GPUBindGroupLayout;
@@ -60,6 +62,28 @@ export async function shadowPipelines(device: GPUDevice, layouts: SceneLayouts, 
     b.make({ label: 'shadow surface', layout: b.surface, vertex: { module: m.surface, entryPoint: 'surfaceDepth' }, depthStencil }),
   ]);
   return { box, mesh, surface };
+}
+
+/** A depth prepass that also writes which object each pixel shows. Only the traced lighting mode asks for it. */
+export async function taggedPipelines(device: GPUDevice, layouts: SceneLayouts, samples: number): Promise<ScenePipelines['depth']> {
+  const b = builder(device, layouts);
+  const [instance, surface, ground] = await Promise.all([
+    shader(device, 'tagged instance', renderWgsl('trace_prepass')),
+    shader(device, 'tagged surface', renderWgsl('trace_prepass_surface')),
+    shader(device, 'tagged ground', renderWgsl('trace_prepass_ground')),
+  ]);
+  const make = (label: string, layout: GPUPipelineLayout, vertex: GPUVertexState, primitive?: GPUPrimitiveState): Promise<GPURenderPipeline> => b.make({
+    label, layout, vertex, primitive, multisample: { count: samples },
+    fragment: { module: vertex.module, entryPoint: 'tag', targets: [{ format: KEY_FORMAT }] },
+    depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater', depthWriteEnabled: true },
+  });
+  const [box, mesh, sheet, floor] = await Promise.all([
+    make('tagged box', b.instanceDepth, { module: instance, entryPoint: 'boxTagged' }),
+    make('tagged mesh', b.instanceDepth, { module: instance, entryPoint: 'meshTagged', buffers: MESH_BUFFERS }, { cullMode: 'back' }),
+    make('tagged surface', b.surface, { module: surface, entryPoint: 'surfaceTagged' }),
+    make('tagged ground', b.ground, { module: ground, entryPoint: 'ground' }),
+  ]);
+  return { box, mesh, surface: sheet, ground: floor };
 }
 
 /** Camera pipelines. The prepass writes reversed depth; the lit pass only shades fragments that won it. */

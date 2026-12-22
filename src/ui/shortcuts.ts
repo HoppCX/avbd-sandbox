@@ -16,6 +16,7 @@ export interface Shortcut {
 const tool = (keys: string, id: ToolId, what: string, match: readonly string[] = [keys.toLowerCase()]): Shortcut => ({
   keys, what, group: 'Tools', match,
   run: (state, actions) => {
+    if (state.lab.value?.tools?.includes(id) === false) return;
     // Pressing the key again opens or closes the tool's options, as clicking its button does.
     state.ui.toolOptionsOpen.value = state.tool.value === id ? !state.ui.toolOptionsOpen.value : true;
     actions.setTool(id);
@@ -46,7 +47,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
 
   { keys: 'I', what: 'Show or hide the inspector', group: 'Panels', match: ['i'], run: (s) => void (s.ui.inspector.value = s.ui.inspector.value ? null : 'solver') },
   { keys: 'M', what: 'Enlarge the measurements', group: 'Panels', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
-  { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd') },
+  { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
   { keys: 'N', what: 'Day or night', group: 'Panels', match: ['n'], run: (s, a) => a.setView('theme', s.view.value.theme === 'day' ? 'night' : 'day') },
   { keys: 'C', what: 'Return the camera', group: 'Panels', match: ['c'], run: (_, a) => a.resetCamera() },
   { keys: 'H', what: 'Hide or show everything', group: 'Panels', match: ['h'], run: (s) => void (s.ui.visible.value = !s.ui.visible.value) },

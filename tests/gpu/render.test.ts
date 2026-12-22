@@ -13,7 +13,7 @@ import { DEFAULT_VIEW, type FrameInput, type ViewSettings } from '../../src/rend
 import type { Quat, Vec3, VisualShape } from '../../src/scene/types.ts';
 import type { RenderWorld } from '../../src/sim/types.ts';
 import { SyntheticWorld, axisAngle, random } from '../../tools/render-demo/synthetic.ts';
-import { deviceErrors, testDevice } from './helpers.ts';
+import { deviceErrors, testCanvas, testDevice } from './helpers.ts';
 
 const CAMERA = { eye: [0, 4, 8] as Vec3, target: [0, 0.5, 0] as Vec3, up: [0, 1, 0] as Vec3, fov: 0.7 };
 const input = (view: Partial<ViewSettings> = {}, rest: Partial<FrameInput> = {}): FrameInput =>
@@ -164,37 +164,6 @@ describe('resolve and cull', () => {
     expect(u[16 + 14]! & 255).toBe(0);
   });
 });
-
-/**
- * A canvas whose frames can be read back. Presenting a real WebGPU canvas crashes headless Chromium on SwiftShader unless it
- * is started with --use-angle=vulkan, so the tests draw into a plain texture behind the same interface.
- */
-function testCanvas(device: GPUDevice, width: number, height: number) {
-  let texture: GPUTexture | null = null;
-  const canvas = {
-    width, height,
-    getContext: () => ({
-      configure() {}, unconfigure() {},
-      getCurrentTexture() {
-        if (texture?.width !== canvas.width || texture.height !== canvas.height) {
-          texture = device.createTexture({ size: [canvas.width, canvas.height], format: navigator.gpu.getPreferredCanvasFormat(), usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-        }
-        return texture;
-      },
-    }),
-  };
-  const read = async (): Promise<(x: number, y: number) => [number, number, number]> => {
-    const w = canvas.width, h = canvas.height, stride = Math.ceil((w * 4) / 256) * 256;
-    const buffer = device.createBuffer({ size: stride * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
-    const enc = device.createCommandEncoder();
-    enc.copyTextureToBuffer({ texture: texture! }, { buffer, bytesPerRow: stride }, [w, h]);
-    device.queue.submit([enc.finish()]);
-    const bytes = new Uint8Array(await readBuffer(device, buffer));
-    const swap = navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm';
-    return (x, y) => { const at = y * stride + x * 4; return swap ? [bytes[at + 2]!, bytes[at + 1]!, bytes[at]!] : [bytes[at]!, bytes[at + 1]!, bytes[at + 2]!]; };
-  };
-  return { canvas: canvas as unknown as HTMLCanvasElement, read };
-}
 
 let shared: Promise<{ device: GPUDevice; renderer: Renderer; read: ReturnType<typeof testCanvas>['read'] }> | undefined;
 const W = 240, H = 150;

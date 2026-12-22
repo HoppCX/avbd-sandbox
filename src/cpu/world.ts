@@ -10,6 +10,8 @@ import { realArray, solveLdlt, type Precision, type RealArray } from './linalg.t
 /** Seven rows per joint: 0..2 linear along the axes of A's frame, 3..5 angular, 6 the hinge motor. */
 const JOINT_ROWS = 7;
 const MOTOR_ROW = 6;
+/** Bounds the Jacobian of the swing rows where the axes of a cone joint are nearly opposite. */
+const MAX_STRETCH = 5;
 
 class JointState {
   readonly desc: JointDesc;
@@ -161,6 +163,8 @@ export class CpuWorld {
 
   private readonly H: RealArray;
   private readonly f: RealArray;
+  /** The step (dx, dw) that would take the body being solved to its inertial target. */
+  private readonly toTarget = new Float64Array(6);
   private readonly spin = new Float64Array(3);
   private readonly diff = new Float64Array(3);
 
@@ -173,6 +177,8 @@ export class CpuWorld {
   private readonly armA = new Float64Array(3);
   private readonly armB = new Float64Array(3);
   private jointAngle = 0;
+  // Output of evalSwing.
+  private readonly swing = { forceY: 0, forceZ: 0, dirY: 0, dirZ: 0, share: 0, held: false, error: 0, tiltY: 0, tiltZ: 0 };
   // Output of evalSpring.
   private readonly springN = new Float64Array(3);
   private springLength = 0;
@@ -469,16 +475,25 @@ export class CpuWorld {
       this.evalJoint(j);
       j.phi0 = this.jointAngle;
       this.jointBounds(j);
+      if (j.angular.type === 'cone') {
+        // Only the violated part of the tilt is regularised.
+        const tilt = Math.hypot(this.rowC[4], this.rowC[5]);
+        const over = tilt > j.angular.swing ? 1 - j.angular.swing / tilt : 0;
+        this.rowC[4] *= over;
+        this.rowC[5] *= over;
+      }
       const l = j.lambda;
       const turning = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) / j.armLength;
       // Radius that turns a torque into a comparable force.
       const gyration = Math.sqrt(j.angScale / j.massScale);
+      const swingLoad = Math.hypot(l[4], l[5]);
       for (let r = 0; r < JOINT_ROWS; r++) {
         j.c0[r] = this.rowC[r] - j.offset[r];
         const stiffness = rowStiffness(j, r);
         const scale = r < 3 ? j.massScale : j.angScale;
         if (stiffness === Infinity) {
-          const load = Math.abs(l[r]) * perLoad;
+          // Both swing rows share one stiffness, hence one load.
+          const load = (j.angular.type === 'cone' && (r === 4 || r === 5) ? swingLoad : Math.abs(l[r])) * perLoad;
           const unit = r < 3 ? scale + load + turning : scale + load * gyration;
           j.k[r] = this.warmHard(j.k[r], unit, NUMERICS.jointWarmCap);
           l[r] = clamp(l[r] * fade, j.lo[r], j.hi[r]);
@@ -528,8 +543,6 @@ export class CpuWorld {
       }
     } else if (mode.type === 'cone') {
       pickSide(j, 3, rowC[3], mode.twist[0], mode.twist[1]);
-      j.offset[4] = mode.swing;
-      j.lo[4] = 0;
     }
   }
 
@@ -542,7 +555,7 @@ export class CpuWorld {
 
   /** One block: assemble Eq. 5 and 6 for body i and solve Eq. 4. */
   private solveBody(i: number): void {
-    const { bodies, f, H, h, yx, yq } = this;
+    const { bodies, f, H, h, yx, yq, toTarget } = this;
     const { x, q, mass, inertia, flags } = bodies;
     const o = 3 * i;
     const rigid = !(flags[i] & PARTICLE);
@@ -589,7 +602,13 @@ export class CpuWorld {
       f[3] = -(i00 * d[0] + i10 * d[1] + i20 * d[2]);
       f[4] = -(i10 * d[0] + i11 * d[1] + i21 * d[2]);
       f[5] = -(i20 * d[0] + i21 * d[1] + i22 * d[2]);
-    }
+      toTarget[3] = -d[0];
+      toTarget[4] = -d[1];
+      toTarget[5] = -d[2];
+    } else toTarget.fill(0);
+    toTarget[0] = yx[o] - x[o];
+    toTarget[1] = yx[o + 1] - x[o + 1];
+    toTarget[2] = yx[o + 2] - x[o + 2];
 
     const { manifolds } = this.contacts;
     for (let k = this.touchStart[i]; k < this.touchStart[i + 1]; k++) this.addManifold(manifolds[this.touchItems[k]], i, rigid);
@@ -676,6 +695,19 @@ export class CpuWorld {
     contactC[2] = (1 - alpha) * c[o + C0 + 2] + e[6] * ux + e[7] * uy + e[8] * uz;
   }
 
+  /**
+   * Change of a row's C if the body being solved went straight to its inertial target.
+   *
+   * It settles what happens to the one-sided rows (contacts, ropes, limits) that are open: no force now and no multiplier. Algorithm 1
+   * keeps their stiffness in H all the same, which slows a body that is leaving. Never keeping it is worse: a body that was pushed
+   * out too far falls back through the constraint, is pushed out again, and so on for ever while k grows. So an open row stays in
+   * H exactly if the way to the inertial target would close it.
+   */
+  private approach(lx: number, ly: number, lz: number, ax: number, ay: number, az: number): number {
+    const t = this.toTarget;
+    return lx * t[0] + ly * t[1] + lz * t[2] + ax * t[3] + ay * t[4] + az * t[5];
+  }
+
   private addManifold(m: Manifold, i: number, rigid: boolean): void {
     const avbd = this.params.method === 'avbd';
     const rescale = this.params.stiffnessRescaling;
@@ -688,11 +720,15 @@ export class CpuWorld {
       this.evalContact(m, o, avbd ? this.alpha : 0);
       const ln = avbd ? c[o + LAMBDA] : 0;
       const plus = Math.min(c[o + KN] * C[0] + ln, NUMERICS.lambdaMax);
-      // Neither pushing now nor in the last iteration: the contact is open and must not resist the motion through H.
-      if (plus <= 0 && ln === 0) continue;
       const rx = c[o + arm] * side;
       const ry = c[o + arm + 1] * side;
       const rz = c[o + arm + 2] * side;
+      if (plus <= 0 && ln === 0) {
+        const ahead = C[0] + this.approach(
+          side * e[0], side * e[1], side * e[2], ry * e[2] - rz * e[1], rz * e[0] - rx * e[2], rx * e[1] - ry * e[0],
+        );
+        if (ahead <= 0) continue;
+      }
       const normal = Math.max(0, plus);
       const kn = rescale && plus < 0 ? Math.abs(ln / C[0]) : c[o + KN];
       this.addRow(
@@ -734,25 +770,87 @@ export class CpuWorld {
     let fx = 0;
     let fy = 0;
     let fz = 0;
+    const cone = j.angular.type === 'cone';
     for (let r = 0; r < JOINT_ROWS; r++) {
-      if (!rowOn[r]) continue;
+      if (!rowOn[r] || (cone && (r === 4 || r === 5))) continue;
       const hard = rowStiffness(j, r) === Infinity;
       const C = this.regularised(j, r, rowC[r], hard);
       const lambda = hard && this.params.method === 'avbd' ? j.lambda[r] : 0;
       const raw = j.k[r] * C + lambda;
       const force = clamp(raw, j.lo[r], j.hi[r]);
-      if (force === 0 && lambda === 0 && raw !== 0) continue;
-      let k = j.k[r];
-      if (this.params.stiffnessRescaling && force !== raw && C !== 0) k = Math.abs((force - lambda) / C);
       const lx = rowLin[3 * r];
       const ly = rowLin[3 * r + 1];
       const lz = rowLin[3 * r + 2];
+      const open = force === 0 && lambda === 0 && raw !== 0;
+      if (open) {
+        const ahead = C + this.approach(s * lx, s * ly, s * lz, ang[3 * r], ang[3 * r + 1], ang[3 * r + 2]);
+        if (clamp(ahead, j.lo[r], j.hi[r]) === 0) continue;
+      }
+      let k = j.k[r];
+      if (this.params.stiffnessRescaling && !open && force !== raw && C !== 0) k = Math.abs((force - lambda) / C);
       this.addRow(s * lx, s * ly, s * lz, ang[3 * r], ang[3 * r + 1], ang[3 * r + 2], force, k, rigid);
       fx += force * lx;
       fy += force * ly;
       fz += force * lz;
     }
-    if (rigid) this.addArmStiffness(fx, fy, fz, isA ? this.armA : this.armB);
+    if (rigid) {
+      this.addArmStiffness(fx, fy, fz, isA ? this.armA : this.armB);
+      if (cone && rowOn[4]) this.addSwing(j, ang);
+    }
+  }
+
+  /**
+   * Swing limit |t| <= swing, where the tilt t is the rotation vector that takes A's axis to B's, a vector in the y-z plane of A's
+   * frame. Its multiplier is a vector too, and Eq. 13 becomes the projection
+   *
+   *     raw = k t + lambda,    lambda+ = raw max(0, 1 - k swing / |raw|),
+   *
+   * which is k (|t| - swing) + |lambda| along t once lambda is aligned with it. A scalar multiplier along t / |t| does not work: that
+   * direction flips where the axes align, and since |t| - swing >= -swing, a force left over from an impact is released
+   * ever more slowly the tighter the cone. It then throws the limb from side to side. Writes swingForce and the Hessian weight across raw.
+   */
+  private evalSwing(j: JointState): void {
+    const { rowC, swing: out } = this;
+    const limit = (j.angular as { swing: number }).swing;
+    const hard = j.desc.angularStiffness === Infinity && this.params.method === 'avbd';
+    const relax = hard ? this.alpha : 0;
+    const ty = rowC[4] - relax * j.c0[4];
+    const tz = rowC[5] - relax * j.c0[5];
+    const ly = hard ? j.lambda[4] : 0;
+    const lz = hard ? j.lambda[5] : 0;
+    const k = j.k[4];
+    const ry = k * ty + ly;
+    const rz = k * tz + lz;
+    const size = Math.sqrt(ry * ry + rz * rz);
+    const share = size > k * limit ? 1 - (k * limit) / size : 0;
+    out.forceY = share * ry;
+    out.forceZ = share * rz;
+    out.dirY = size > 0 ? ry / size : 0;
+    out.dirZ = size > 0 ? rz / size : 0;
+    out.share = share;
+    out.held = ly !== 0 || lz !== 0;
+    out.error = Math.sqrt(ty * ty + tz * tz) - limit;
+    out.tiltY = ty;
+    out.tiltZ = tz;
+  }
+
+  private addSwing(j: JointState, ang: Float64Array): void {
+    const { swing } = this;
+    this.evalSwing(j);
+    let { dirY: y, dirZ: z } = swing;
+    let k = j.k[4];
+    if (swing.share === 0 && !swing.held) {
+      const aheadY = swing.tiltY + this.approach(0, 0, 0, ang[12], ang[13], ang[14]);
+      const aheadZ = swing.tiltZ + this.approach(0, 0, 0, ang[15], ang[16], ang[17]);
+      const tilt = Math.hypot(aheadY, aheadZ);
+      if (tilt <= (j.angular as { swing: number }).swing) return;
+      y = aheadY / tilt;
+      z = aheadZ / tilt;
+    } else if (this.params.stiffnessRescaling && swing.share === 0 && swing.error !== 0) k = Math.min(k, Math.hypot(j.lambda[4], j.lambda[5]) / Math.abs(swing.error));
+    const force = swing.forceY * y + swing.forceZ * z;
+    // The derivative of the projection is k along raw and k share across it. The latter is the geometric stiffness lambda / |t|.
+    this.addRow(0, 0, 0, y * ang[12] + z * ang[15], y * ang[13] + z * ang[16], y * ang[14] + z * ang[17], force, k, true);
+    this.addRow(0, 0, 0, y * ang[15] - z * ang[12], y * ang[16] - z * ang[13], y * ang[17] - z * ang[14], 0, k * swing.share, true);
   }
 
   /**
@@ -785,15 +883,21 @@ export class CpuWorld {
     const hard = mode !== 'spring';
     const lambda = hard && avbd ? s.lambda : 0;
     const C = hard && avbd ? error - this.alpha * (mode === 'rope' ? Math.max(0, s.c0) : s.c0) : error;
-    let force = s.k * C + lambda;
-    if (mode === 'rope') {
-      if (force <= 0 && lambda === 0) return;
-      force = Math.max(0, force);
-    }
     const isA = s.a === i;
     const side = isA ? 1 : -1;
     const arm = isA ? this.armA : this.armB;
     const [nx, ny, nz] = this.springN;
+    const jx = side * nx;
+    const jy = side * ny;
+    const jz = side * nz;
+    const tx = arm[1] * jz - arm[2] * jy;
+    const ty = arm[2] * jx - arm[0] * jz;
+    const tz = arm[0] * jy - arm[1] * jx;
+    let force = s.k * C + lambda;
+    if (mode === 'rope') {
+      if (force <= 0 && lambda === 0 && C + this.approach(jx, jy, jz, tx, ty, tz) <= 0) return;
+      force = Math.max(0, force);
+    }
     let k = s.k;
     if (damping > 0) {
       // Implicit damper: c times the rate of extension since x^t.
@@ -807,10 +911,7 @@ export class CpuWorld {
       force += (damping / this.h) * rate;
       k += damping / this.h;
     }
-    const jx = side * nx;
-    const jy = side * ny;
-    const jz = side * nz;
-    this.addRow(jx, jy, jz, arm[1] * jz - arm[2] * jy, arm[2] * jx - arm[0] * jz, arm[0] * jy - arm[1] * jx, force, k, rigid);
+    this.addRow(jx, jy, jz, tx, ty, tz, force, k, rigid);
     // Turning the spring: force / length * (I - n n^T) on the anchor. The projector's column norms are sqrt(1 - n_c^2).
     const { H } = this;
     const g = Math.abs(force) / length;
@@ -992,8 +1093,19 @@ export class CpuWorld {
     for (const j of this.joints) {
       if (j.broken) continue;
       this.evalJoint(j);
+      const cone = j.angular.type === 'cone' && this.rowOn[4] === 1;
+      if (cone) {
+        j.err[4] = Math.hypot(this.rowC[4], this.rowC[5]) - (j.angular as { swing: number }).swing;
+        j.err[5] = 0;
+        if (!avbd || update) {
+          this.evalSwing(j);
+          j.lambda[4] = this.swing.forceY;
+          j.lambda[5] = this.swing.forceZ;
+          if (avbd && this.swing.share > 0) j.k[4] = j.k[5] = this.ramp(j.k[4], j.angScale, this.swing.error, rowStiffness(j, 4));
+        }
+      }
       for (let r = 0; r < JOINT_ROWS; r++) {
-        if (!this.rowOn[r]) continue;
+        if (!this.rowOn[r] || (cone && (r === 4 || r === 5))) continue;
         const value = this.rowC[r];
         j.err[r] = value;
         if (avbd && !update) continue;
@@ -1181,10 +1293,29 @@ export class CpuWorld {
       return;
     }
     this.angularRow(j, 3, angle, tx, ty, tz, 1);
+    // Swing: the tilt vector t = angle * u with u = xA x xB / |xA x xB|, measured along the y and z axes of A's frame.
     const sine = Math.sqrt(cx * cx + cy * cy + cz * cz);
-    // With aligned axes the swing direction is undefined, but then the cone is not active either.
-    const inv = sine > 1e-9 ? 1 / sine : 0;
-    this.angularRow(j, 4, Math.atan2(sine, cosine), cx * inv, cy * inv, cz * inv, 1);
+    const [yx, yy, yz, zx, zy, zz] = axes.subarray(3);
+    if (sine < 1e-6) {
+      // Aligned axes, where t = xA x xB. Exactly opposite ones have no preferred way back, so take any.
+      const back = cosine < 0;
+      this.angularRow(j, 4, back ? Math.PI : cx * yx + cy * yy + cz * yz, yx, yy, yz, 1);
+      this.angularRow(j, 5, back ? 0 : cx * zx + cy * zy + cz * zz, zx, zy, zz, 1);
+      return;
+    }
+    const swing = Math.atan2(sine, cosine);
+    const ux = cx / sine;
+    const uy = cy / sine;
+    const uz = cz / sine;
+    const alongY = ux * yx + uy * yy + uz * yz;
+    const alongZ = ux * zx + uy * zy + uz * zz;
+    // Turning about u changes the angle; turning about xB x u moves u around the cone, by swing / sin(swing) per radian.
+    const stretch = Math.min(swing / sine, MAX_STRETCH);
+    const dx = stretch * (hy * uz - hz * uy);
+    const dy = stretch * (hz * ux - hx * uz);
+    const dz = stretch * (hx * uy - hy * ux);
+    this.angularRow(j, 4, swing * alongY, alongY * ux - alongZ * dx, alongY * uy - alongZ * dy, alongY * uz - alongZ * dz, 1);
+    this.angularRow(j, 5, swing * alongZ, alongZ * ux + alongY * dx, alongZ * uy + alongY * dy, alongZ * uz + alongY * dz, 1);
   }
 
   /** Writes an angular row that acts on A with -sign * axis and on B with +sign * axis. */
@@ -1433,7 +1564,7 @@ function hasRow(j: JointState, r: number): boolean {
   const { desc, angular } = j;
   if (r < 3) return desc.linear[r] || (r === 0 && desc.sliderLimit !== undefined);
   if (angular.type === 'fixed') return r < MOTOR_ROW;
-  if (angular.type === 'cone') return r < 5;
+  if (angular.type === 'cone') return r < 6;
   if (angular.type === 'free') return false;
   return r === 3 ? angular.limit !== undefined : r === MOTOR_ROW ? angular.motor !== undefined : true;
 }

@@ -9,7 +9,9 @@ const POINTER: readonly [string, string][] = [
   ['Left button', 'Use the current tool'],
   ['Right button', 'Turn the camera; so does the left button on empty space'],
   ['Middle button, or Shift and right', 'Move the camera'],
-  ['Wheel', 'Move closer or further away'],
+  ['Wheel', 'Move closer or further away; pushes or pulls a body you hold'],
+  ['Double click, or F', 'Look at the spot under the cursor'],
+  ['Arrow keys', 'Fly; so do W A S D and Q E while the right button is down'],
 ];
 const TOUCH: readonly [string, string][] = [
   ['One finger', 'Use the current tool, or turn the camera on empty space'],

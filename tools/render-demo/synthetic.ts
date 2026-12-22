@@ -1,9 +1,12 @@
 // A hand-posed world for looking at the renderer without a solver: same buffers, no physics. Tests use it too.
 
 import {
-  AABB_WORDS, BF, BODY, BODY_WORDS, CNT, CONTACT, JF, ANG_MODE, JOINT, JOINT_WORDS, MANIFOLD, MANIFOLD_WORDS, NONE, SF, SPRING, SPRING_WORDS, Words,
+  AABB_WORDS, BF, BODY, BODY_WORDS, CNT, CONTACT, JF, ANG_MODE, JOINT, JOINT_WORDS, MANIFOLD, MANIFOLD_WORDS, NONE, PARAMS, SF, SPRING, SPRING_WORDS, Words,
 } from '../../src/gpu/layout.ts';
-import type { MaterialDesc, Quat, SpringMode, Vec3, VisualShape } from '../../src/scene/types.ts';
+import { WorldBuffers, planCapacities } from '../../src/gpu/buffers.ts';
+import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
+import type { ColliderDesc, MaterialDesc, Quat, SceneDesc, Shape, SpringMode, Vec3, VisualShape } from '../../src/scene/types.ts';
+import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import { srgbToLinear } from '../../src/render/color.ts';
 import type { RenderSurface, RenderWorld } from '../../src/sim/types.ts';
 
@@ -121,9 +124,10 @@ export class SyntheticRenderWorld implements RenderWorld {
   readonly springCount: number;
   readonly joints: { buffer: GPUBuffer; count: number } | null;
   readonly contacts: { manifolds: GPUBuffer; counters: GPUBuffer } | null;
-  readonly bvh: RenderWorld['bvh'];
+  bvh: RenderWorld['bvh'];
   groundY: number | null;
   private readonly owned: GPUBuffer[] = [];
+  private tree: { buffers: WorldBuffers; broadphase: Broadphase } | null = null;
 
   constructor(private readonly device: GPUDevice, readonly source: SyntheticWorld) {
     const w = source;
@@ -203,6 +207,56 @@ export class SyntheticRenderWorld implements RenderWorld {
   updatePoses(): void {
     this.device.queue.writeBuffer(this.posesPrev, 0, packPoses(this.source, true));
     this.device.queue.writeBuffer(this.posesCurr, 0, packPoses(this.source, false));
+    this.sortTree();
+  }
+
+  /**
+   * Replaces the crude tree with one that the engine's broadphase builds, over colliders as a real scene would have them: the same boxes,
+   * spheres and capsules that are drawn, but boxes for cylinders, a ring of capsules for a torus, and small balls for the particles of
+   * surfaces, whose triangles never collide.
+   */
+  async buildTree(): Promise<void> {
+    const w = this.source, { device } = this;
+    const colliders: ColliderDesc[] = [];
+    const put = (body: number, shape: Shape, pos: Vec3, rot: Quat): void => {
+      colliders.push({ body, shape, pos, rot, frictionStatic: 0.5, frictionDynamic: 0.5, group: 1, mask: 0xffff, family: 0 });
+    };
+    for (const v of w.visuals) {
+      const { shape } = v;
+      if (shape.type === 'cylinder') put(v.body, { type: 'box', half: [shape.radius, shape.halfLength, shape.radius] }, v.pos, v.rot);
+      else if (shape.type === 'torus') {
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * 2 * Math.PI, at: Vec3 = [Math.cos(a) * shape.radius, 0, Math.sin(a) * shape.radius];
+          put(v.body, { type: 'capsule', radius: shape.tube, halfLength: shape.radius * Math.sin(Math.PI / 8) }, at, axisAngle([Math.cos(a), 0, Math.sin(a)], Math.PI / 2));
+        }
+      } else put(v.body, shape, v.pos, v.rot);
+    }
+    w.flags.forEach((f, body) => { if (f & BF.PARTICLE) put(body, { type: 'sphere', radius: 0.02 }, [0, 0, 0], IDENTITY); });
+    const scene: SceneDesc = {
+      bodies: w.positions.map((pos, i) => ({
+        pos, rot: w.rotations[i]!, linVel: [0, 0, 0], angVel: [0, 0, 0], motion: w.flags[i]! & BF.DYNAMIC ? 'dynamic' : 'static',
+        mass: 1, inertia: w.flags[i]! & BF.PARTICLE ? [0, 0, 0] : [1, 1, 1], gravityScale: 1,
+      })),
+      colliders, visuals: [], materials: [], joints: [], springs: [], tets: [], surfaces: [],
+      camera: { target: [0, 0, 0], distance: 1, yaw: 0, pitch: 0 }, params: {}, spawnHeadroom: 0,
+    };
+    const caps = planCapacities(scene, device.limits.maxStorageBufferBindingSize, { pairsPerCollider: 1, manifoldsPerCollider: 0.1 });
+    const buffers = new WorldBuffers(device, scene, caps, DEFAULT_PARAMS);
+    this.tree = { buffers, broadphase: await Broadphase.create(device, buffers) };
+    this.sortTree();
+    const { u } = buffers.paramWords;
+    this.bvh = { nodes: buffers.bvh, leaves: buffers.leaves, colliders: buffers.colliders, leafCount: u[PARAMS.bvhLeafCount]!, colliderCount: u[PARAMS.colliderCount]! };
+  }
+
+  private sortTree(): void {
+    if (!this.tree) return;
+    const { buffers, broadphase } = this.tree;
+    this.device.queue.writeBuffer(buffers.poses, 0, packPoses(this.source, false));
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    broadphase.encodeTree(pass);
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
   }
 
   /** Bounding spheres in an implicit 4-ary tree over an x-z-y sweep: crude, but it has the layout of the real one. */
@@ -246,6 +300,10 @@ export class SyntheticRenderWorld implements RenderWorld {
     return buffer;
   }
 
-  destroy(): void { for (const b of this.owned) b.destroy(); }
+  destroy(): void {
+    for (const b of this.owned) b.destroy();
+    this.tree?.broadphase.destroy();
+    this.tree?.buffers.destroy();
+  }
 }
 

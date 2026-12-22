@@ -152,6 +152,9 @@ export class InstanceStage {
     }
   }
 
+  /** Every instance of the frame, as encodeCulling() resolves it: visuals first, springs right after them. */
+  get insts(): GPUBuffer | null { return this.pool?.insts ?? null; }
+
   /** For tests: the buffers behind the draws. */
   get debug(): { insts: GPUBuffer; list: GPUBuffer; draws: GPUBuffer } | null {
     return this.pool && { insts: this.pool.insts, list: this.pool.list, draws: this.draws };

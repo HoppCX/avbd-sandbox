@@ -34,13 +34,13 @@ fn initJoints(@builtin(global_invocation_id) gid: vec3u) {
   for (var i = 0u; i < 4u; i++) {
     if (i < 3u) {
       if ((j.flags & JF_LIN_HARD) != 0u) {
-        j.kLin[i] = warmHard(j.kLin[i], j.massScale + loadUnit(j.lamLin[i]) + turning, JOINT_WARM_CAP);
+        j.kLin[i] = warmHard(j.kLin[i], j.massScale + loadUnit(j.lamLin[i], REF_ACCELERATION) + turning, JOINT_WARM_CAP);
       } else {
         j.kLin[i] = warmSoft(j.kLin[i], j.massScale, j.stiffLin);
       }
     }
     if (i == 3u || (j.flags & JF_ANG_HARD) != 0u) {   // slot 3 is the motor, always hard
-      j.kAng[i] = warmHard(j.kAng[i], j.angScale + loadUnit(j.lamAng[i]) * gyration, JOINT_WARM_CAP);
+      j.kAng[i] = warmHard(j.kAng[i], j.angScale + loadUnit(j.lamAng[i], REF_ACCELERATION) * gyration, JOINT_WARM_CAP);
     } else {
       j.kAng[i] = warmSoft(j.kAng[i], j.angScale, j.stiffAng);
     }
@@ -62,7 +62,7 @@ fn initSprings(@builtin(global_invocation_id) gid: vec3u) {
   if ((s.flags & 255u) == SF_SPRING) {
     s.k = warmSoft(s.k, s.massScale, s.stiffness);
   } else {
-    s.k = warmHard(s.k, s.massScale + loadUnit(s.lambda), JOINT_WARM_CAP);
+    s.k = warmHard(s.k, s.massScale + loadUnit(s.lambda, REF_ACCELERATION), JOINT_WARM_CAP);
   }
   s.lambda *= warmLambda();
   springs[gid.x] = s;

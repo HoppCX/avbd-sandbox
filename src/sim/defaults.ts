@@ -14,7 +14,7 @@ export const DEFAULT_PARAMS: Readonly<SolverParams> = {
   beta: 10,
   gamma: 0.99,
   kStart: 1,
-  kMax: 1e9,
+  kMax: 1e10,
   vbdStiffness: 1e6,
   stiffnessRescaling: false,
   postStabilize: false,

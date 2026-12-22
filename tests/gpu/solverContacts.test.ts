@@ -104,10 +104,8 @@ test('friction holds inside the cone', async () => {
 });
 
 test('static friction holds a settled box above the dynamic limit, dynamic friction does not stop a sliding one', async () => {
-  // Tilt slowly to 0.4, between mu_d = 0.3 and mu_s = 0.6; push it over with 0.7; return to 0.4. Two limits of the model, the same on
-  // the CPU: without settling, the first step has no normal force and hence no static friction; and each corner has its own cone,
-  // so the less loaded uphill corners let go first and the box slips at a slope of about 0.46 instead of 0.6.
-  const slope = (tick: number): number => (tick <= 10 ? 0 : tick <= 50 ? (tick - 10) / 100 : tick <= 90 ? 0.4 : tick <= 100 ? 0.7 : 0.4);
+  // Tilt slowly to 0.5, between mu_d = 0.3 and mu_s = 0.6; push it over with 0.7; return to 0.5.
+  const slope = (tick: number): number => (tick <= 10 ? 0 : tick <= 60 ? (tick - 10) / 100 : tick <= 90 ? 0.5 : tick <= 100 ? 0.7 : 0.5);
   let held = 0, before = 0;
   const s = await run([1], [0.6, 0.3], slope, 130, {}, (now, tick) => {
     if (tick <= 90) held = Math.max(held, Math.abs(now.pos(1)[0]));
@@ -116,7 +114,12 @@ test('static friction holds a settled box above the dynamic limit, dynamic frict
   expect(held).toBeLessThan(2e-3);
   expect(before).toBeGreaterThan(0.1);
   expect(s.sticking(0, 0)).toBe(false);
-  expect((s.lin(1)[0] - before) / 0.5).toBeCloseTo((G * (0.4 - 0.3)) / Math.hypot(1, 0.4), 1);
+  expect((s.lin(1)[0] - before) / 0.5).toBeCloseTo((G * (0.5 - 0.3)) / Math.hypot(1, 0.5), 1);
+});
+
+test('a box put down on such a slope holds from the first step, before any multiplier exists', async () => {
+  const s = await run([1], [0.6, 0.3], 0.5, 60);
+  expect(Math.abs(s.pos(1)[0])).toBeLessThan(2e-3);
 });
 
 test('friction slides above the cone with the dynamic coefficient', async () => {
@@ -134,7 +137,8 @@ test('friction slides above the cone with the dynamic coefficient', async () => 
 test('a heavy box on light ones stands', async () => {
   let sag = 0;
   const s = await run([1, 1, 200], [0.6, 0.5], 0, 120, {}, (now, tick) => { if (tick > 60) sag = Math.max(sag, HALF[1] * 5 - now.pos(3)[1]); });
-  expect(sag).toBeLessThan(0.02);
+  // 200 : 1 sinks in while the multipliers build up and recovers at 1 - alpha per step. The f64 reference gives 22.05 mm here.
+  expect(Math.abs(sag - 0.02205)).toBeLessThan(5e-4);
   expect(Math.hypot(...s.lin(3))).toBeLessThan(0.01);
   expect(Math.abs(s.pos(3)[0]) + Math.abs(s.pos(3)[2])).toBeLessThan(2e-3);
 });

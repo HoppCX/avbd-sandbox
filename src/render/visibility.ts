@@ -6,8 +6,8 @@
 //   geometry pass  ->  VisibilitySource  ->  denoise and upsample
 //
 // A source fills `shadowRaw` (full resolution) and `aoRaw` (half resolution) from linear depth and normals. RasterSource does
-// it with cascaded shadow maps and GTAO. A source that traces rays through the physics BVH can replace it without touching
-// anything else, and inherits the denoiser as long as its noise repeats over 4x4 pixels.
+// it with cascaded shadow maps and GTAO, and its noise repeats over 4x4 pixels, which the denoiser here averages away.
+// TracedSource (traced.ts) traces rays through the physics BVH. It has a denoiser of its own and writes `result` directly.
 
 import { createKernel } from '../gpu/kernel.ts';
 import { B, COMPUTE, group, groupLayout } from './gpu.ts';
@@ -25,14 +25,17 @@ export interface VisibilityTargets {
   shadowRaw: GPUTextureView;
   /** rgba16float, half resolution: r = ambient visibility, b = view depth. */
   aoRaw: GPUTextureView;
+  /** rgba16float, full resolution: what the lit pass samples. r = key light, g = ambient, b = view depth. */
+  result: GPUTextureView;
 }
 
 export interface VisibilitySource {
-  setTargets(targets: VisibilityTargets): void;
+  /** Set when encode() writes the final `result` itself. */
+  readonly writesResult?: boolean;
   encode(pass: GPUComputePassEncoder, options: { shadows: boolean; ambientOcclusion: boolean }): void;
 }
 
-const dispatch = (pass: GPUComputePassEncoder, kernel: GPUComputePipeline, bindGroup: GPUBindGroup, w: number, h: number): void => {
+export const dispatch = (pass: GPUComputePassEncoder, kernel: GPUComputePipeline, bindGroup: GPUBindGroup, w: number, h: number): void => {
   pass.setPipeline(kernel);
   pass.setBindGroup(0, bindGroup);
   pass.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8));
@@ -85,7 +88,7 @@ export class VisibilityStage {
   private textures: GPUTexture[] = [];
   private bound: {
     width: number; height: number;
-    geometry: GPUBindGroup; blur: GPUBindGroup; combine: GPUBindGroup; sample: GPUBindGroup; result: GPUTextureView; targets: VisibilityTargets;
+    geometry: GPUBindGroup; blur: GPUBindGroup; combine: GPUBindGroup; sample: GPUBindGroup; targets: VisibilityTargets;
   } | null = null;
 
   private constructor(
@@ -116,7 +119,7 @@ export class VisibilityStage {
 
   /** Bind group for lit pipelines, and the raw view for overlays. */
   get sample(): GPUBindGroup { return this.bound!.sample; }
-  get result(): GPUTextureView { return this.bound!.result; }
+  get result(): GPUTextureView { return this.bound!.targets.result; }
 
   resize(width: number, height: number, prepass: GPUTexture): VisibilityTargets {
     this.release();
@@ -132,12 +135,12 @@ export class VisibilityStage {
     const targets: VisibilityTargets = {
       width, height,
       depth: make('linear depth', 'r32float'), normal: make('normals', 'rgba8snorm'),
-      shadowRaw: make('raw shadow', 'rgba16float'), aoRaw: make('raw ao', 'rgba16float', true),
+      shadowRaw: make('raw shadow', 'rgba16float'), aoRaw: make('raw ao', 'rgba16float', true), result: make('visibility', 'rgba16float'),
     };
+    const { result } = targets;
     const aoSmooth = make('ao', 'rgba16float', true);
-    const result = make('visibility', 'rgba16float');
     this.bound = {
-      width, height, targets, result,
+      width, height, targets,
       geometry: group(device, prepass.sampleCount > 1 ? layouts.geometryMs : layouts.geometry, [frame, prepass.createView(), targets.depth, targets.normal]),
       blur: group(device, layouts.blur, [frame, targets.aoRaw, targets.normal, aoSmooth]),
       combine: group(device, layouts.combine, [frame, targets.depth, targets.normal, targets.shadowRaw, aoSmooth, result]),
@@ -152,8 +155,10 @@ export class VisibilityStage {
     const pass = enc.beginComputePass({ label: 'visibility' });
     dispatch(pass, samples > 1 ? this.kernels.geometryMs : this.kernels.geometry, geometry, width, height);
     source.encode(pass, options);
-    if (options.ambientOcclusion) dispatch(pass, this.kernels.blur, blur, Math.ceil(width / 2), Math.ceil(height / 2));
-    dispatch(pass, this.kernels.combine, combine, width, height);
+    if (!source.writesResult) {
+      if (options.ambientOcclusion) dispatch(pass, this.kernels.blur, blur, Math.ceil(width / 2), Math.ceil(height / 2));
+      dispatch(pass, this.kernels.combine, combine, width, height);
+    }
     pass.end();
   }
 

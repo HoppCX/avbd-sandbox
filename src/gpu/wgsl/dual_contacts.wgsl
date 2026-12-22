@@ -3,6 +3,10 @@
 #import "contact_rows"
 // Algorithm 1, lines 26-35, for contacts.
 
+/// True in the pipeline used for the last iteration of a step, the only one that decides whether a contact holds or slides. Earlier
+/// iterations do not know the normal force yet and would release a box that rests between the two friction angles.
+override LAST: bool = false;
+
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> counters: array<u32>;
 @group(0) @binding(2) var<storage, read_write> manifolds: array<Manifold>;
@@ -42,9 +46,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         contact.kB = contact.kT;
       }
     }
-    // Exceeding mu_s switches to mu_d at once, dropping below it switches back (Sec. 3.3). Open contacts count as sticking, so
-    // that the next touch starts with static friction.
-    contact.feature = select(contact.feature | CONTACT_STICK, contact.feature & ~CONTACT_STICK, force.slip);
+    // Exceeding mu_s switches to mu_d, dropping below that switches back (Sec. 3.3). Open contacts count as sticking, so that the
+    // next touch starts with static friction.
+    if (LAST) { contact.feature = select(contact.feature | CONTACT_STICK, contact.feature & ~CONTACT_STICK, force.slip); }
     manifolds[m].c[c] = contact;
   }
 }

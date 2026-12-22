@@ -1,12 +1,15 @@
 // Development page: the renderer on synthetic data, no solver. Everything is set by the query string, for example
 //   ?scene=studio&theme=night&mode=solver-color&overlays=contacts,joints,bvh&yaw=0.4&pitch=0.3&distance=8&still=1&scale=1&aa=0
+// ?lighting=traced traces rays through a real broadphase tree. With still=1, frames=N draws N frames before the picture is taken, and
+// move=1 advances the animation by 1/60 s in each of them.
 // Drag to orbit, wheel to zoom. `window.shoot()` returns the current frame as a data URL for tools/render-demo/shoot.mjs.
 
 import { acquireDevice } from '../../src/gpu/device.ts';
 import { THEMES } from '../../src/render/index.ts';
 import { Renderer } from '../../src/render/renderer.ts';
-import { DEFAULT_VIEW, type CameraState, type ColorMode, type FrameInput, type ThemeName } from '../../src/render/types.ts';
+import { DEFAULT_VIEW, type CameraState, type ColorMode, type FrameInput, type Lighting, type ThemeName } from '../../src/render/types.ts';
 import { pile, shadows, studio } from './scenes.ts';
+import { hex } from './synthetic.ts';
 
 declare global {
   interface Window { shoot?: () => Promise<string>; failed?: string }
@@ -24,8 +27,12 @@ async function start(): Promise<void> {
   void gpu.device.lost.then((info) => { window.failed = `Device lost (${info.reason}): ${info.message}`; console.error(window.failed); });
   const name = text('scene', 'studio');
   const demo = name === 'pile' ? pile(number('count', 100_000)) : name === 'shadows' ? shadows() : studio();
+  // Bare plaster shows light and nothing else.
+  if (query.get('clay') === '1') demo.world.materials.forEach((_, i, all) => { all[i] = { color: hex('#d9d5cc'), roughness: 0.9 }; });
   const world = demo.world.build(gpu.device);
   const renderer = await Renderer.create(gpu, canvas);
+  const lighting = text('lighting', 'raster') as Lighting;
+  if (lighting === 'traced') await Promise.all([world.buildTree(), renderer.prepareTracing()]);
   renderer.setWorld(world);
 
   const cam = {
@@ -46,7 +53,7 @@ async function start(): Promise<void> {
     return {
       camera, alpha: 1, time, highlight: number('highlight', -1),
       view: {
-        ...DEFAULT_VIEW, theme, colorMode: text('mode', 'material') as ColorMode, shadows: on('shadows'), ambientOcclusion: on('ao'), bloom: on('bloom'),
+        ...DEFAULT_VIEW, theme, lighting, colorMode: text('mode', 'material') as ColorMode, shadows: on('shadows'), ambientOcclusion: on('ao'), bloom: on('bloom'),
         antialias: on('aa'), renderScale: number('scale', 1), exposure: number('exposure', 1),
         overlayBvh: overlays.includes('bvh'), overlayContacts: overlays.includes('contacts'), overlayJoints: overlays.includes('joints'),
       },
@@ -60,7 +67,14 @@ async function start(): Promise<void> {
   };
 
   window.shoot = async () => {
-    draw(number('time', 0.6));
+    const time = number('time', 0.6), frames = number('frames', 1);
+    for (let i = 0; i < frames; i++) {
+      const now = query.get('move') === '1' ? time + i / 60 : time;
+      if (demo.animate && query.has('move')) { demo.animate(now); world.updatePoses(); }
+      draw(now);
+      // The software rasteriser takes seconds per frame. Queueing hundreds would look like a hang to the browser.
+      if (i % 4 === 3) await gpu.device.queue.onSubmittedWorkDone();
+    }
     const blob = await renderer.capture();
     // Validation errors arrive asynchronously; do not hand out a picture that hides one.
     await gpu.device.queue.onSubmittedWorkDone();

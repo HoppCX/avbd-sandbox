@@ -46,6 +46,7 @@ export interface RenderSurface {
 
 export interface PickHit {
   body: number;
+  /** -1 when the ray hit the skin of a cloth or soft body; `body` is then the nearest vertex. */
   collider: number;
   point: Vec3;
   normal: Vec3;
@@ -83,11 +84,18 @@ export interface SimStats {
   brokenJoints: number;
   /** GPU milliseconds per phase of the latest measured tick; null without timestamp queries. */
   gpu: Partial<Record<GpuPhase, number>> | null;
+  /** Lab only: milliseconds of processor time per tick, all solvers together. */
+  cpuMs?: number;
 }
 
 export type GpuPhase = 'broadphase' | 'narrowphase' | 'coloring' | 'init' | 'primal' | 'dual' | 'finish';
 
+/** Things a world may be unable to do. */
+export type SimOperation = 'spawn' | 'addMaterial' | 'remove' | 'field' | 'cut' | 'link' | 'setMotorSpeed';
+
 export interface SimWorld {
+  /** Operations this world does not offer; calling one throws. Absent when it offers all of them. */
+  readonly unsupported?: ReadonlySet<SimOperation>;
   readonly scene: SceneDesc;
   readonly render: RenderWorld;
   readonly params: Readonly<SolverParams>;
@@ -109,10 +117,12 @@ export interface SimWorld {
   field(event: FieldEvent): void;
   /** Breaks springs and joints whose segment crosses the triangle (a, b, c). */
   cut(a: Vec3, b: Vec3, c: Vec3): void;
-  /** Joins two picked points; null for b anchors a to the world. Returns the joint or spring index, -1 if full. */
+  /** Joins two picked points; null for b anchors a to the world. Returns the joint or spring index, -1 if full or pointless. */
   link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number;
   setMotorSpeed(joint: number, speed: number): void;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
+  /** Brings render.bvh up to the latest poses. Call before frames that trace rays or draw the tree. Absent where there is no tree. */
+  refreshTree?(): void;
   /** Tests and tools only: waits for the GPU and copies the state back. */
   readState(): Promise<{ poses: Float32Array; velocities: Float32Array }>;
   destroy(): void;

@@ -1,0 +1,392 @@
+// The application: owns the device, the running world, the renderer, the camera and the tools, and answers the interface.
+import { effect } from '@preact/signals';
+import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
+import { GpuWorld } from '../gpu/world.ts';
+import { Renderer } from '../render/index.ts';
+import { SCENES, defaultOptions, findScene } from '../scene/catalog.ts';
+import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams } from '../scene/types.ts';
+import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import type { SimWorld } from '../sim/types.ts';
+import { OrbitCamera } from './camera.ts';
+import { changed, decodeHash, encodeHash } from './hash.ts';
+import { Input } from './input.ts';
+import { legendFor } from './legend.ts';
+import { Loop } from './loop.ts';
+import { Recorder, download, fileName } from './recorder.ts';
+import { presentScene, stateActions, type AppActions, type AppState } from './state.ts';
+import { Tools } from './tools.ts';
+
+const FIRST_SCENE = 'wall';
+/** Seconds between updates of the readouts. */
+const READOUT_PERIOD = 0.125;
+/** A device lost again this soon after a restart (ms) will not be saved by another one. */
+const RELAPSE = 20_000;
+/** Beyond two device pixels per CSS pixel the cost quadruples and nobody sees the difference. */
+const MAX_PIXEL_RATIO = 2;
+/** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
+const REPEATS = 2;
+
+/** What it takes to build a scene again. */
+interface Request {
+  def: SceneDef;
+  options: Record<string, number>;
+  /** Changes by the person to the scene's own solver parameters. */
+  overrides: Partial<SolverParams>;
+}
+
+export class App {
+  readonly camera = new OrbitCamera();
+  readonly tools: Tools;
+  readonly input: Input;
+  readonly actions: AppActions;
+  readonly loop: Loop;
+  /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
+  readonly errors: string[] = [];
+  world: SimWorld | null = null;
+
+  private gpu: GpuContext | null = null;
+  private renderer: Renderer | null = null;
+  private readonly recorder = new Recorder();
+  private request: Request | null = null;
+  /** Bumped by every load; whoever finds it changed after an await has been overtaken. */
+  private loads = 0;
+  private restartedAt = -Infinity;
+  private tickCount = 0;
+  private readoutAge = 0;
+  private seenTick = 0;
+  private frameTime = 1 / 60;
+  /** What the latest picture showed, and how many identical ones came before it. */
+  private shown = '';
+  private repeats = 0;
+  private shareTimer = 0;
+
+  constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
+    this.tools = new Tools(state, this.camera, () => this.world);
+    this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
+    this.actions = this.makeActions();
+    this.loop = new Loop({
+      tickLength: () => state.params.value.dt,
+      rate: () => (state.playing.value && this.world ? state.speed.value : 0),
+      tick: () => this.tick(),
+      draw: (alpha, dt) => this.draw(alpha, dt),
+      idle: () => this.idle(),
+    });
+    state.catalog.value = SCENES;
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    window.addEventListener('hashchange', () => this.followHash());
+    effect(() => {
+      const { colorMode } = state.view.value;
+      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies);
+    });
+  }
+
+  /** Brings up the GPU and the first scene. Never throws; problems end up in `state.status`. */
+  async start(): Promise<void> {
+    try {
+      await this.connect();
+    } catch (e) {
+      this.giveUp(e);
+      return;
+    }
+    const link = decodeHash(location.hash);
+    const def = (link.scene !== null && findScene(link.scene)) || findScene(FIRST_SCENE)!;
+    this.state.status.value = { kind: 'running' };
+    this.loop.start();
+    await this.load(this.requestFor(def, link.options, link.params), link.camera);
+  }
+
+  /** True when the picture is up to date and nothing in it moves. */
+  get resting(): boolean { return this.repeats > REPEATS; }
+
+  /** Simulates exactly one tick, scene script included. */
+  tick(): void {
+    const { world } = this;
+    if (!world) return;
+    const { dt } = world.params;
+    this.tools.tick(dt);
+    world.scene.update?.(this.runtime(world, dt));
+    world.step();
+    this.tickCount++;
+  }
+
+  /** Resolves when the GPU has finished everything submitted so far. */
+  idle(): Promise<unknown> { return this.gpu?.device.queue.onSubmittedWorkDone() ?? Promise.resolve(); }
+
+  // ------------------------------------------------------------------------------------------------------------------- device
+
+  private async connect(): Promise<void> {
+    const gpu = await acquireDevice();
+    this.gpu = gpu;
+    gpu.device.addEventListener('uncapturederror', (e) => {
+      this.errors.push(e.error.message);
+      console.error(`WebGPU: ${e.error.message}`);
+    });
+    void gpu.device.lost.then((info) => { if (this.gpu === gpu && info.reason !== 'destroyed') void this.recover(info.message); });
+    this.renderer = await Renderer.create(gpu, this.canvas);
+    this.resize();
+  }
+
+  /** The device is gone, with everything on it: driver reset, another tab, a laptop switching graphics cards. */
+  private async recover(message: string): Promise<void> {
+    console.error(`WebGPU device lost: ${message}`);
+    const again = performance.now() - this.restartedAt < RELAPSE;
+    this.restartedAt = performance.now();
+    this.loop.stop();
+    this.recorder.stop();
+    this.tools.clear();
+    this.world?.destroy();
+    this.world = null;
+    this.renderer = null;
+    this.gpu = null;
+    if (again) {
+      this.state.status.value = { kind: 'failed', reason: 'The graphics device stopped responding twice in a row. The scene may be too heavy for it.' };
+      return;
+    }
+    this.state.loading.value = { label: 'Reconnecting to the graphics device', progress: null };
+    try {
+      await this.connect();
+    } catch (e) {
+      this.giveUp(e);
+      return;
+    }
+    this.loop.start();
+    if (this.request) await this.load(this.request, this.camera.describe());
+    this.state.notice.value = { text: 'The graphics device was lost. The scene has been started again.', tone: 'warning' };
+  }
+
+  private giveUp(e: unknown): void {
+    this.state.loading.value = null;
+    if (e instanceof WebGpuUnavailableError) this.state.status.value = { kind: 'unsupported', reason: e.message };
+    else {
+      console.error(e);
+      this.state.status.value = { kind: 'failed', reason: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------- scenes
+
+  private requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>): Request {
+    const values = defaultOptions(def);
+    for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = Math.min(o.max, Math.max(o.min, options[o.id]!));
+    return { def, options: values, overrides };
+  }
+
+  /** Builds a scene and swaps it in when it is ready; the old one keeps running until then. */
+  private async load(request: Request, camera: CameraDesc | null = null): Promise<void> {
+    const { gpu, state } = this;
+    if (!gpu) return;
+    const ticket = ++this.loads;
+    const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
+    state.loading.value = { label: `Setting up ${request.def.title.toLowerCase()}`, progress: null };
+    await nextPaint();
+    if (stale()) return;
+    let world: GpuWorld;
+    let paper: SolverParams;
+    try {
+      const scene = request.def.build(request.options);
+      paper = { ...DEFAULT_PARAMS, ...scene.params };
+      state.loading.value = { label: `Placing ${scene.bodies.length.toLocaleString('en')} bodies`, progress: null };
+      await nextPaint();
+      world = await this.createWorld(gpu, scene, { ...paper, ...request.overrides });
+    } catch (e) {
+      if (stale()) return;
+      console.error(e);
+      state.loading.value = null;
+      state.notice.value = { text: e instanceof Error ? e.message : 'The scene could not be loaded.', tone: 'warning' };
+      return;
+    }
+    if (stale()) {
+      world.destroy();
+      return;
+    }
+    const sameScene = this.request?.def === request.def && this.world !== null;
+    this.request = request;
+    this.tools.clear();
+    const old = this.world;
+    this.world = world;
+    this.renderer?.setWorld(world.render);
+    old?.destroy();
+    this.tickCount = 0;
+    this.seenTick = 0;
+    this.loop.rebase();
+    this.camera.floor = world.render.groundY;
+    this.camera.setInset(this.coveredWidth());
+    // Trying out an option should not throw away the angle one looks from.
+    if (!sameScene) this.camera.frame(world.scene.camera);
+    if (camera) this.camera.jump(camera);
+    state.sceneKeys.value = request.def.keys ?? [];
+    presentScene(state, request.def, request.options, world.params, paper);
+    state.loading.value = null;
+    this.remember();
+  }
+
+  private async createWorld(gpu: GpuContext, scene: SceneDesc, params: SolverParams): Promise<GpuWorld> {
+    try {
+      return await GpuWorld.create(gpu, scene, params);
+    } catch (e) {
+      // Two large scenes may not fit side by side.
+      if (!this.world) throw e;
+      this.tools.clear();
+      this.renderer?.setWorld(null);
+      this.world.destroy();
+      this.world = null;
+      return GpuWorld.create(gpu, scene, params);
+    }
+  }
+
+  private runtime(world: SimWorld, dt: number): SceneRuntime {
+    return {
+      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive,
+      setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
+      spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event),
+    };
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------- frame
+
+  private draw(alpha: number, dt: number): void {
+    const { state, world, renderer } = this;
+    this.input.update(dt);
+    this.camera.setInset(this.coveredWidth());
+    this.camera.update(dt);
+    this.tools.update(dt);
+    if (!renderer) return;
+    this.report(dt);
+    const view = state.view.value;
+    const { highlight, lines, spheres } = this.tools;
+    const camera = this.camera.state();
+    // Nothing moves while paused. Drawing the same picture again would only drain the battery.
+    const picture = JSON.stringify([camera, alpha, highlight, lines, spheres, view, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
+    this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
+    this.shown = picture;
+    if (this.repeats > REPEATS) return;
+    if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
+    renderer.render({ camera, alpha, time: performance.now() / 1000, view, highlight, lines, spheres });
+  }
+
+  private report(dt: number): void {
+    const { state, world } = this;
+    this.frameTime += (dt - this.frameTime) * 0.08;
+    if (world && world.stats.tick !== this.seenTick) {
+      this.seenTick = world.stats.tick;
+      state.history.push(this.seenTick * world.params.dt, world.stats);
+    }
+    this.readoutAge += dt;
+    if (this.readoutAge < READOUT_PERIOD) return;
+    this.readoutAge = 0;
+    if (world) state.stats.value = world.stats;
+    state.fps.value = 1 / Math.max(1e-3, this.frameTime);
+    state.pixelsPerMetre.value = this.camera.pixelsPerMetre();
+    if (state.recording.value !== null || this.recorder.seconds !== null) state.recording.value = this.recorder.seconds;
+  }
+
+  /** Width of the open inspector. On small screens it is a sheet at the bottom that one looks at instead of the scene. */
+  private coveredWidth(): number {
+    const { inspector, visible } = this.state.ui;
+    if (!inspector.value || !visible.value || this.canvas.clientWidth < 980) return 0;
+    return document.querySelector('.inspector')?.clientWidth ?? 0;
+  }
+
+  private resize(): void {
+    const { clientWidth, clientHeight } = this.canvas;
+    const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
+    this.camera.resize(clientWidth, clientHeight);
+    this.renderer?.resize(clientWidth * ratio, clientHeight * ratio);
+  }
+
+  private async focusAt(x: number, y: number): Promise<void> {
+    const ray = this.camera.ray(x, y);
+    const hit = await this.world?.pick(ray.origin, ray.direction);
+    if (hit) this.camera.focus(hit.point);
+  }
+
+  // ----------------------------------------------------------------------------------------------------------------- requests
+
+  private makeActions(): AppActions {
+    const { state } = this;
+    const say = (text: string, tone: 'info' | 'warning' = 'info'): void => void (state.notice.value = { text, tone });
+    const setParams = (patch: Partial<SolverParams>): void => {
+      const { world, request } = this;
+      if (!world || !request) return;
+      world.setParams(patch);
+      state.params.value = world.params;
+      request.overrides = changed(world.params, state.paperParams.value);
+      this.remember();
+    };
+    return {
+      ...stateActions(state),
+      loadScene: (id) => {
+        const def = findScene(id);
+        if (!def) return;
+        state.playing.value = true;
+        void this.load(this.requestFor(def, {}, {}));
+      },
+      setOption: (id, value) => {
+        const { request } = this;
+        if (!request) return;
+        // Shown at once, so that a slider being dragged does not jump back while the scene is built.
+        state.options.value = { ...state.options.value, [id]: value };
+        void this.load({ ...request, options: { ...state.options.value } });
+      },
+      setParam: (key, value) => setParams({ [key]: value }),
+      resetParams: () => setParams(state.paperParams.value),
+      step: () => {
+        state.playing.value = false;
+        this.tick();
+      },
+      reset: () => { if (this.request) void this.load(this.request); },
+      resetCamera: () => this.camera.reset(),
+      shareLink: () => {
+        const url = new URL(location.href);
+        url.hash = this.link(true);
+        navigator.clipboard.writeText(url.href).then(() => say('Link copied. It restores the scene, its settings and this view.'), () => {
+          history.replaceState(null, '', url.hash);
+          say('The link is in the address bar.');
+        });
+      },
+      saveImage: () => {
+        this.renderer?.capture().then((png) => download(png, `${fileName(state.scene.value?.id ?? 'view', new Date())}.png`), () => say('The picture could not be saved.', 'warning'));
+      },
+      toggleRecording: () => {
+        if (this.recorder.seconds !== null) {
+          this.recorder.stop();
+          state.recording.value = null;
+          return;
+        }
+        const name = fileName(state.scene.value?.id ?? 'view', new Date());
+        if (this.recorder.start(this.canvas, (video, extension) => { download(video, `${name}.${extension}`); say('Video saved.'); })) state.recording.value = 0;
+        else say('This browser cannot record the canvas.', 'warning');
+      },
+      drive: (x, y, action) => this.input.setPad(x, y, action),
+      restart: () => location.reload(),
+    };
+  }
+
+  private link(withCamera: boolean): string {
+    const { request } = this;
+    if (!request) return '';
+    return encodeHash({
+      scene: request.def.id, options: changed(request.options, defaultOptions(request.def)) as Record<string, number>, params: request.overrides,
+      camera: withCamera ? this.camera.describe() : null,
+    });
+  }
+
+  /** Keeps the address bar up to date, so that a reload brings the same scene back. Browsers limit how often this may happen. */
+  private remember(): void {
+    clearTimeout(this.shareTimer);
+    this.shareTimer = window.setTimeout(() => history.replaceState(null, '', this.link(false) || location.pathname), 400);
+  }
+
+  /** Someone edited the address or followed a link to this page. */
+  private followHash(): void {
+    const link = decodeHash(location.hash);
+    const def = link.scene === null ? undefined : findScene(link.scene);
+    if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params), link.camera);
+  }
+}
+
+/** Lets the browser show what has changed before a long computation. Hidden tabs do not paint, hence the timer. */
+const nextPaint = (): Promise<void> => new Promise((resolve) => {
+  const timer = setTimeout(resolve, 100);
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); resolve(); }, 0));
+});
