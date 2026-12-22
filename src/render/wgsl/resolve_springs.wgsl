@@ -1,0 +1,48 @@
+// Springs, ropes and rods become instances too, stored after the visuals: capsules between the two anchors, or a helix for
+// soft springs whose proportions suit one. They then share culling, shadows and shading with everything else.
+#import "render/common"
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<storage, read> springs: array<Spring>;
+@group(0) @binding(2) var<storage, read> materials: array<MaterialData>;
+@group(0) @binding(3) var<storage, read> posesPrev: array<Pose>;
+@group(0) @binding(4) var<storage, read> posesCurr: array<Pose>;
+@group(0) @binding(5) var<storage, read> bodies: array<Body>;
+@group(0) @binding(6) var<storage, read_write> insts: array<Inst>;
+
+const COIL_TURNS: f32 = 14.0;
+
+/// Shortest rotation taking +Y to the unit vector d.
+fn fromUp(d: vec3f) -> vec4f {
+  if (d.y < -0.9999) { return vec4f(1.0, 0.0, 0.0, 0.0); }
+  return normalize(vec4f(d.z, 0.0, -d.x, 1.0 + d.y));
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= frame.springCount) { return; }
+  let at = frame.visualCount + id.x;
+  let s = springs[id.x];
+  let hidden = s.radius <= 0.0 || (s.flags & SF_BROKEN) != 0u || ((bodies[s.bodyA].flags | bodies[s.bodyB].flags) & BF_DEAD) != 0u;
+  if (hidden) { insts[at].bound = -1.0; return; }
+  let a = blendPose(posesPrev[s.bodyA], posesCurr[s.bodyA], frame.alpha);
+  let b = blendPose(posesPrev[s.bodyB], posesCurr[s.bodyB], frame.alpha);
+  let pa = a.p.xyz + qrot(a.q, s.rA);
+  let pb = b.p.xyz + qrot(b.q, s.rB);
+  let d = pb - pa;
+  let len = max(length(d), 1e-6);
+  let pitch = s.rest / COIL_TURNS;
+  let coil = (s.flags & 0xffu) == SF_SPRING && pitch > 2.4 * s.radius && pitch < 12.0 * s.radius;
+
+  var out: Inst;
+  out.p = 0.5 * (pa + pb);
+  out.q = fromUp(d / len);
+  out.dims = vec4f(s.radius, 0.5 * len, select(0.0, 3.2 * s.radius, coil), hash11(id.x));
+  out.bound = 0.5 * len + select(1.0, 4.2, coil) * s.radius;
+  let m = materials[s.material];
+  out.rg = pack2x16float(m.color.rg);
+  out.be = pack2x16float(vec2f(m.color.b, m.emissive));
+  out.surf = (u32(saturate(m.roughness) * 255.0) << 24u) | (u32(saturate(m.metalness) * 255.0) << 16u) | select(MESH_CAPSULE, MESH_COIL, coil);
+  out.body = NONE;
+  insts[at] = out;
+}

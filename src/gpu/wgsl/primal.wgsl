@@ -1,0 +1,214 @@
+#import "types"
+#import "math"
+#import "contact_rows"
+#import "joint"
+#import "spring"
+#import "tet"
+#import "solve6"
+// Algorithm 1, lines 9-20: one block solve for every body of one colour.
+//
+// f and H are gathered as 3x3 blocks. Nearly every row acts through a point of the body, so contacts, joints, springs and the
+// mouse spring all reduce to "force F and stiffness K at lever r" (see addPoint).
+
+struct Slot { color: u32, stabilize: u32 }
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read_write> poses: array<Pose>;
+@group(0) @binding(2) var<storage, read> bodies: array<Body>;
+@group(0) @binding(3) var<storage, read> manifolds: array<Manifold>;
+@group(0) @binding(4) var<storage, read> joints: array<Joint>;
+@group(0) @binding(5) var<storage, read> springs: array<Spring>;
+@group(0) @binding(6) var<storage, read> tets: array<Tet>;
+@group(0) @binding(7) var<storage, read> adjacency: array<u32>;
+@group(0) @binding(8) var<storage, read> order: array<u32>;
+@group(1) @binding(0) var<uniform> slot: Slot;
+
+var<private> forceL: vec3f;
+var<private> forceA: vec3f;
+var<private> hLL: mat3x3f;   // translation -> force
+var<private> hAL: mat3x3f;   // translation -> torque
+var<private> hAA: mat3x3f;   // rotation -> torque
+
+/// Adds force f at lever r with symmetric point stiffness k: H += [1, [r]x^T]^T k [1, [r]x^T].
+fn addPoint(r: vec3f, f: vec3f, k: mat3x3f) {
+  forceL += f;
+  forceA += cross(r, f);
+  let al = mat3x3f(cross(r, k[0]), cross(r, k[1]), cross(r, k[2]));
+  let la = transpose(al);
+  hLL += k;
+  hAL += al;
+  hAA += mat3x3f(cross(r, la[0]), cross(r, la[1]), cross(r, la[2]));
+}
+
+/// The step that would take the body being solved to its inertial target.
+var<private> toTarget: Motion;
+/// Displacement since x^t of a body, in the form of Eq. 20.
+fn motionOf(i: u32, pose: Pose) -> Motion {
+  return Motion(pose.p.xyz - bodies[i].x0p.xyz, qlog(pose.q, bodies[i].x0q));
+}
+
+fn addManifold(index: u32, i: u32, own: Motion, alpha: f32) {
+  let bodyA = manifolds[index].bodyA;
+  let bodyB = manifolds[index].bodyB;
+  let isA = bodyA == i;
+  let otherIndex = select(bodyA, bodyB, isA);
+  let other = motionOf(otherIndex, poses[otherIndex]);
+  let n = manifolds[index].n;
+  let t = tangentOf(n);
+  let basis = mat3x3f(n, t, cross(n, t));
+  let friction = manifolds[index].friction;
+  let side = select(-1.0, 1.0, isA);
+  let count = min(manifolds[index].count, 4u);
+  for (var c = 0u; c < count; c++) {
+    let contact = manifolds[index].c[c];
+    let r = select(contact.rB, contact.rA, isA);
+    let rOther = select(contact.rA, contact.rB, isA);
+    let slide = side * (own.p + cross(own.w, r) - other.p - cross(other.w, rOther));
+    let force = contactForce(contact.c0, slide * basis, vec3f(contact.lambdaN, contact.lambdaT, contact.lambdaB),
+      vec3f(contact.kN, contact.kT, contact.kB), friction, (contact.feature & CONTACT_STICK) != 0u, alpha,
+      select(contact.lambdaN, -1.0, vbdMode()), side * dot(n, toTarget.p + cross(toTarget.w, r)));
+    if (force.k.x == 0.0 && force.lambda.x == 0.0) { continue; }
+    let scaled = mat3x3f(n * force.k.x, basis[1] * force.k.y, basis[2] * force.k.z);
+    addPoint(r, -side * (basis * force.lambda), scaled * transpose(basis));
+  }
+}
+
+fn addJoint(index: u32, i: u32, pose: Pose, alpha: f32) {
+  let j = joints[index];
+  if ((j.flags & JF_BROKEN) != 0u) { return; }
+  let isA = j.bodyA == i;
+  let other = poses[select(j.bodyA, j.bodyB, isA)];
+  var frame: JointFrame;
+  if (isA) {
+    frame = jointFrame(j, pose.p.xyz, pose.q, other.p.xyz, other.q);
+  } else {
+    frame = jointFrame(j, other.p.xyz, other.q, pose.p.xyz, pose.q);
+  }
+  let side = select(-1.0, 1.0, isA);
+  // Axes that turn with A add -d to its lever arm.
+  let armA = select(frame.rA - frame.d, frame.rA, isLocked(j));
+  let lever = select(frame.rB, armA, isA);
+  let axes = jointAxes(j, frame);
+  let row = jointForce(j, frame, alpha, side * dot(frame.axes[0], toTarget.p + cross(toTarget.w, lever)), side * (toTarget.w * axes).xyz);
+
+  let lines = frame.lines;
+  let pull = lines * row.lamLin;
+  let scaled = mat3x3f(lines[0] * row.kLin.x, lines[1] * row.kLin.y, lines[2] * row.kLin.z);
+  addPoint(lever, -side * pull, scaled * transpose(lines));
+
+  forceA -= side * (axes * row.lamAng);
+  hAA += mat4x3f(axes[0] * row.kAng.x, axes[1] * row.kAng.y + axes[2] * row.kSwing, axes[2] * row.kAng.z + axes[1] * row.kSwing,
+    axes[3] * row.kAng.w) * transpose(axes);
+  hAA += diagonal(leverStiffness(pull, select(frame.rB, frame.rA, isA)) + jointAngularStiffness(j, frame, row.lamAng));
+}
+
+fn addSpring(index: u32, i: u32, pose: Pose, alpha: f32) {
+  let s = springs[index];
+  if ((s.flags & SF_BROKEN) != 0u) { return; }
+  let isA = s.bodyA == i;
+  let other = poses[select(s.bodyA, s.bodyB, isA)];
+  var f: SpringForce;
+  if (isA) {
+    f = springForce(s, pose.p.xyz, pose.q, other.p.xyz, other.q, alpha, toTarget, Motion());
+  } else {
+    f = springForce(s, other.p.xyz, other.q, pose.p.xyz, pose.q, alpha, Motion(), toTarget);
+  }
+  let side = select(-1.0, 1.0, isA);
+  let r = select(f.rB, f.rA, isA);
+  // Columns of (I - n n^T) have norm sqrt(1 - n_c^2).
+  let sideways = f.sideways * sqrt(max(vec3f(1.0) - f.n * f.n, vec3f(0.0)));
+  addPoint(r, -side * f.lambda * f.n, outer(f.n, f.n * f.k) + diagonal(sideways));
+  hAA += diagonal(leverStiffness(f.lambda * f.n, r));
+}
+
+fn addTet(index: u32, i: u32) {
+  let t = tets[index];
+  let shape = tetShape(t, poses[t.v.x].p.xyz, poses[t.v.y].p.xyz, poses[t.v.z].p.xyz, poses[t.v.w].p.xyz);
+  var corner = 0u;
+  for (var c = 1u; c < 4u; c++) { if (t.v[c] == i) { corner = c; } }
+  let g = tetGradient(t, corner);
+  let gg = dot(g, g);
+  let dj = shape.cof * g;
+  let fg = shape.f * g;
+  // det F is linear in each vertex, so the volumetric row has no second-derivative term.
+  forceL -= t.volume * (t.mu * fg + (t.k * (shape.j - 1.0) - t.mu) * dj);
+  hLL += t.volume * (diagonal(vec3f(t.mu * gg)) + outer(dj, t.k * dj));
+  if (t.damping > 0.0) {
+    // Stiffness-proportional damping; t.damping is a time in seconds. The rates are those of the Green strain, sym(F^T dF/dt),
+    // and of det F. Both vanish for rigid motion, so a falling or spinning body is not slowed down.
+    let before = tetShape(t, bodies[t.v.x].x0p.xyz, bodies[t.v.y].x0p.xyz, bodies[t.v.z].x0p.xyz, bodies[t.v.w].x0p.xyz);
+    let change = transpose(shape.f) * (shape.f - before.f);
+    let strainRate = change + transpose(change);
+    let eta = t.volume * t.damping * params.invDt;
+    forceL -= eta * (t.mu * (shape.f * (strainRate * g)) + t.k * (shape.j - before.j) * dj);
+    hLL += eta * (t.mu * (gg * (shape.f * transpose(shape.f)) + outer(fg, fg)) + outer(dj, t.k * dj));
+  }
+}
+
+/// The mouse spring: an isotropic damped spring to a world point whose force saturates at grabMaxForce.
+fn addGrab(i: u32, pose: Pose) {
+  let r = qrot(pose.q, params.grabAnchor);
+  let before = bodies[i].x0p.xyz + qrot(bodies[i].x0q, params.grabAnchor);
+  let point = pose.p.xyz + r;
+  let damp = params.grabDamping * params.invDt;
+  let f = -params.grabStiffness * (point - params.grabTarget) - damp * (point - before);
+  let scale = min(1.0, params.grabMaxForce / max(length(f), 1e-9));
+  addPoint(r, scale * f, diagonal(vec3f(scale * (params.grabStiffness + damp))));
+  hAA += diagonal(leverStiffness(scale * f, r));
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let at = order[slot.color] + gid.x;
+  if (at >= order[32u + slot.color]) { return; }
+  let i = order[64u + at];
+  let body = bodies[i];
+  let pose = poses[i];
+  let inertial = body.x0p.w * params.invDt * params.invDt;
+  let particle = (body.flags & BF_PARTICLE) != 0u;
+  let alpha = select(linkAlpha(), 0.0, slot.stabilize != 0u);
+  let alphaOfContacts = select(contactAlpha(), 0.0, slot.stabilize != 0u);
+
+  toTarget = Motion(body.yp.xyz - pose.p.xyz, vec3f(0.0));
+  forceL = inertial * toTarget.p;
+  hLL = diagonal(vec3f(inertial));
+  if (!particle) {
+    let axes = qmat(pose.q);
+    let moments = body.inertia.xyz * (params.invDt * params.invDt);
+    hAA = mat3x3f(axes[0] * moments.x, axes[1] * moments.y, axes[2] * moments.z) * transpose(axes);
+    toTarget.w = -qlog(pose.q, body.yq);
+    forceA = hAA * toTarget.w;
+  }
+
+  let own = motionOf(i, pose);
+  let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
+  for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
+    addManifold(adjacency[params.adjContactEntries + e], i, own, alphaOfContacts);
+  }
+  let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
+  for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {
+    let entry = adjacency[params.adjStaticEntries + e];
+    let index = entry & ADJ_INDEX_MASK;
+    switch (entry >> ADJ_TAG_SHIFT) {
+      case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
+      case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
+      default: { addTet(index, i); }
+    }
+  }
+  if (params.grabBody == i) { addGrab(i, pose); }
+
+  var step: Step6;
+  if (particle) {
+    step.linear = solve3(hLL, forceL);
+  } else {
+    step = solve6(hLL, hAL, hAA, forceL, forceA);
+  }
+  // Written so that NaN fails the test: a body whose system overflowed keeps its pose for this iteration, as VBD does for a
+  // block it cannot invert.
+  if (!(dot(step.linear, step.linear) + dot(step.angular, step.angular) < 1e12)) { step = Step6(); }
+
+  let next = Pose(vec4f(pose.p.xyz + step.linear, pose.p.w), select(qadd(pose.q, step.angular), pose.q, particle));
+  // Jacobi bodies may touch each other, so they write to the scratch half until the whole bucket is done (lines 22-24).
+  let scratch = arrayLength(&poses) / 2u;
+  poses[select(i, scratch + i, slot.color == JACOBI_COLOR)] = next;
+}

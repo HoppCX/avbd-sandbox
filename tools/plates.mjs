@@ -1,0 +1,47 @@
+// Takes the pictures for the index of plates: every entry of the catalogue at a telling moment, without the interface.
+//   node tools/plates.mjs [id ...]      all of them, or only the ones named
+import { mkdir, writeFile } from 'node:fs/promises';
+import { advance, settled, withApp } from './browser.mjs';
+
+const SIZE = { width: 640, height: 400 };
+const QUALITY = 0.82;
+const DEFAULT_TICK = 90;
+/** When to press the button, in ticks. */
+const MOMENTS = {
+  pile: 75, piles: 60, springs: 60, flag: 150, cards: 60, pendulum: 30, chains: 90, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 30,
+  bridge: 60, jenga: 20, demolition: 100, domino: 150, rover: 30, trebuchet: 185, drum: 150, tensegrity: 60, jelly: 80, trampoline: 70, curtain: 60,
+  ragdolls: 85, avalanche: 150, stress: 60,
+};
+/** A picture this small does not need the largest scenes, and a computer without a graphics card would take all night. */
+const MOST_BODIES = 4000;
+
+const wanted = process.argv.slice(2);
+const directory = new URL('../public/plates/', import.meta.url);
+await mkdir(directory, { recursive: true });
+
+await withApp(SIZE, async (open) => {
+  const first = await open('scene=stack');
+  const catalog = await first.evaluate(() => window.__avbd.state.catalog.value.map((d) => ({ id: d.id, options: (d.options ?? []).map((o) => ({ id: o.id, value: o.value })) })));
+  await first.close();
+  for (const { id, options } of catalog) {
+    if (wanted.length > 0 && !wanted.includes(id)) continue;
+    const start = Date.now();
+    const chosen = options.map((o) => `o.${o.id}=${o.id === 'count' ? Math.min(o.value, MOST_BODIES) : o.value}`);
+    const page = await open([`scene=${id}`, ...chosen].join('&'));
+    await page.evaluate(() => { window.__avbd.state.ui.visible.value = false; });
+    const end = await page.evaluate(() => { const world = /** @type {any} */ (window.__avbd.app.world); return world.lab ? Math.round((0.7 * world.lab.figure.def.duration) / world.params.dt) : null; });
+    await advance(page, end ?? MOMENTS[id] ?? DEFAULT_TICK);
+    await settled(page);
+    const picture = await page.evaluate(async ([{ width, height }, quality]) => {
+      const bitmap = await createImageBitmap(await window.__avbd.app.capture(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality })).arrayBuffer());
+      return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
+    }, [SIZE, QUALITY]);
+    if (page.problems.length > 0) throw new Error(`${id}: ${page.problems[0]}`);
+    await writeFile(new URL(`${id}.webp`, directory), Buffer.from(picture, 'base64'));
+    console.log(`${id} (${((Date.now() - start) / 1000).toFixed(0)} s)`);
+    await page.close();
+  }
+});

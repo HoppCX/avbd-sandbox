@@ -1,0 +1,129 @@
+import type { Vec3 } from '../../scene/types.ts';
+import type { WorldBuffers } from '../buffers.ts';
+import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { CNT, IA, PARAMS, POSE_WORDS } from '../layout.ts';
+import { wgsl } from '../shader.ts';
+import type { ManifoldSlot } from './adjacency.ts';
+import { dispatchCounted, mostManifolds } from './dispatch.ts';
+
+const RECORD_BYTES = 32;
+/** The result, the counters, and the position of one body. */
+const POSITION_AT = RECORD_BYTES + CNT.COUNT * 4;
+const SAMPLE_BYTES = POSITION_AT + 16;
+/** Readbacks in flight. When the GPU is further behind than this, samples are skipped rather than queued. */
+const RING = 4;
+
+/** One sample of the whole scene, a few frames old. */
+export interface Measurement {
+  tick: number;
+  maxPenetration: number;
+  maxJointError: number;
+  meanJointError: number;
+  kineticEnergy: number;
+  brokenJoints: number;
+  maxSpeed: number;
+  /** The counter block, indexed by CNT. */
+  counters: Uint32Array;
+  /** Position of the body given to encode(). */
+  position: Vec3;
+}
+
+/** Reduces the state of the scene to a handful of numbers on the GPU and hands them to the CPU without waiting for them. */
+export class StatsPass {
+  private readonly free: GPUBuffer[] = [];
+  private readonly staging: GPUBuffer[] = [];
+  private pending: { buffer: GPUBuffer; tick: number } | null = null;
+  private destroyed = false;
+
+  private constructor(
+    private readonly device: GPUDevice,
+    private readonly buffers: WorldBuffers,
+    private readonly kernels: Record<'ofBodies' | 'ofManifolds' | 'ofJoints' | 'ofSprings' | 'merge', GPUComputePipeline>,
+    private readonly groups: readonly [GPUBindGroup, GPUBindGroup],
+    private readonly records: GPUBuffer,
+    private readonly regions: GPUBuffer,
+  ) {}
+
+  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<StatsPass> {
+    const layout = computeLayout(device, 'stats', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']);
+    const kernel = (entryPoint: string): Promise<GPUComputePipeline> =>
+      createKernel(device, { label: `stats.${entryPoint}`, code: wgsl('stats'), entryPoint, layouts: [layout] });
+    const [ofBodies, ofManifolds, ofJoints, ofSprings, merge] = await Promise.all([
+      kernel('ofBodies'), kernel('ofManifolds'), kernel('ofJoints'), kernel('ofSprings'), kernel('merge'),
+    ]);
+    const { caps } = buffers;
+    const starts: number[] = [];
+    let next = 1; // records[0] is the result
+    for (const items of [caps.bodies, caps.manifolds, caps.joints, caps.springs]) {
+      starts.push(next);
+      next += Math.ceil(items / 64);
+    }
+    const records = device.createBuffer({ label: 'stats.records', size: next * RECORD_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const regions = device.createBuffer({ label: 'stats.regions', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(regions, 0, new Uint32Array(starts));
+    const b = buffers;
+    const group = (slot: ManifoldSlot): GPUBindGroup => bind(device, layout, [
+      b.params, regions, b.bodies, b.poses, b.velocities, b.manifolds[slot], b.joints, b.springs, b.counters, records,
+    ], 'stats');
+    return new StatsPass(device, buffers, { ofBodies, ofManifolds, ofJoints, ofSprings, merge }, [group(0), group(1)], records, regions);
+  }
+
+  /** Records a measurement of the substep whose contacts are in `slot`, unless every staging buffer is still in flight. */
+  encode(enc: GPUCommandEncoder, slot: ManifoldSlot, tick: number, follow = 0): void {
+    const buffer = this.free.pop() ?? (this.staging.length < RING ? this.addStaging() : undefined);
+    if (!buffer) return;
+    const u = this.buffers.paramWords.u;
+    const pass = enc.beginComputePass({ label: 'stats' });
+    pass.setBindGroup(0, this.groups[slot]);
+    pass.setPipeline(this.kernels.ofManifolds);
+    dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
+    for (const [kernel, items] of [
+      [this.kernels.ofBodies, u[PARAMS.bodyCount]!], [this.kernels.ofJoints, u[PARAMS.jointCount]!], [this.kernels.ofSprings, u[PARAMS.springCount]!],
+    ] as const) {
+      if (items === 0) continue;
+      pass.setPipeline(kernel);
+      pass.dispatchWorkgroups(Math.ceil(items / 64));
+    }
+    pass.setPipeline(this.kernels.merge);
+    pass.dispatchWorkgroups(1);
+    pass.end();
+    enc.copyBufferToBuffer(this.records, 0, buffer, 0, RECORD_BYTES);
+    enc.copyBufferToBuffer(this.buffers.counters, 0, buffer, RECORD_BYTES, CNT.COUNT * 4);
+    enc.copyBufferToBuffer(this.buffers.poses, follow * POSE_WORDS * 4, buffer, POSITION_AT, 16);
+    this.pending = { buffer, tick };
+  }
+
+  /** Call after the submit that contains encode(). Resolves to null when nothing was recorded or the world is gone. */
+  async collect(): Promise<Measurement | null> {
+    const { pending } = this;
+    this.pending = null;
+    if (!pending) return null;
+    const { buffer, tick } = pending;
+    try {
+      await buffer.mapAsync(GPUMapMode.READ);
+    } catch {
+      return null; // destroyed, or the device was lost
+    }
+    const bytes = buffer.getMappedRange().slice(0);
+    buffer.unmap();
+    if (this.destroyed) return null;
+    this.free.push(buffer);
+    const r = new Float32Array(bytes, 0, RECORD_BYTES / 4);
+    return {
+      tick, maxPenetration: r[0]!, maxJointError: r[1]!, meanJointError: r[3]! > 0 ? r[2]! / r[3]! : 0, kineticEnergy: r[4]!, brokenJoints: r[5]!,
+      maxSpeed: r[6]!, counters: new Uint32Array(bytes, RECORD_BYTES, CNT.COUNT),
+      position: [...new Float32Array(bytes, POSITION_AT, 3)] as Vec3,
+    };
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    for (const b of [this.records, this.regions, ...this.staging]) b.destroy();
+  }
+
+  private addStaging(): GPUBuffer {
+    const buffer = this.device.createBuffer({ label: 'stats.staging', size: SAMPLE_BYTES, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    this.staging.push(buffer);
+    return buffer;
+  }
+}

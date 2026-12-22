@@ -1,7 +1,10 @@
+# Checks every pull request and every push to main. A push to main that passes is published to GitHub Pages
+# (repository settings: Pages -> Build and deployment -> Source: GitHub Actions).
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -9,68 +12,40 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A half-finished deployment is worse than a late one.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  node:
-    name: Node suite
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Lint, unit, scene and solver checks
-        run: node tools/test.mjs
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
 
-  parity:
-    name: Parity with the authors' solver
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Build the reference solver
-        run: bash test/parity/build_reference.sh
-      - name: Compare trajectories
-        run: node test/parity/run_parity.mjs
-
-  gpu-chrome:
-    # Dawn and Tint. Tint rejects some WGSL that Naga accepts, so this is the
-    # run that catches a shader Chrome cannot compile.
-    name: GPU in headless Chrome (Dawn, SwiftShader)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - name: Backend self-test
-        run: node tools/browsertest.mjs --headless
-      - name: GPU against CPU
-        run: node tools/browsertest.mjs --headless --page=gputest
-      - name: Application shell
-        run: node tools/browsertest.mjs --headless --health
-
-  gpu-deno:
-    # wgpu and Naga, on Mesa's software Vulkan driver.
-    name: GPU under Deno (wgpu, lavapipe)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.5.6
-      - name: Install a software Vulkan driver
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
-      - name: Headless GPU suite
-        run: node tools/gputest.mjs
+      - id: deployment
+        uses: actions/deploy-pages@v5

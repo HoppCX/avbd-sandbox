@@ -1,0 +1,97 @@
+import { useSignal } from '@preact/signals';
+import type { JSX } from 'preact';
+import { useRef } from 'preact/hooks';
+import type { SceneDef } from '../scene/types.ts';
+import { useUi } from './context.ts';
+import { IconButton, Modal } from './controls.tsx';
+import { figureLabel } from './format.ts';
+import { Icon } from './icons.tsx';
+import { coarsePointer } from './media.ts';
+import { SECTIONS, filterScenes, neighbourEntry, sectionOf } from './plates.ts';
+
+/** The scene gallery, laid out as a journal's list of figures. */
+export function PlateIndex(): JSX.Element {
+  const { state, actions } = useUi();
+  const query = useSignal('');
+  const body = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const catalog = state.catalog.value;
+  const found = filterScenes(catalog, query.value);
+  const close = () => void (state.ui.overlay.value = null);
+  const open = (def: SceneDef) => {
+    close();
+    actions.loadScene(def.id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const entries = [...(body.current?.querySelectorAll<HTMLButtonElement>('.plate') ?? [])];
+    const inInput = e.target === input.current;
+    if (e.key.startsWith('Arrow') && entries.length > 0) {
+      if (inInput && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const from = entries.indexOf(document.activeElement as HTMLButtonElement);
+      if (from < 0) return entries[0]!.focus();
+      const to = neighbourEntry(entries.map((el) => el.getBoundingClientRect()), from, e.key);
+      if (to === from && e.key === 'ArrowUp') input.current?.focus();
+      else entries[to]!.focus();
+    } else if (inInput && e.key === 'Enter') {
+      if (found[0]) open(found[0]);
+    } else if (!inInput && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'Backspace' || (e.key.length === 1 && e.key !== ' '))) {
+      // Typing anywhere goes to the filter; the key itself lands there because focus moves before it is inserted.
+      input.current?.focus();
+    }
+  };
+
+  return (
+    <Modal label="Index of plates" class="index" onClose={close}>
+      <div class="page" ref={body} onKeyDown={onKeyDown}>
+        <header class="index-head">
+          <h2>Index of plates</h2>
+          <label class="filter">
+            <Icon name="search" size={20} />
+            <input ref={input} type="search" placeholder="Filter by name, number or subject" aria-label="Filter plates" autofocus={!coarsePointer.value} value={query.value} onInput={(e) => void (query.value = e.currentTarget.value)} />
+          </label>
+          <IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} />
+        </header>
+        <p class="visually-hidden" role="status">{found.length} plates</p>
+        {SECTIONS.map((section) => {
+          const scenes = found.filter((d) => sectionOf(d) === section.id);
+          if (scenes.length === 0) return null;
+          return (
+            <section key={section.id} class="index-section">
+              <div class="index-section-head">
+                <h3>{section.title}</h3>
+                <p>{section.note}</p>
+              </div>
+              <ul>
+                {scenes.map((def) => (
+                  <li key={def.id}>
+                    <button type="button" class="plate" aria-current={def.id === state.scene.value?.id ? 'true' : undefined} onClick={() => open(def)}>
+                      <Thumbnail id={def.id} label={figureLabel(def, catalog)} />
+                      <span class="plate-text">
+                        <span class="plate-title"><b>{figureLabel(def, catalog)}.</b> <i>{def.title}</i></span>
+                        <span class="plate-caption">{def.caption}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+        {found.length === 0 && <p class="index-empty">No plate matches “{query.value}”.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** An unprinted plate, with corner marks and its number, until the picture arrives over it. */
+function Thumbnail({ id, label }: { id: string; label: string }): JSX.Element {
+  const loaded = useSignal(false);
+  return (
+    <span class="thumb">
+      <span class="thumb-blank" aria-hidden="true">{label.replace(/^\D+/, '')}</span>
+      <img src={`${import.meta.env.BASE_URL}plates/${id}.webp`} alt="" loading="lazy" decoding="async" class={loaded.value ? 'is-loaded' : ''} onLoad={() => void (loaded.value = true)} />
+    </span>
+  );
+}

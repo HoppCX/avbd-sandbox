@@ -1,0 +1,207 @@
+import type { JointDesc, SceneDesc, SolverParams, SpringDesc } from '../scene/types.ts';
+import {
+  AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
+  POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
+} from './layout.ts';
+
+export interface Capacities {
+  bodies: number;
+  colliders: number;
+  planes: number;
+  joints: number;
+  springs: number;
+  tets: number;
+  pairs: number;
+  manifolds: number;
+  staticAdjacency: number;
+  /** Power of four >= colliders. */
+  bvhLeaves: number;
+  /** Power of two. */
+  hash: number;
+}
+
+export function nextPow2(n: number): number { return 2 ** Math.ceil(Math.log2(Math.max(1, n))); }
+export function nextPow4(n: number): number { return 4 ** Math.ceil(Math.log2(Math.max(1, n)) / 2 - 1e-9); }
+
+/** Total nodes of the implicit 4-ary tree: leaves first, then each coarser level, root last. */
+export function bvhNodeCount(leaves: number): number {
+  let total = 0;
+  for (let n = leaves; ; n /= 4) { total += n; if (n === 1) return total; }
+}
+
+export interface CapacityHints {
+  /**
+   * Average candidate pairs / manifolds per collider. Defaults suit dense piles of boxes: a grid of touching cubes has 13 pairs each, and the ring
+   * wall of Fig. 1 has up to 6.1 manifolds per block while it settles. Too small a plan loses contacts until larger buffers are ready, and
+   * keeps the old and the new ones in memory for that time.
+   */
+  pairsPerCollider?: number;
+  manifoldsPerCollider?: number;
+}
+
+const fitter = (maxBinding: number) => (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
+
+/** More room for what overflowed. Returns the same numbers when the device cannot bind larger buffers. */
+export function growCapacities(caps: Capacities, want: { pairs: number; manifolds: number }, maxBinding: number): Capacities {
+  const fit = fitter(maxBinding);
+  const manifolds = Math.max(caps.manifolds, fit(want.manifolds, MANIFOLD_WORDS));
+  // A single indirect dispatch reaches 65535 workgroups of 64 pairs.
+  return { ...caps, pairs: Math.max(caps.pairs, Math.min(fit(want.pairs, 2), 65535 * 64)), manifolds, hash: nextPow2(manifolds * 2) };
+}
+
+export function planCapacities(scene: SceneDesc, maxBinding: number, hints: CapacityHints = {}): Capacities {
+  const spare = scene.spawnHeadroom ?? 2048;
+  const solid = scene.colliders.filter((c) => c.shape.type !== 'plane').length;
+  const colliders = Math.max(1, solid + spare);
+  const fit = fitter(maxBinding);
+  const manifolds = fit(Math.max(1024, Math.ceil(colliders * (hints.manifoldsPerCollider ?? 7))), MANIFOLD_WORDS);
+  const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length);
+  return {
+    bodies: scene.bodies.length + spare,
+    colliders,
+    planes: Math.max(1, scene.colliders.length - solid),
+    joints, springs, tets,
+    pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 16))), 2),
+    manifolds,
+    staticAdjacency: 2 * joints + 2 * springs + 4 * tets,
+    bvhLeaves: nextPow4(colliders),
+    hash: nextPow2(manifolds * 2),
+  };
+}
+
+/** Owns every simulation buffer. Passes receive this object and bind what they need. */
+export class WorldBuffers {
+  readonly params: GPUBuffer;
+  /** 2N poses: live, then Jacobi scratch. */
+  readonly poses: GPUBuffer;
+  readonly velocities: GPUBuffer;
+  readonly bodies: GPUBuffer;
+  readonly colliders: GPUBuffer;
+  readonly planes: GPUBuffer;
+  /** Per collider, grown by the speculative margin. */
+  readonly aabbs: GPUBuffer;
+  readonly keys: GPUBuffer;
+  /** Collider index per sorted leaf. Entries past colliderCount are NONE. */
+  readonly leaves: GPUBuffer;
+  readonly keysAlt: GPUBuffer;
+  readonly leavesAlt: GPUBuffer;
+  /** Implicit 4-ary tree, see bvhNodeCount. */
+  readonly bvh: GPUBuffer;
+  /** vec2u collider indices; box-box from the front, everything else from the back. */
+  readonly pairs: GPUBuffer;
+  readonly counters: GPUBuffer;
+  readonly indirect: GPUBuffer;
+  /** Swapped every substep: [current] is written by the narrowphase, [1 - current] holds last step's warm-start data. */
+  readonly manifolds: readonly [GPUBuffer, GPUBuffer];
+  readonly hash: GPUBuffer;
+  /** [static offsets | static entries | contact offsets | contact entries | exclusion offsets | exclusion entries], word offsets in Params. */
+  readonly adjacency: GPUBuffer;
+  /** Colour per body, 2N words so that a round can read one half and write the other. */
+  readonly colors: GPUBuffer;
+  /** 64 header words (start offset of each colour), then body indices grouped by colour. */
+  readonly order: GPUBuffer;
+  readonly joints: GPUBuffer;
+  readonly springs: GPUBuffer;
+  readonly tets: GPUBuffer;
+
+  readonly paramWords = new Words(PARAMS_WORDS);
+  readonly packed: PackedScene;
+
+  constructor(readonly device: GPUDevice, readonly scene: SceneDesc, readonly caps: Capacities, params: SolverParams) {
+    const S = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+    const make = (label: string, words: number, usage: number = S): GPUBuffer => device.createBuffer({ label, size: Math.max(16, words * 4), usage });
+    const h = params.dt / params.substeps;
+    const packed = (this.packed = packScene(scene, h));
+    const n = scene.bodies.length;
+
+    this.params = make('params', PARAMS_WORDS, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
+    this.poses = make('poses', caps.bodies * 2 * POSE_WORDS);
+    this.velocities = make('velocities', caps.bodies * VELOCITY_WORDS);
+    this.bodies = make('bodies', caps.bodies * BODY_WORDS);
+    this.colliders = make('colliders', caps.colliders * COLLIDER_WORDS);
+    this.planes = make('planes', caps.planes * COLLIDER_WORDS, S | GPUBufferUsage.UNIFORM);
+    this.aabbs = make('aabbs', caps.colliders * AABB_WORDS);
+    this.keys = make('keys', caps.bvhLeaves);
+    this.leaves = make('leaves', caps.bvhLeaves);
+    this.keysAlt = make('keysAlt', caps.bvhLeaves);
+    this.leavesAlt = make('leavesAlt', caps.bvhLeaves);
+    this.bvh = make('bvh', bvhNodeCount(caps.bvhLeaves) * AABB_WORDS);
+    this.pairs = make('pairs', caps.pairs * 2);
+    this.counters = make('counters', CNT.COUNT);
+    this.indirect = make('indirect', IA.COUNT * 4, S | GPUBufferUsage.INDIRECT);
+    this.manifolds = [make('manifolds0', caps.manifolds * MANIFOLD_WORDS), make('manifolds1', caps.manifolds * MANIFOLD_WORDS)];
+    this.hash = make('hash', caps.hash);
+    this.adjacency = make('adjacency', 3 * (caps.bodies + 1) + caps.staticAdjacency + 2 * caps.manifolds + 2 * caps.joints);
+    this.colors = make('colors', caps.bodies * 2);
+    this.order = make('order', 64 + caps.bodies);
+    this.joints = make('joints', caps.joints * JOINT_WORDS);
+    this.springs = make('springs', caps.springs * SPRING_WORDS);
+    this.tets = make('tets', caps.tets * TET_WORDS);
+
+    const q = device.queue;
+    q.writeBuffer(this.poses, 0, packed.poses.f);
+    q.writeBuffer(this.velocities, 0, packed.velocities.f);
+    // Unused slots must read as dead bodies and disabled colliders.
+    const bodies = new Words(caps.bodies * BODY_WORDS);
+    bodies.f.set(packed.bodies.f);
+    for (let i = n; i < caps.bodies; i++) bodies.u[i * BODY_WORDS + BODY.flags] = BF.DEAD;
+    q.writeBuffer(this.bodies, 0, bodies.f);
+    const colliders = new Words(caps.colliders * COLLIDER_WORDS);
+    colliders.f.set(packed.colliders.f);
+    for (let i = packed.colliderCount; i < caps.colliders; i++) colliders.u[i * COLLIDER_WORDS + COLLIDER.shape] = NONE;
+    q.writeBuffer(this.colliders, 0, colliders.f);
+    q.writeBuffer(this.planes, 0, packed.planes.f);
+    q.writeBuffer(this.joints, 0, packed.joints.f);
+    q.writeBuffer(this.springs, 0, packed.springs.f);
+    q.writeBuffer(this.tets, 0, packed.tets.f);
+
+    const u = this.paramWords.u;
+    u[PARAMS.bodyCount] = n;
+    u[PARAMS.colliderCount] = packed.colliderCount;
+    u[PARAMS.planeCount] = packed.planeCount;
+    u[PARAMS.jointCount] = scene.joints.length;
+    u[PARAMS.springCount] = scene.springs.length;
+    u[PARAMS.tetCount] = packed.tetCount;
+    u[PARAMS.colorLimit] = 31;
+    u[PARAMS.pairCapacity] = caps.pairs;
+    u[PARAMS.manifoldCapacity] = caps.manifolds;
+    u[PARAMS.hashMask] = caps.hash - 1;
+    u[PARAMS.bvhLeafCount] = nextPow4(packed.colliderCount);
+    u[PARAMS.adjStaticOffsets] = 0;
+    u[PARAMS.adjStaticEntries] = caps.bodies + 1;
+    u[PARAMS.adjContactOffsets] = caps.bodies + 1 + caps.staticAdjacency;
+    u[PARAMS.adjContactEntries] = 2 * (caps.bodies + 1) + caps.staticAdjacency;
+    u[PARAMS.adjExcludeOffsets] = u[PARAMS.adjContactEntries]! + 2 * caps.manifolds;
+    u[PARAMS.adjExcludeEntries] = u[PARAMS.adjExcludeOffsets]! + caps.bodies + 1;
+    u[PARAMS.grabBody] = NONE;
+    packParams(this.paramWords, params);
+    this.uploadParams();
+    this.uploadStaticAdjacency();
+  }
+
+  uploadParams(): void {
+    this.device.queue.writeBuffer(this.params, 0, this.paramWords.f);
+  }
+
+  /** Call again after joints or springs are added at runtime, and LinkEditor.settleExclusions after that. */
+  uploadStaticAdjacency(
+    joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>[] = this.scene.joints,
+    springs: readonly Pick<SpringDesc, 'bodyA' | 'bodyB'>[] = this.scene.springs,
+    tets = this.packed.liveTets,
+  ): void {
+    const put = (at: number, words: Uint32Array): void => {
+      if (words.length > 0) this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[at]! * 4, words as Uint32Array<ArrayBuffer>);
+    };
+    const links = buildStaticAdjacency(this.caps.bodies, joints, springs, tets);
+    put(PARAMS.adjStaticOffsets, links.offsets);
+    put(PARAMS.adjStaticEntries, links.entries);
+    const exclusions = buildExclusions(this.caps.bodies, joints);
+    put(PARAMS.adjExcludeOffsets, exclusions.offsets);
+    put(PARAMS.adjExcludeEntries, exclusions.entries);
+  }
+
+  destroy(): void {
+    for (const value of Object.values(this)) if (value instanceof GPUBuffer) value.destroy();
+    this.manifolds.forEach((b) => b.destroy());
+  }
+}

@@ -1,0 +1,104 @@
+/* The page: paper, ink and one second colour. Everything else is spacing and rules.
+   --page equals the background of the 3D view (THEMES in src/render/theme.ts), so that the two are one sheet. */
+
+@font-face {
+  font-family: 'Avbd Math';
+  src: url('../fonts/avbd-math.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  --page: #f4f1ea;
+  --slip: #fbf9f4;
+  --ink: #1c1b18;
+  --ink-2: #5c5850;
+  --ink-3: #6b665c;
+  --rule: #dcd6c9;
+  --rule-strong: #b9b2a3;
+  /* Lines that are a control, such as a slider's track. */
+  --control: #8f8878;
+  --accent: #c9341a;
+  --on-accent: #fffaf3;
+  color-scheme: light;
+
+  --serif: 'Libertinus Serif', 'Linux Libertine O', 'Palatino Linotype', serif;
+  --sans: 'Libertinus Sans', 'Linux Biolinum O', Optima, sans-serif;
+  --mono: 'Libertinus Mono', ui-monospace, monospace;
+
+  /* Libertinus has a small x-height, so these run a step larger than they would in a grotesque. */
+  --t-small: 0.875rem;
+  --t-body: 0.9375rem;
+  --t-text: 1.0625rem;
+  --t-title: 1.25rem;
+
+  --edge: 20px;
+  --dock: 52px;
+  /** The height of a control under a mouse; grows for fingers. */
+  --hit: 28px;
+}
+
+:root[data-theme='night'] {
+  --page: #10172a;
+  --slip: #161e33;
+  --ink: #ece7da;
+  --ink-2: #a9a696;
+  --ink-3: #9a988c;
+  --rule: #303a54;
+  --rule-strong: #56627f;
+  --control: #6b7899;
+  --accent: #ff6b4a;
+  --on-accent: #10172a;
+  color-scheme: dark;
+}
+
+@media (pointer: coarse) {
+  :root { --hit: 40px; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; margin: 0; }
+
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 var(--t-body) / 1.4 var(--sans);
+  /* Every figure in a column has the same width, so numbers need no typewriter face. */
+  font-variant-numeric: lining-nums tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+/* Around the page while the keyboard has the scene. */
+:root:has(.aim) #view { outline: 2px solid var(--accent); outline-offset: -4px; }
+
+h1, h2, h3, p, ul, dl, dd, figure { margin: 0; padding: 0; }
+h1, h2, h3 { font: inherit; }
+ul { list-style: none; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+button:disabled { cursor: default; }
+kbd { font: inherit; }
+
+math { font-family: 'Avbd Math', 'Libertinus Math', math; font-size: 1.06em; }
+b { font-weight: 700; }
+.accent { color: var(--accent); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+::selection { background: var(--accent); color: var(--on-accent); }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+/* A slip of paper laid on the plate: heavy rule above, hairlines around, like a table float. */
+.slip { background: var(--slip); border: 1px solid var(--rule); border-top: 2px solid var(--ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

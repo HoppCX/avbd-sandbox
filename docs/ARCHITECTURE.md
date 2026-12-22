@@ -1,0 +1,326 @@
+# AVBD Sandbox: architecture and numerics
+
+A GPU-driven physics laboratory for *Augmented Vertex Block Descent* (Giles, Diaz, Yuksel, ACM TOG 44(4), Art. 90, 2025).
+Rigid bodies, particles, cloth, soft bodies, joints and springs share one solver. Everything from collision detection to
+rendering runs on the GPU through WebGPU. Equation, section and figure numbers below refer to the paper.
+
+## Ground rules
+
+- TypeScript (strict) and raw WGSL. No physics or rendering libraries. Preact only for panels.
+- Portable baseline: at most **8 storage buffers per compute stage**, workgroups of at most 256 invocations / 16 KiB, no required
+  optional features. `timestamp-query` is used when present. No subgroups.
+- WebGPU usage scopes: a buffer cannot be `read` and `rw` in the same dispatch. Indirect buffers cannot be bound `rw` in the
+  dispatch that consumes them. A non-atomic write in one invocation is only guaranteed visible to others in a *later dispatch*.
+- f32 everywhere on the GPU: never form a small number by subtracting two large ones when a displacement is available.
+- No per-frame CPU readback in the critical path. Statistics and picks come back asynchronously, a few frames late.
+- `src/gpu/wgsl/types.wgsl` and `src/gpu/layout.ts` are the memory contract. Change both together and run `tests/gpu/layout.test.ts`.
+
+## Source map
+
+| Path | Role |
+| --- | --- |
+| `src/scene/types.ts` | Scene contract, solver parameters |
+| `src/scene/builder.ts`, `src/scene/scenes/*`, `src/scene/catalog.ts` | Authoring helpers, scenes, registry |
+| `src/cpu/*` | f64 reference AVBD / VBD, plus XPBD and sequential-impulse baselines for the paper comparisons |
+| `src/gpu/{device,kernel,shader,layout,buffers}.ts` | GPU plumbing |
+| `src/gpu/passes/*` + `src/gpu/wgsl/*` | One class per pipeline stage |
+| `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback |
+| `src/render/*` | WebGPU renderer |
+| `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
+| `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
+| `tests/unit`, `tests/gpu` | Node tests; in-browser WebGPU tests (SwiftShader when there is no GPU) |
+
+## One tick
+
+For each of `substeps`, with h = dt / substeps:
+
+1. **Broadphase**: collider AABBs, Morton codes, radix sort, implicit 4-ary BVH, pair traversal.
+2. **Narrowphase**: manifolds from pairs and planes, matched to the previous step for warm starting (Sec. 3.7).
+3. **Contact adjacency**: CSR of manifolds per body.
+4. **Colouring**: incremental greedy, parallel Jacobi (Sec. 4 "Parallelization"), then bodies grouped by colour.
+5. **Init**: inertial target y (Eq. 2), adaptive initial guess, dual warm start (Eq. 19), C*(x^t) for joints, springs, tets.
+6. **Iterate**: for each colour, primal block solve; then the dual update for every constraint (Algorithm 1, lines 7-36).
+7. **Finish**: v = (x - x^t) / h (line 37), damping, breakage, display data.
+
+`poses` enters the substep as x^t. `bodies[i].x0*` still holds the *previous* substep's x^t until step 5 overwrites it, which is what
+lets the narrowphase rebuild body-local anchors for last step's contacts without storing them.
+
+`poses[i].p.w` carries the body's speculative margin for this substep. The AABB pass writes it, the narrowphase adds the two bodies'
+margins, and nothing after the narrowphase may read it.
+
+Suggested bindings that respect the limit of 8 storage buffers:
+
+| Kernel | Storage buffers |
+| --- | --- |
+| pair traversal | bvh, leaves, colliders, bodies, adjacency, pairs (rw), counters (rw) |
+| narrowphase | poses, bodies, colliders, pairs, manifolds out (rw), manifolds previous, hash, counters (rw) |
+| plane contacts | poses, bodies, colliders, planes, manifolds out (rw), manifolds previous, hash, counters (rw) |
+| primal | poses (rw), bodies, manifolds, joints, springs, tets, adjacency, order |
+| dual, one kernel per constraint type | constraints (rw), poses, bodies; joints also adjacency (rw), to end an exclusion |
+
+## Conventions
+
+- Quaternions are xyzw. Body frame = principal inertia frame at the centre of mass. Rotational difference and update: Eq. 20, 21.
+- Contacts: normal n points **from A to B**; C = [n t b]^T (pA - pB) (Eq. 15). C_n > 0 is penetration; 0 <= lambda_n < inf.
+  Force on A is -lambda dC/dxA, so it pushes A along -n.
+- `colliderA < colliderB`. Contacts with planes use A = the solid collider, B = `PLANE_BIT | planeIndex`, bodyB = the plane's body.
+- Static and kinematic bodies have mass 0 in `Body.x0p.w`, are never coloured and never solved. Kinematic poses are advanced by
+  their velocity in Init, before the iterations, so their motion enters every constraint through (x - x^t).
+- Particles have zero inertia and use the 3x3 solve. Their rotation never changes.
+
+## Solver
+
+### Primal block (Eq. 4-6, Algorithm 1 lines 9-20)
+
+For body i: f = -M/h^2 (x - y), H = M/h^2, then for every constraint row r with Jacobian J (this body's 6 components):
+
+    hard   lambda+ = clamp(k C + lambda, lo, hi)      f -= lambda+ J      H += k J^T J + diag(|col(G)|)
+    soft   f -= k C J                                 H += k J^T J + diag(|col(G)|)
+
+G is lambda+ d2C/dx2 (Eq. 17); it is replaced by the diagonal of its column norms (Sec. 3.5), so H is SPD and an LDL^T without
+pivoting is safe. Rotational inertia is R I R^T / h^2 with the current R. Update with Eq. 21.
+
+The Hessian ignores clamping by default. With `stiffnessRescaling`, a clamped row uses k~ = |(bound - lambda) / C| (Eq. 14) in H only.
+
+A row that sits on its lower bound with lambda+ <= 0 contributes no force. Whether it still contributes to H is what distinguishes the
+two options above.
+
+An open one-sided row (contact, rope, limit: no force now and lambda = 0) stays in H exactly if the way from the iterate to the inertial
+target of the body being solved would close it: C + J (y - x) > 0. Algorithm 1 keeps every open row, which brakes a body that is
+leaving. Dropping them all is worse: a body that was pushed out too far falls back through the constraint, is pushed out again, and so
+on while k grows.
+
+### Dual update (Algorithm 1 lines 26-35)
+
+    hard   lambda <- clamp(k C + lambda, lo, hi);   if lo < lambda < hi:  k <- min(kMax, k + beta |C|)
+    soft   k <- min(k*, k + beta |C|)                                      (Eq. 16)
+
+lambda is bounded to a large finite value ("Bounding the Dual Variables").
+
+### Breaking
+
+What breaks a link is a bound of its multiplier like any other in Eq. 13, on the length of the force and on that of the torque:
+
+    raw = k C + lambda,   s = max(1, |raw| / strength),   lambda+ = raw / s,   and k / s in H        linear rows and angular rows apart
+
+Primal and dual step use the same lambda+, k does not ramp while s > 1, and a link with s > 1 at the last dual update of a step is broken from the
+next step on. So a weld passes on its strength times h in the step in which it gives way, and not whatever would hold the other side. Springs,
+ropes and rods follow the same rule. The torque of a motor acts through the shaft and does not count. The kernel that breaks a joint also strikes
+its pair of bodies out of the exclusion lists, so the two collide in the next step.
+
+### Units of k and beta
+
+The paper gives beta = 10 without saying what its scenes weigh, and does not give k_start. Raw numbers cannot suit both a 2 g card and
+a 50 t ball, so stiffness is measured per row in a natural unit. `docs/NUMERICS.md` has the experiments behind the rule. The constants
+live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2, ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10,
+`heldAccelerationMin` = 3 m/s^2, `heldAccelerationMax` = 30 m/s^2, `loadTime` = 0.2 s, c = `acrossShare` = 0.05, `deepPenetration` = 0.01 m, `repairSpeed` = 0.15 m/s.
+
+Every row has a base unit S from its effective mass, constant during a step:
+
+    linear rows, contacts, springs    massScale S  = 1 / (h^2 (1/mA + 1/mB))
+    angular rows                      angScale  Sa = 1 / (h^2 (1/IA + 1/IB)),  I = mean principal moment, 1/I = 0 for bodies that do not turn
+    tetrahedra                        St = 1 / (h^2 V sum_i w_i |g_i|^2),  g_i = rest gradient of vertex i, w_i = inverse mass
+
+At the start of a step, *before* lambda is multiplied by alpha gamma, the unit of a hard row is raised by a share for what it has to hold. For
+contacts that is the load of the previous step, for links the mass m that hangs on them:
+
+    contact, all three rows           U = S + lambda_n / (ac h^2)
+
+    link                              F <- F + (|lambda_lin| - F) min(1, h / loadTime)              running mean of the force
+                                      m  = max(F / heldAccelerationMax, min(mu, F / heldAccelerationMin))
+                                      R  = |anchorA| + |anchorB|, counted only on bodies that can turn
+    locked joint, along its load      U = S + m / h^2
+    locked joint, across its load     U = S + c m / h^2 + T                  T = |lambda_lin| / R
+    other joint, linear row r         U = S + clamp(|lambda_r| / a, c m, m) / h^2 + T
+    joint, angular rows               U = Sa + m r^2 / h^2 + M / (a h^2) sqrt(Sa / S)      r = R / 2, M = running mean of |lambda_ang|
+    motor                             U = Sa + |lambda| / (a h^2) sqrt(Sa / S)
+    rope, rod                         U = S + m / h^2
+
+mu is the *carried mass* of `src/sim/carried-mass.ts`, found from masses and links alone: bodies are ranked by their distance in links from the
+nearest fixed body; from the outside in, each passes its mass and all it has received to the links one rank closer, in equal shares. A link
+within a rank gets the reduced mass of its two sides, and an island without a fixed body starts at its heaviest one, where a link with the share
+s of the total t gets s (t - s) / t. Springs, tets and contacts are not part of it. F starts at a mu. It is found again when a link is made,
+breaks or loses a body; where mu grows, F rises to at least a mu. The CPU solver sees a break at once. On the GPU, `LinkMasses` asks for the
+flags when the count of broken links in the statistics changes, so the masses follow a few frames later. A joint whose linear rows have a finite
+stiffness uses m = mu.
+
+    hard   k = min(kMax, max(kStart U, min(gamma k, cap U)))          cap = contactWarmCap or jointWarmCap
+    soft   k = min(k*, max(kStart S, gamma k))                        springs, tets (k* = lambda_Lame)
+    joint rows of finite stiffness   k = k*                           Sa ignores the lever arm of what hangs on the joint, too small to ramp from
+
+A joint is *locked* if all three linear rows are hard. Its error d = pA - pB needs no frame, so its rows are fixed in the world for the
+whole step: n = lambda_lin / |lambda_lin| of the last step and two directions across it that share one stiffness, K = k_across I +
+(k_along - k_across) n n^T. When n turns, K is carried over as a tensor (k_along' = n'^T K n', the trace is kept). Why all this:
+docs/NUMERICS.md, "Loaded chains".
+
+During the iterations (Eq. 12, 16) none of this enters:
+
+    k <- min(kMax, k* or infinity, k + beta S |C| / L)                 S, Sa or St of the row; only while lambda is inside its bounds
+
+A link that starts at m / h^2 is off by g h^2 = 2.7 mm at 60 Hz before the multiplier takes over, whatever the masses. A contact is off by ten times that; it
+would otherwise answer the load of an impact with a stiffness that outlives it. Both friction
+rows of a contact share one stiffness, ramped with |(C_t, C_b)| while the contact sticks. In VBD mode hard rows use `vbdStiffness`, soft
+rows k*, and lambda = 0, alpha = 0.
+
+### Regularisation (Eq. 18)
+
+C(x) = C*(x) - alpha C*(x^t). For the limits of joints and for ropes only the *violated* part of C*(x^t) is regularised. A contact also
+regularises errors inside the slop band, down to -contactSlop. A real gap is kept in full, otherwise speculative contacts would brake
+bodies before they touch. Without the slop band the correction of a resting contact switches between 1 - alpha and all of the error as
+the sign of the error changes. Hardly visible at alpha = 0.99, but at 0.95 the card tower walks apart.
+
+Joints, ropes and rods use `alpha` = 0.95 as in Table 2. Contacts use `contactAlpha` = 0.99: at 0.95 light bodies under heavy ones slowly
+rock themselves apart once anything breaks their symmetry (docs/NUMERICS.md). Each also scales the warm start of its own multipliers.
+
+A penetration deeper than `deepPenetration` = 10 mm is not that of a contact at rest but what an impact has left. The part beyond is regularised
+with `alpha`, so it is repaired by 5% per step instead of 1%, but at most `repairSpeed` = 0.15 m/s faster than otherwise. With a = contactAlpha:
+
+    C0'_n = c0_n - a max(-contactSlop, c0_n) + min(repairSpeed h, (a - min(a, alpha)) max(0, c0_n - deepPenetration))
+
+### Contacts
+
+First-order Taylor expansion about x^t (Sec. 4 "Approximating Constraints"):
+
+    C(x) = C0' + J_A (x_A - x_A^t) + J_B (x_B - x_B^t),   J_A = [d, rA x d],  J_B = [-d, -(rB x d)]   for d in n, t, b
+
+with C0'_n from "Regularisation", C0'_tb = (1 - contactAlpha) c0_tb and c0_n = depth - contactSlop. Second-order terms are dropped.
+
+Friction: |lambda_tb| <= mu lambda_n (vector clamp). mu = mu_s if the contact was sticking when the step began (new contacts are), else mu_d.
+Three details matter for accuracy:
+
+- Sticking is decided once per step, by the last dual update of the main solve: it sticks if the force was not clamped there. Earlier
+  iterations do not know the normal force yet and would release a box resting between the two friction angles.
+- In the primal step the bound uses the lambda_n of the last dual update (or the warm start), not lambda_n+. The dual step uses the new one.
+- When the force is clamped, the friction rows enter H with min(k_t, mu lambda_n / |(C_t, C_b)|), the secant stiffness of the clamped
+  force. With the full k_t a sliding block needs dozens of iterations to feel its friction; with this it stops within 0.1% of the exact
+  distance after 4. `stiffnessRescaling` uses Eq. 14 here instead.
+
+A contact that was sticking at the end of the previous step keeps its accumulated slip (C*_t, C*_b), so static friction does not drift
+(Sec. 3.3). The slip is carried as a world vector into the new c0_tb while the anchors are always fresh: old body-local anchors would
+make a rolling ball or capsule climb its own contact point. A sliding contact starts with c0_tb = 0. The warm-started force is carried as
+a world vector too, and both are re-expressed in the new basis.
+
+Contacts are generated speculatively for gaps up to a margin that covers this substep's relative motion, so fast bodies do not tunnel.
+
+### Joints
+
+World frames F_A = q_A * frameA, F_B = q_B * frameB with axes a_x, a_y, a_z of F_A; anchors pA, pB; d = pA - pB.
+
+| Rows | C* | Jacobian |
+| --- | --- | --- |
+| linear i | a_i . d | A: [a_i, (rA - d) x a_i], B: [-a_i, -(rB x a_i)] |
+| linear, locked joint | e_i . d with e_i fixed in the world, see "Units of k and beta" | A: [e_i, rA x e_i], B: [-e_i, -(rB x e_i)] |
+| fixed i | a_i . qdiff(F_A, F_B) | A: [0, a_i], B: [0, -a_i] |
+| hinge y, z | a_i . (x_B x x_A) with x_B, x_A the hinge axes | A: [0, a_i], B: [0, -a_i] |
+| hinge limit, x | twist angle phi of B relative to A; inequality on lo / hi | A: [0, -w], B: [0, w], w = (x_A + x_B) / (1 + x_A . x_B) |
+| hinge motor, w | (phi - phi^t) - speed h, abs(lambda) <= maxTorque, never regularised | same as the limit |
+| cone swing, y and z | tilt vector t = angle(x_A, x_B) u, u = normalize(x_A x x_B), in the axes a_y, a_z; abs(t) <= swing | exact gradient of t . a_y and t . a_z |
+| cone twist, x | twist of B relative to A after removing swing, inequality | same w as the hinge limit |
+
+The travel of a slider is the position of B along a_x, the *negative* of C*_0, so `sliderLimit` [lo, hi] bounds C*_0 to [-hi, -lo]. A limit
+with two ends is one row: the end nearer to the value at x^t is active for the whole step. phi is wrapped about the middle of its range.
+
+The two swing rows share a vector multiplier. With raw = k t + lambda, Eq. 13 becomes the projection lambda+ = raw max(0, 1 - k swing / |raw|).
+A scalar multiplier along u fails: u flips where the axes align, and the force left over from an impact then throws the limb from side to side.
+
+lamLin / kLin / c0Lin hold the linear rows (of a locked joint: lamLin in world axes, kLin = along, across, across, and the load direction n in
+lamLin.w, kLin.w, c0Lin.w); `mass` holds mu, and since hard rows have no k*, `stiffLin` and `stiffAng` hold their running means F and M (of a rope or
+rod: `stiffness` mu, `damping` F); lamAng.xyz / kAng.xyz the angular rows in the slots named above; lamAng.w / kAng.w the motor.
+Joints evaluate C* at the current iterate, not by Taylor expansion. Locked linear rows add the geometric-stiffness diagonal from
+d2(R r)/dtheta2 = 1/2 (theta (theta . r) - r |theta|^2), which long tensioned chains need.
+
+### Springs, ropes, rods
+
+C* = |pA - pB| - rest, n = d / |d|. `spring`: soft row, damping adds c/h n n^T to H and the matching force from x - x^t. `rod`: hard row.
+The damping force acts along n only. `rope`: hard row with lambda >= 0 (tension only; positive C means too long). Geometric stiffness lambda/|d| (I - n n^T) enters through its diagonal.
+
+### Tetrahedra
+
+Stable Neo-Hookean: E = V [mu/2 (|F|^2 - 3) + lambda/2 (det F - 1 - mu/lambda)^2]. The deviatoric part is an ordinary energy. The volumetric
+part is a finite-stiffness row on det F and uses the Eq. 16 ramp, in the form k (det F - 1) - mu, which leaves the rest shape free of stress at
+every k and equals the energy above once k = lambda. The 3x3 vertex block is mu V |g|^2 I + k V (dJ/dx)(dJ/dx)^T, always SPD.
+
+`damping` is a time in seconds and scales the stiffness. It acts on the change since x^t of the Green strain, sym(F^T dF), and of det F, not
+on the vertex displacements as in VBD, which would also brake bodies that merely fall. With a = (F^T dF + dF^T F) g:
+
+    f -= V (damping / h) (mu F a + k (cof F : dF) dJ/dx)
+    H += V (damping / h) (mu (|g|^2 F F^T + (F g)(F g)^T) + k (dJ/dx)(dJ/dx)^T)
+
+### Inertial target, initial guess, velocities
+
+- y (angular) = exp(h w') q^t with the exact exponential, and w = log(q (q^t)^-1) / h with the exact logarithm. The first-order forms of
+  Eq. 20 and 21 lose 0.35% of the spin per step at 10 rad/s. They remain in use inside the iterations.
+- w' is w after a step of free rotation, J w' + h/2 w' x J w' = J w - h/2 w x J w in the body frame, solved with three Newton steps
+  (`src/cpu/gyro.ts`). Without it thrown bodies neither tumble nor precess.
+- Initial guess x = x^t + h v + h^2 s g with s = smoothstep(clamp((v - v_prev) . g / (h |g|^2), 0, 1)). VBD uses the clamped ratio itself,
+  whose kink at 0 feeds the noise of resting bodies back into them.
+- Post-stabilisation: the main solve runs with alpha = 1, velocities are taken, then one primal sweep with alpha = 0 and no dual update.
+
+### Colouring
+
+Priority = hash(body index) rather than the raw index, which shortens dependency chains. Each round, a body whose colour clashes with a
+higher-priority neighbour takes the lowest colour not used by higher-priority neighbours. Colours persist between steps. After the rounds,
+bodies still in conflict, or with colour >= `colorLimit`, go to the Jacobi bucket (colour 31), whose results are written to the scratch half
+of `poses` and copied back after the whole bucket is solved, as the paper's double buffering does. Every other colour updates in place.
+
+`colorLimit` is the largest number of colours needed in the last 16 ticks plus 2, since each one costs a dispatch per iteration whether it is used
+or not. In the first 16 ticks it is 4 above, and 31 until two counts are known.
+
+### Dispatches
+
+A tick has substeps x iterations x (colorLimit + 2) primal dispatches, so in small scenes their number counts and not their size. Browsers check
+every indirect dispatch with a dispatch of their own. Where the CPU knows that no more than 32 workgroups can be needed (`passes/dispatch.ts`: up
+to 2048 bodies, some 60 colliders for contacts), it sends them all and the surplus returns at once. Larger scenes use the counts found
+by the GPU. In the settled trebuchet (4 substeps of 10 iterations) this left 487 direct dispatches per tick of 146 direct and 445 indirect ones.
+
+## Broadphase tree
+
+Colliders sorted by 30-bit Morton code of their centre form the leaves of a complete 4-ary tree: level 0 is `bvhLeafCount` leaf boxes, node j
+of level l+1 bounds nodes 4j..4j+3 of level l, the root is last. It is a linear BVH (the paper cites LBVH, Lauterbach et al. 2009) whose topology
+is implicit: no parent pointers, one dispatch per level, no cross-workgroup atomics ordering, and stackless traversal by index arithmetic.
+Padding leaves hold an inverted box and `leaves[i] = NONE`. Nodes are `Aabb`.
+
+Planes are not in the tree. Every collider is tested against every plane in the narrowphase.
+
+Pairs (i, j), i < j, are emitted when the AABBs overlap, at least one body is dynamic, bodies differ, families differ or are zero, and
+group/mask agree both ways, and the bodies are not in each other's exclusion list (the exclusion CSR in the adjacency buffer: every joint
+without `collide`, as long as it holds). The CPU builds these lists from all joints and the GPU, which alone knows what is broken, strikes entries
+out (`exclusions.wgsl`). The narrowphase receives only pairs worth testing.
+
+## Render data
+
+`VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
+Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube).
+
+`Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, pad.
+
+The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on 120 Hz and faster displays.
+
+The internal picture has the resolution of the canvas times `renderScale`, but at most 6 million pixels unless `renderScale` is above 1 (`internalSize` in
+`src/render/math.ts`). With 4x antialiasing it takes about 90 bytes per pixel, or 155 with traced lighting, plus 50 MB for the shadow cascades that traced
+lighting does without. If the memory does not suffice, the renderer goes on with half the pixels and calls `Renderer.onShortage`.
+
+### Traced lighting
+
+`ViewSettings.lighting = 'traced'` replaces shadow maps and screen-space occlusion by rays (`src/render/traced.ts`, `trace-scene.ts`,
+`wgsl/trace_*.wgsl`). Worlds without a tree (`bvh: null`) keep the raster path.
+
+- Rays meet what is drawn, where it is drawn. Every visual, spring and surface triangle gets a 48 B record per frame at its interpolated pose.
+  From the broadphase the renderer takes only the order of the leaves; it refits boxes of its own over the records. Whatever has no collider of
+  its shape (cylinders, tori, decoration, springs, cloth, skins) goes to a second, smaller tree, sorted every 40 frames and refitted every frame.
+- A pixel's sun ray points to a random place on the sun's disc. A sky ray is cosine-distributed with a uniformly random length up to `skyReach`,
+  so the chance that an occluder at distance t counts falls linearly from 1 to 0. The ground plane is intersected analytically.
+- Averages follow the surface (record now, record then), not the screen, and are as long as the light allows: every box carries how far its content
+  moved, every ray reports the fastest one it met, and that caps the number of earlier rays that count.
+- Filters reach as far as the penumbra is wide (distance of the caster times the size of the sun) and retreat as rays add up. After 250 rays per
+  pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`. `FrameInput.still` tells that nothing
+  moves, which allows four times as many rays per frame.
+
+## Testing
+
+- `npm test`: Node. Maths, collision, CPU solvers against analytic results, scene validity.
+- `npm run test:gpu`: each pass in a real WebGPU device, compared with a brute-force or CPU reference; whole-engine scenes against the CPU solver.
+- `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device. With a directory and
+  `"scene=wall@60,200"` it takes pictures instead. `node tools/plates.mjs [id ...]` renews the thumbnails in `public/plates`.
+- `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.
+- Statistical, not bitwise, agreement between GPU and CPU: atomics make constraint order vary between runs.

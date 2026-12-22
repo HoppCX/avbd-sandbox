@@ -1,0 +1,131 @@
+// What the app, UI and renderer may rely on, whichever solver is running underneath.
+import type { MaterialDesc, SceneDesc, SolverParams, SpawnSpec, Vec3 } from '../scene/types.ts';
+
+/** GPU resources the renderer draws from. Everything here is read-only for the renderer. */
+export interface RenderWorld {
+  /** Bumped when any buffer below is replaced; the renderer then rebuilds bind groups. */
+  readonly generation: number;
+  /** Pose[] (32 B each) at the start and end of the latest tick, for interpolation. */
+  readonly posesPrev: GPUBuffer;
+  readonly posesCurr: GPUBuffer;
+  readonly bodyCapacity: number;
+  /** Body[] (wgsl types), for BF_DEAD and masses. */
+  readonly bodies: GPUBuffer;
+  /** VisualInstance[], see docs/ARCHITECTURE.md "Render data". */
+  readonly visuals: GPUBuffer;
+  readonly visualCount: number;
+  /** Material[], see the same section. */
+  readonly materials: GPUBuffer;
+  readonly materialCount: number;
+  /** Per body vec4f: speed (m/s), load (contact + joint force / weight), solver colour, constraint error (m). */
+  readonly bodyInfo: GPUBuffer;
+  readonly surfaces: readonly RenderSurface[];
+  /** Spring[]; drawn when radius > 0 and not broken. */
+  readonly springs: GPUBuffer | null;
+  readonly springCount: number;
+  /** Latest contacts, for the overlay. Null in worlds that do not have them. */
+  readonly contacts: { manifolds: GPUBuffer; counters: GPUBuffer } | null;
+  /** Joint[], for the joint overlay. Omit or null when the world has none. */
+  readonly joints?: { readonly buffer: GPUBuffer; readonly count: number } | null;
+  /** Broadphase tree, for the ray-traced lighting mode and the BVH overlay. */
+  readonly bvh: { nodes: GPUBuffer; leaves: GPUBuffer; colliders: GPUBuffer; leafCount: number; colliderCount: number } | null;
+  /** Height of the visible ground plane, or null for none. */
+  readonly groundY: number | null;
+}
+
+export interface RenderSurface {
+  /** Triples of body indices, u32. */
+  readonly triangles: GPUBuffer;
+  readonly triangleCount: number;
+  /** Three spring indices per triangle, or null. */
+  readonly tearSprings: GPUBuffer | null;
+  readonly uvs: GPUBuffer | null;
+  readonly material: number;
+  readonly doubleSided: boolean;
+}
+
+export interface PickHit {
+  body: number;
+  /** -1 when the ray hit the skin of a cloth or soft body; `body` is then the nearest vertex. */
+  collider: number;
+  point: Vec3;
+  normal: Vec3;
+  distance: number;
+  /** Hit point in the body frame. */
+  local: Vec3;
+  dynamic: boolean;
+}
+
+export type FieldKind = 'blast' | 'attract' | 'vortex' | 'wind';
+export interface FieldEvent {
+  kind: FieldKind;
+  center: Vec3;
+  radius: number;
+  /** Velocity change at the centre, m/s (mass independent). */
+  strength: number;
+  direction?: Vec3;
+}
+
+export interface SimStats {
+  tick: number;
+  bodies: number;
+  manifolds: number;
+  contacts: number;
+  pairs: number;
+  colors: number;
+  jacobiBodies: number;
+  /** Set when a buffer filled up and work was skipped. */
+  overflow: boolean;
+  /** Metres. */
+  maxPenetration: number;
+  maxJointError: number;
+  meanJointError: number;
+  kineticEnergy: number;
+  brokenJoints: number;
+  /** GPU milliseconds per phase of the latest measured tick; null without timestamp queries. */
+  gpu: Partial<Record<GpuPhase, number>> | null;
+  /** Lab only: milliseconds of processor time per tick, all solvers together. */
+  cpuMs?: number;
+}
+
+export type GpuPhase = 'broadphase' | 'narrowphase' | 'coloring' | 'init' | 'primal' | 'dual' | 'finish';
+
+/** Things a world may be unable to do. */
+export type SimOperation = 'spawn' | 'addMaterial' | 'remove' | 'field' | 'cut' | 'link' | 'setMotorSpeed';
+
+export interface SimWorld {
+  /** Operations this world does not offer; calling one throws. Absent when it offers all of them. */
+  readonly unsupported?: ReadonlySet<SimOperation>;
+  readonly scene: SceneDesc;
+  readonly render: RenderWorld;
+  readonly params: Readonly<SolverParams>;
+  /** Live dynamic bodies. */
+  readonly bodyCount: number;
+  readonly stats: SimStats;
+  /** Where scene.follow was when `stats` was measured. */
+  readonly followed?: Vec3 | null;
+  setParams(patch: Partial<SolverParams>): void;
+  /** Records and submits one tick (params.substeps substeps). */
+  step(): void;
+  pick(origin: Vec3, direction: Vec3): Promise<PickHit | null>;
+  /** Soft spring between a point on a body and a world target. */
+  grab(body: number, local: Vec3, target: Vec3): void;
+  moveGrab(target: Vec3): void;
+  releaseGrab(): void;
+  /** Returns the body index. Recycles the oldest spawned body when headroom runs out. */
+  spawn(spec: SpawnSpec): number;
+  addMaterial(material: MaterialDesc): number;
+  remove(body: number): void;
+  field(event: FieldEvent): void;
+  /** Breaks springs and joints whose segment crosses the triangle (a, b, c). */
+  cut(a: Vec3, b: Vec3, c: Vec3): void;
+  /** Joins two picked points; null for b anchors a to the world. Returns the joint or spring index, -1 if full or pointless. */
+  link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number;
+  setMotorSpeed(joint: number, speed: number): void;
+  setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
+  /** Brings render.bvh up to the latest poses. Call before frames that trace rays or draw the tree. Absent where there is no tree. */
+  refreshTree?(): void;
+  /** Tests and tools only: waits for the GPU and copies the state back. */
+  readState(): Promise<{ poses: Float32Array; velocities: Float32Array }>;
+  destroy(): void;
+}
