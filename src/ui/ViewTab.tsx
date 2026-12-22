@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import type { ColorMode, ViewSettings } from '../render/types.ts';
-import type { ColorLegend } from '../app/state.ts';
+import { effectiveView, type ColorLegend } from '../app/state.ts';
 import { CaptureButtons } from './Colophon.tsx';
 import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider, type Choice } from './controls.tsx';
@@ -30,9 +30,11 @@ const EXPOSURE = logScale(0.25, 4);
 
 export function ViewTab(): JSX.Element {
   const { state, actions } = useUi();
-  const view = state.view.value;
+  const view = effectiveView(state);
+  /** The solvers of a figure run on the processor and have none of this. */
+  const lab = state.lab.value !== null;
   const toggles = (list: readonly [Toggle, string][]) => list.map(([key, label]) => (
-    <Check key={key} label={label} checked={view[key]} onChange={(v) => actions.setView(key, v)} />
+    <Check key={key} label={label} checked={view[key]} disabled={lab && (key === 'overlayContacts' || key === 'overlayBvh')} onChange={(v) => actions.setView(key, v)} />
   ));
   return (
     <div class="scroll">
@@ -43,10 +45,10 @@ export function ViewTab(): JSX.Element {
         </div>
         <div class="setting">
           <h3>Lighting</h3>
-          <Choices label="Lighting" value={view.lighting} choices={[{ value: 'raster', label: 'Raster' }, { value: 'traced', label: 'Ray traced' }]} onChange={(v) => actions.setView('lighting', v)} />
+          <Choices label="Lighting" value={view.lighting} choices={[{ value: 'raster', label: 'Raster' }, { value: 'traced', label: 'Ray traced', disabled: lab }]} onChange={(v) => actions.setView('lighting', v)} />
         </div>
         <p class="aside">
-          {view.lighting === 'traced'
+          {lab ? 'Figures with several solvers run on the processor, so there is no collision tree on the GPU to trace rays through.' : view.lighting === 'traced'
             ? 'Sun shadows and ambient occlusion follow rays through the solver\u2019s own collision tree, as in the paper. Slower.'
             : 'Shadow map and screen-space occlusion. Fast on any GPU.'}
         </p>
@@ -54,7 +56,7 @@ export function ViewTab(): JSX.Element {
 
       <section class="section">
         <h3>Colour by</h3>
-        <Choices label="Colour by" value={view.colorMode} choices={COLOUR_MODES} onChange={(v) => actions.setView('colorMode', v)} />
+        <Choices label="Colour by" value={view.colorMode} choices={COLOUR_MODES.map((c) => ({ ...c, disabled: lab && c.value === 'solver-color' }))} onChange={(v) => actions.setView('colorMode', v)} />
         <p class="aside">{COLOUR_NOTES[view.colorMode]}</p>
         {view.colorMode !== 'material' && state.legend.value && <Legend legend={state.legend.value} />}
       </section>
@@ -77,7 +79,7 @@ export function ViewTab(): JSX.Element {
           <Slider label="Exposure" value={view.exposure} scale={EXPOSURE} mark={1} onChange={(v) => actions.setView('exposure', v)} />
           <NumberField label="Exposure" value={view.exposure} scale={EXPOSURE} unit="×" onChange={(v) => actions.setView('exposure', v)} />
         </div>
-        <button type="button" class="link" onClick={() => actions.resetCamera()}>Return the camera</button>
+        <button type="button" class="link" onClick={() => actions.resetCamera()}>Return the view</button>
       </section>
 
       {narrow.value && (

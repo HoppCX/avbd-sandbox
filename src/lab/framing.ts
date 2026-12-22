@@ -190,23 +190,35 @@ export interface LabelSpot {
   visible: boolean;
 }
 
-/**
- * Projects each box and returns the middle of its lower edge on screen. Spots move down by up to `reach` pixels to line up with the
- * lowest one, so that the sub-captions of a row seen from an angle still read as a line of text.
- */
-export function underBoxes(boxes: readonly Box[], camera: CameraState, port: Viewport, reach = 0): LabelSpot[] {
+/** What each box covers of the window, or null if it reaches behind the eye. */
+export function onScreen(boxes: readonly Box[], camera: CameraState, port: Viewport): (Rect | null)[] {
   const frame = cameraFrame(camera, port.width / port.height);
-  const spots = boxes.map((box): LabelSpot => {
-    let left = Infinity, right = -Infinity, bottom = -Infinity, front = true;
+  return boxes.map((box) => {
+    const r: Rect = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
     for (const p of corners(box)) {
       const c = transformPoint(frame.viewProj, p);
-      if (c[3] <= frame.near) { front = false; continue; }
+      if (c[3] <= frame.near) return null;
       const x = (c[0] / c[3] * 0.5 + 0.5) * port.width, y = (0.5 - c[1] / c[3] * 0.5) * port.height;
-      left = Math.min(left, x); right = Math.max(right, x); bottom = Math.max(bottom, y);
+      r.left = Math.min(r.left, x); r.right = Math.max(r.right, x); r.top = Math.min(r.top, y); r.bottom = Math.max(r.bottom, y);
     }
-    if (!front) return { x: 0, y: 0, visible: false };
-    const x = (left + right) / 2;
-    return { x, y: bottom, visible: x > 0 && x < port.width && bottom > 0 && bottom < port.height };
+    return r;
+  });
+}
+
+export const union = (rects: readonly Rect[]): Rect => rects.reduce(
+  (a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }),
+  { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
+);
+
+/**
+ * The middle of each box's lower edge on screen. Spots move down by up to `reach` pixels to line up with the lowest one, so that the
+ * sub-captions of a row seen from an angle still read as a line of text.
+ */
+export function underBoxes(boxes: readonly Box[], camera: CameraState, port: Viewport, reach = 0): LabelSpot[] {
+  const spots = onScreen(boxes, camera, port).map((r): LabelSpot => {
+    if (!r) return { x: 0, y: 0, visible: false };
+    const x = (r.left + r.right) / 2;
+    return { x, y: r.bottom, visible: x > 0 && x < port.width && r.bottom > 0 && r.bottom < port.height };
   });
   const baseline = spots.reduce((y, s) => (s.visible ? Math.max(y, s.y) : y), -Infinity);
   return spots.map((s) => (s.visible ? { ...s, y: Math.min(baseline, s.y + reach) } : s));

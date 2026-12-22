@@ -56,7 +56,7 @@ Suggested bindings that respect the limit of 8 storage buffers:
 | narrowphase | poses, bodies, colliders, pairs, manifolds out (rw), manifolds previous, hash, counters (rw) |
 | plane contacts | poses, bodies, colliders, planes, manifolds out (rw), manifolds previous, hash, counters (rw) |
 | primal | poses (rw), bodies, manifolds, joints, springs, tets, adjacency, order |
-| dual, one kernel per constraint type | constraints (rw), poses, bodies |
+| dual, one kernel per constraint type | constraints (rw), poses, bodies; joints also adjacency (rw), to end an exclusion |
 
 ## Conventions
 
@@ -97,12 +97,23 @@ on while k grows.
 
 lambda is bounded to a large finite value ("Bounding the Dual Variables").
 
+### Breaking
+
+What breaks a link is a bound of its multiplier like any other in Eq. 13, on the length of the force and on that of the torque:
+
+    raw = k C + lambda,   s = max(1, |raw| / strength),   lambda+ = raw / s,   and k / s in H        linear rows and angular rows apart
+
+Primal and dual step use the same lambda+, k does not ramp while s > 1, and a link with s > 1 at the last dual update of a step is broken from the
+next step on. So a weld passes on its strength times h in the step in which it gives way, and not whatever would hold the other side. Springs,
+ropes and rods follow the same rule. The torque of a motor acts through the shaft and does not count. The kernel that breaks a joint also strikes
+its pair of bodies out of the exclusion lists, so the two collide in the next step.
+
 ### Units of k and beta
 
 The paper gives beta = 10 without saying what its scenes weigh, and does not give k_start. Raw numbers cannot suit both a 2 g card and
 a 50 t ball, so stiffness is measured per row in a natural unit. `docs/NUMERICS.md` has the experiments behind the rule. The constants
 live in `NUMERICS` (`src/sim/defaults.ts`): a = `refAcceleration` = 10 m/s^2, ac = `contactRefAcceleration` = 100 m/s^2, L = `rampLength` = 1, `contactWarmCap` = 3, `jointWarmCap` = 10,
-`heldAccelerationMin` = 3 m/s^2, `heldAccelerationMax` = 30 m/s^2, `loadTime` = 0.2 s, c = `acrossShare` = 0.05.
+`heldAccelerationMin` = 3 m/s^2, `heldAccelerationMax` = 30 m/s^2, `loadTime` = 0.2 s, c = `acrossShare` = 0.05, `deepPenetration` = 0.01 m, `repairSpeed` = 0.15 m/s.
 
 Every row has a base unit S from its effective mass, constant during a step:
 
@@ -161,13 +172,18 @@ the sign of the error changes. Hardly visible at alpha = 0.99, but at 0.95 the c
 Joints, ropes and rods use `alpha` = 0.95 as in Table 2. Contacts use `contactAlpha` = 0.99: at 0.95 light bodies under heavy ones slowly
 rock themselves apart once anything breaks their symmetry (docs/NUMERICS.md). Each also scales the warm start of its own multipliers.
 
+A penetration deeper than `deepPenetration` = 10 mm is not that of a contact at rest but what an impact has left. The part beyond is regularised
+with `alpha`, so it is repaired by 5% per step instead of 1%, but at most `repairSpeed` = 0.15 m/s faster than otherwise. With a = contactAlpha:
+
+    C0'_n = c0_n - a max(-contactSlop, c0_n) + min(repairSpeed h, (a - min(a, alpha)) max(0, c0_n - deepPenetration))
+
 ### Contacts
 
 First-order Taylor expansion about x^t (Sec. 4 "Approximating Constraints"):
 
     C(x) = C0' + J_A (x_A - x_A^t) + J_B (x_B - x_B^t),   J_A = [d, rA x d],  J_B = [-d, -(rB x d)]   for d in n, t, b
 
-with C0'_n = c0_n - alpha max(-contactSlop, c0_n), C0'_tb = (1 - alpha) c0_tb and c0_n = depth - contactSlop. Second-order terms are dropped.
+with C0'_n from "Regularisation", C0'_tb = (1 - contactAlpha) c0_tb and c0_n = depth - contactSlop. Second-order terms are dropped.
 
 Friction: |lambda_tb| <= mu lambda_n (vector clamp). mu = mu_s if the contact was sticking when the step began (new contacts are), else mu_d.
 Three details matter for accuracy:
@@ -247,6 +263,16 @@ higher-priority neighbour takes the lowest colour not used by higher-priority ne
 bodies still in conflict, or with colour >= `colorLimit`, go to the Jacobi bucket (colour 31), whose results are written to the scratch half
 of `poses` and copied back after the whole bucket is solved, as the paper's double buffering does. Every other colour updates in place.
 
+`colorLimit` is the largest number of colours needed in the last 16 ticks plus 2, since each one costs a dispatch per iteration whether it is used
+or not. In the first 16 ticks it is 4 above, and 31 until two counts are known.
+
+### Dispatches
+
+A tick has substeps x iterations x (colorLimit + 2) primal dispatches, so in small scenes their number counts and not their size. Browsers check
+every indirect dispatch with a dispatch of their own. Where the CPU knows that no more than 32 workgroups can be needed (`passes/dispatch.ts`: up
+to 2048 bodies, some 60 colliders for contacts), it sends them all and the surplus returns at once. Larger scenes use the counts found
+by the GPU. In the settled trebuchet (4 substeps of 10 iterations) this left 487 direct dispatches per tick of 146 direct and 445 indirect ones.
+
 ## Broadphase tree
 
 Colliders sorted by 30-bit Morton code of their centre form the leaves of a complete 4-ary tree: level 0 is `bvhLeafCount` leaf boxes, node j
@@ -258,7 +284,8 @@ Planes are not in the tree. Every collider is tested against every plane in the 
 
 Pairs (i, j), i < j, are emitted when the AABBs overlap, at least one body is dynamic, bodies differ, families differ or are zero, and
 group/mask agree both ways, and the bodies are not in each other's exclusion list (the exclusion CSR in the adjacency buffer: every joint
-without `collide`). The narrowphase receives only pairs worth testing.
+without `collide`, as long as it holds). The CPU builds these lists from all joints and the GPU, which alone knows what is broken, strikes entries
+out (`exclusions.wgsl`). The narrowphase receives only pairs worth testing.
 
 ## Render data
 
@@ -268,6 +295,10 @@ Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents;
 `Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, pad.
 
 The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on 120 Hz and faster displays.
+
+The internal picture has the resolution of the canvas times `renderScale`, but at most 6 million pixels unless `renderScale` is above 1 (`internalSize` in
+`src/render/math.ts`). With 4x antialiasing it takes about 90 bytes per pixel, or 155 with traced lighting, plus 50 MB for the shadow cascades that traced
+lighting does without. If the memory does not suffice, the renderer goes on with half the pixels and calls `Renderer.onShortage`.
 
 ### Traced lighting
 
@@ -282,7 +313,8 @@ The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on
 - Averages follow the surface (record now, record then), not the screen, and are as long as the light allows: every box carries how far its content
   moved, every ray reports the fastest one it met, and that caps the number of earlier rays that count.
 - Filters reach as far as the penumbra is wide (distance of the caster times the size of the sun) and retreat as rays add up. After 250 rays per
-  pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`.
+  pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`. `FrameInput.still` tells that nothing
+  moves, which allows four times as many rays per frame.
 
 ## Testing
 

@@ -64,7 +64,7 @@ export class Engine {
         phase('primal', (pass) => solver.encodePrimal(pass, slot));
         phase('dual', (pass) => solver.encodeDual(pass, slot, n === params.iterations - 1));
       }
-      phase('finish', (pass) => solver.encodeFinish(pass, slot));
+      phase('finish', (pass) => solver.encodeFinish(pass, slot, s === params.substeps - 1));
       this.slot = slot;
     }
     shared?.end();

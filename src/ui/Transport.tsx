@@ -4,6 +4,7 @@ import { SPAWN_MATERIALS, SPEEDS, type SpawnMaterialId, type Speed, type ToolId,
 import { useUi } from './context.ts';
 import { Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
 import type { IconName } from './icons.tsx';
+import { coarsePointer } from './media.ts';
 import { linearScale, logScale, type Scale } from './scales.ts';
 
 interface ToolInfo {
@@ -14,7 +15,7 @@ interface ToolInfo {
   use: string;
 }
 
-const TOOLS: readonly ToolInfo[] = [
+export const TOOLS: readonly ToolInfo[] = [
   { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly.' },
   { id: 'throw', name: 'Throw', shortcut: 'T', use: 'Click to launch a ball from the camera towards the pointer.' },
   { id: 'spawn', name: 'Spawn', shortcut: 'S', use: 'Click a surface to set a body on it. Hold to pour.' },
@@ -104,7 +105,7 @@ function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElem
   return (
     <div class="tool-slip slip" ref={ref} role="group" aria-label={`${info.name} options`}>
       <h3>{info.name}</h3>
-      <p>{info.use}</p>
+      <p>{coarsePointer.value ? info.use.replace(/^Click/, 'Tap') : info.use}</p>
       <ToolForm tool={info.id} />
     </div>
   );

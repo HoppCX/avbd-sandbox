@@ -11,13 +11,14 @@ import type { CameraState } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
-import { OrbitCamera } from './camera.ts';
-import { changed, decodeHash, encodeHash } from './hash.ts';
+import { OrbitCamera, type Insets } from './camera.ts';
+import { measureInsets } from './clearance.ts';
+import { changed, decodeHash, encodeHash, snap } from './hash.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
 import { Recorder, download, fileName } from './recorder.ts';
-import { presentScene, stateActions, type AppActions, type AppState } from './state.ts';
+import { effectiveView, presentScene, stateActions, type AppActions, type AppState } from './state.ts';
 import { Tools } from './tools.ts';
 
 const FIRST_SCENE = 'wall';
@@ -73,6 +74,11 @@ export class App {
   /** What the latest picture showed, and how many identical ones came before it. */
   private shown = '';
   private repeats = 0;
+  /** Size of the canvas in device pixels, in browsers that tell. CSS pixels times the pixel ratio can be off by one, which blurs everything. */
+  private devicePixels: { width: number; height: number } | null = null;
+  /** Device pixels per CSS pixel when the canvas got its size. */
+  private density = 0;
+  private labInsets: Partial<Insets> = {};
   private shareTimer = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
@@ -85,17 +91,18 @@ export class App {
       tick: () => this.tick(),
       draw: (alpha, dt) => this.draw(alpha, dt),
       idle: () => this.idle(),
+      poll: () => this.gpu?.device.queue.submit([]),
     });
     state.catalog.value = CATALOG;
-    new ResizeObserver(() => { this.resize(); this.frameLab(); }).observe(canvas);
+    this.watchSize();
     // A figure has to fit between the panels, and the panels have their new size only after a layout.
     effect(() => {
-      void [state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
+      void [state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.toolOptionsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
       requestAnimationFrame(() => this.frameLab());
     });
     window.addEventListener('hashchange', () => this.followHash());
     effect(() => {
-      const { colorMode } = state.view.value;
+      const { colorMode } = effectiveView(state);
       state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies);
     });
   }
@@ -112,7 +119,8 @@ export class App {
     const def = (link.scene !== null && findDef(link.scene)) || findDef(FIRST_SCENE)!;
     this.state.status.value = { kind: 'running' };
     this.loop.start();
-    await this.load(this.requestFor(def, link.options, link.params), link.camera);
+    await this.load(this.requestFor(def, link.options, link.params), def.id === link.scene ? link.camera : null);
+    if (link.scene !== null && def.id !== link.scene) this.missing(link.scene);
   }
 
   /** True when the picture is up to date and nothing in it moves. */
@@ -147,6 +155,7 @@ export class App {
     });
     void gpu.device.lost.then((info) => { if (this.gpu === gpu && info.reason !== 'destroyed') void this.recover(info.message); });
     this.renderer = await Renderer.create(gpu, this.canvas);
+    this.renderer.onShortage = () => { this.state.notice.value = { text: 'Not enough graphics memory for this resolution. The picture has fewer pixels now.', tone: 'warning' }; };
     this.resize();
   }
 
@@ -191,7 +200,7 @@ export class App {
 
   private requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>): Request {
     const values = defaultOptions(def);
-    for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = Math.min(o.max, Math.max(o.min, options[o.id]!));
+    for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = snap(o, options[o.id]!);
     return { def, options: values, overrides };
   }
 
@@ -205,19 +214,20 @@ export class App {
     await nextPaint();
     if (stale()) return;
     let world: SimWorld;
-    let paper: Readonly<SolverParams>;
+    /** As the scene sets them. */
+    let plate: Readonly<SolverParams>;
     const figure = FIGURES.find((f) => f.id === request.def.id);
     try {
       if (figure) {
         world = await LabWorld.create(gpu.device, figure);
-        paper = world.params;
+        plate = world.params;
         world.setParams(request.overrides);
       } else {
         const scene = request.def.build(request.options);
-        paper = { ...DEFAULT_PARAMS, ...scene.params };
+        plate = { ...DEFAULT_PARAMS, ...scene.params };
         state.loading.value = { label: `Placing ${scene.bodies.length.toLocaleString('en')} bodies`, progress: null };
         await nextPaint();
-        world = await this.createWorld(gpu, scene, { ...paper, ...request.overrides });
+        world = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
       }
     } catch (e) {
       if (stale()) return;
@@ -236,23 +246,31 @@ export class App {
     const old = this.world;
     this.world = world;
     this.renderer?.setWorld(world.render);
+    // The same moment from the same angle, but of another world.
+    this.shown = '';
     old?.destroy();
     this.tickCount = 0;
     this.seenTick = 0;
     this.companion = null;
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
-    this.camera.setInset(this.coveredWidth());
-    // Trying out an option should not throw away the angle one looks from.
+    this.camera.setInsets(this.insets());
     if (!sameScene) this.camera.frame(world.scene.camera);
+    else if (!figure) this.camera.reframe(world.scene.camera);
     if (camera) this.camera.jump(camera);
     state.sceneKeys.value = request.def.keys ?? [];
-    presentScene(state, request.def, request.options, world.params, paper);
-    const model = this.lab?.lab.model ?? null;
+    presentScene(state, request.def, request.options, world.params, plate);
+    const model = this.lab && figure ? { ...this.lab.lab.model, methods: figure.variants.map((v) => v.method) } : null;
     if (model?.tools && !model.tools.includes(state.tool.value)) state.tool.value = model.tools[0] ?? 'grab';
     state.lab.value = model;
     state.labAnchors.value = [];
-    if (!camera) requestAnimationFrame(() => this.frameLab());
+    // The caption is on the page by then, and takes its room.
+    requestAnimationFrame(() => {
+      if (sameScene) return;
+      if (!camera) this.frameLab();
+      this.camera.setInsets(this.insets());
+      this.camera.settle();
+    });
     state.loading.value = null;
     this.remember();
   }
@@ -278,8 +296,20 @@ export class App {
   private frameLab(): void {
     const { lab } = this;
     if (!lab) return;
-    const panels = [...document.querySelectorAll(LAB_PANELS)].map((el) => el.getBoundingClientRect());
-    this.camera.frame(lab.lab.frame({ width: this.canvas.clientWidth, height: this.canvas.clientHeight }, panels, this.state.ui.visible.value), true);
+    const port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, captions = this.state.ui.visible.value;
+    const { top, bottom } = captions ? measureInsets(port) : { top: 0, bottom: 0 };
+    const strip = port.height - top - bottom;
+    // On a small screen the caption is above and the dock or a sheet below. The figure is fitted to a window as low as what is between them.
+    const small = top > 0 && strip > 0.1 * port.height;
+    this.labInsets = small ? { top, bottom } : {};
+    this.camera.setInsets(this.labInsets);
+    if (small) {
+      const view = lab.lab.frame({ width: port.width, height: strip }, [], captions);
+      this.camera.frame({ ...view, distance: (view.distance * port.height) / strip }, true);
+    } else {
+      const panels = [...document.querySelectorAll(LAB_PANELS)].map((el) => el.getBoundingClientRect());
+      this.camera.frame(lab.lab.frame(port, panels, captions), true);
+    }
   }
 
   private runtime(world: SimWorld, dt: number): SceneRuntime {
@@ -292,25 +322,32 @@ export class App {
 
   // -------------------------------------------------------------------------------------------------------------------- frame
 
-  private draw(alpha: number, dt: number): void {
+  private draw(alpha: number, dt: number): boolean {
     const { state, world, renderer } = this;
+    // The window has moved to another screen, or the page was zoomed.
+    if (window.devicePixelRatio !== this.density) this.resize();
     this.input.update(dt);
-    this.camera.setInset(this.coveredWidth());
+    this.camera.setInsets(this.insets());
     this.camera.update(dt);
     this.tools.update(dt);
-    if (!renderer) return;
+    if (!renderer) return false;
     this.report(dt);
-    const view = state.view.value;
+    const view = effectiveView(state);
     const { highlight, lines, spheres } = this.tools;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
     const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
     this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
     this.shown = picture;
-    if (this.resting) return;
+    if (this.resting) {
+      // With nothing else to do, some browsers take their time to hand over the answer to a pick. See loop.ts.
+      if (this.tools.waiting) this.gpu?.device.queue.submit([]);
+      return false;
+    }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    renderer.render({ camera, alpha, time: performance.now() / 1000, view, highlight, lines, spheres });
+    renderer.render({ camera, alpha, time: performance.now() / 1000, view, highlight, lines, spheres, still: this.repeats > 0 });
+    return true;
   }
 
   private showLab(camera: CameraState): void {
@@ -318,7 +355,7 @@ export class App {
     if (!lab) return;
     state.labVersion.value = lab.lab.version;
     state.labAnchors.value = lab.lab.anchors(camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight });
-    for (const pull of lab.pulls) this.tools.lines.push({ a: pull.from, b: pull.to, color: [0.82, 0.33, 0.22], width: 2 });
+    for (const pull of lab.pulls) this.tools.lines.push({ a: pull.from, b: pull.to, color: this.tools.accent, width: 2 });
     if (lab.failure && state.playing.value) {
       state.playing.value = false;
       state.notice.value = { text: lab.failure, tone: 'warning' };
@@ -348,22 +385,41 @@ export class App {
     if (world) state.stats.value = world.stats;
     state.fps.value = 1 / Math.max(1e-3, this.frameTime);
     state.pixelsPerMetre.value = this.camera.pixelsPerMetre();
+    state.strayed.value = this.camera.strayed;
     if (state.recording.value !== null || this.recorder.seconds !== null) state.recording.value = this.recorder.seconds;
   }
 
-  /** Width of the open inspector. On small screens it is a sheet at the bottom that one looks at instead of the scene. */
-  private coveredWidth(): number {
-    const { inspector, visible } = this.state.ui;
-    if (this.lab || !inspector.value || !visible.value || this.canvas.clientWidth < 980) return 0;
-    // The caption covers some of the other side.
-    return 0.6 * (document.querySelector('.inspector')?.clientWidth ?? 0);
+  /** What the panels cover. Figures of the Lab are fitted between them once, by frameLab. */
+  private insets(): Partial<Insets> {
+    if (this.lab) return this.labInsets;
+    if (!this.state.ui.visible.value) return {};
+    return measureInsets({ width: this.canvas.clientWidth, height: this.canvas.clientHeight });
+  }
+
+  private watchSize(): void {
+    const observer = new ResizeObserver(([entry]) => {
+      const box = entry?.devicePixelContentBoxSize?.[0];
+      this.devicePixels = box ? { width: box.inlineSize, height: box.blockSize } : null;
+      this.resize();
+      this.frameLab();
+    });
+    try {
+      observer.observe(this.canvas, { box: 'device-pixel-content-box' });
+    } catch {
+      observer.observe(this.canvas); // Safari
+    }
   }
 
   private resize(): void {
     const { clientWidth, clientHeight } = this.canvas;
-    const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
+    this.density = window.devicePixelRatio;
     this.camera.resize(clientWidth, clientHeight);
-    this.renderer?.resize(clientWidth * ratio, clientHeight * ratio);
+    const ratio = Math.min(MAX_PIXEL_RATIO, this.density || 1);
+    let width = clientWidth * ratio, height = clientHeight * ratio;
+    // The browser's own count, unless it is of another density: beyond the limit above, or in the device emulation of developer tools.
+    const exact = this.devicePixels;
+    if (exact && Math.abs(exact.width - width) < 2 && Math.abs(exact.height - height) < 2) ({ width, height } = exact);
+    this.renderer?.resize(width, height);
   }
 
   private async focusAt(x: number, y: number): Promise<void> {
@@ -382,7 +438,7 @@ export class App {
       if (!world || !request) return;
       world.setParams(patch);
       state.params.value = world.params;
-      request.overrides = changed(world.params, state.paperParams.value);
+      request.overrides = changed(world.params, state.plateParams.value);
       this.remember();
     };
     return {
@@ -397,11 +453,12 @@ export class App {
         const { request } = this;
         if (!request) return;
         // Shown at once, so that a slider being dragged does not jump back while the scene is built.
-        state.options.value = { ...state.options.value, [id]: value };
+        const option = request.def.options?.find((o) => o.id === id);
+        state.options.value = { ...state.options.value, [id]: option ? snap(option, value) : value };
         void this.load({ ...request, options: { ...state.options.value } });
       },
       setParam: (key, value) => setParams({ [key]: value }),
-      resetParams: () => setParams(state.paperParams.value),
+      resetParams: () => setParams(state.plateParams.value),
       step: () => {
         state.playing.value = false;
         this.tick();
@@ -464,7 +521,12 @@ export class App {
   private followHash(): void {
     const link = decodeHash(location.hash);
     const def = link.scene === null ? undefined : findDef(link.scene);
+    if (link.scene !== null && !def) this.missing(link.scene);
     if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params), link.camera);
+  }
+
+  private missing(id: string): void {
+    this.state.notice.value = { text: `There is no plate called \u201c${id.slice(0, 40)}\u201d. The index has all of them.`, tone: 'warning' };
   }
 }
 

@@ -65,7 +65,7 @@ export function buildFigure(def: FigureDef): BuiltFigure {
     const joints = { start: scene.joints.length, count: built.scene.joints.length };
     const springs = { start: scene.springs.length, count: built.scene.springs.length };
     append(scene, built.scene, v.offset);
-    return { def: v, scene: built.scene, marks: marksOf(built.marks), params, bodies, joints, springs, bounds: shift(def.bounds ?? sceneBounds(built.scene), v.offset) };
+    return { def: v, scene: built.scene, marks: marksOf(built.marks), params, bodies, joints, springs, bounds: shift(v.bounds ?? def.bounds ?? sceneBounds(built.scene), v.offset) };
   });
   // The variants are shown at the same moment, tick by tick.
   if (variants.some((v) => v.params.dt !== variants[0]!.params.dt)) throw new Error(`${def.id}: all variants need the same dt. Give them different substeps instead.`);

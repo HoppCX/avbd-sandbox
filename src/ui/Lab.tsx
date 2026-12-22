@@ -53,6 +53,13 @@ export function LabLabels(): JSX.Element | null {
   );
 }
 
+/** Small screens: which letter is which method, in one line under the caption. */
+export function LabKeyLine(): JSX.Element | null {
+  const model = useUi().state.lab.value;
+  if (!model) return null;
+  return <ul class="lab-key-line">{model.variants.map((v, i) => <li key={i}><Swatch color={v.color} /><span><VariantName variant={v} index={i} short /></span></li>)}</ul>;
+}
+
 /** The figure's plot, with a key that doubles as a table of values. */
 export function LabPanel({ model, tall }: { model: LabModel; tall: boolean }): JSX.Element {
   const { state } = useUi();

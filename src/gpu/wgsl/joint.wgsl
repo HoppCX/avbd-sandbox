@@ -115,6 +115,7 @@ struct JointForce {
   cLin: vec3f, lamLin: vec3f, kLin: vec3f, freeLin: vec3<bool>,
   cAng: vec4f, lamAng: vec4f, kAng: vec4f, freeAng: vec4<bool>,
   kSwing: f32,   // couples the two swing rows of a cone in the Hessian
+  strain: f32,   // load relative to the strength of the joint, before that bounded it; the joint breaks above 1
 }
 
 fn setLinear(out: ptr<function, JointForce>, i: u32, r: Row) {
@@ -192,6 +193,22 @@ fn jointForce(j: Joint, f: JointFrame, alpha: f32, approachLin: f32, approachAng
     let k = select(clampedStiffness(j.kAng.w, lambda, j.lamAng.w, c), j.kAng.w, raw == lambda);
     setAngular(&out, 3u, Row(c, lambda, k, raw == lambda));
   }
+
+  // The strength of a joint is a bound as well, on the length of its force and on that of its torque: a weld cannot pass on more than what
+  // breaks it. Checked only after the solve, it would hold against anything for one more step, and since an impact is over within a step or
+  // two, everything behind it would take the full blow and break too (docs/NUMERICS.md, "Breaking"). The stiffness of an overloaded joint is
+  // that of the force it is left with, as for sliding friction; at full stiffness the bodies would be slow to notice that it gives way.
+  // The motor's torque acts through the shaft, along the free axis, and does not strain the joint.
+  let strain = vec2f(length(out.lamLin) / j.breakForce, length(out.lamAng.xyz) / j.breakTorque);
+  let over = max(strain, vec2f(1.0));
+  out.lamLin /= over.x;
+  out.kLin /= over.x;
+  out.lamAng /= vec4f(over.yyy, 1.0);
+  out.kAng /= vec4f(over.yyy, 1.0);
+  out.kSwing /= over.y;
+  if (strain.x > 1.0) { out.freeLin = vec3<bool>(false); }
+  if (strain.y > 1.0) { out.freeAng = vec4<bool>(false, false, false, out.freeAng.w); }
+  out.strain = max(strain.x, strain.y);
   return out;
 }
 

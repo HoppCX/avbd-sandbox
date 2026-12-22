@@ -7,9 +7,9 @@ import type { SceneDef } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
 import { floor, integerOption, paint, paints, read } from './common.ts';
 
-const WIDTH = integerOption('width', 'Bricks across', 8, 80, 26);
-const HEIGHT = integerOption('height', 'Courses', 4, 40, 12);
-const STRENGTH = { id: 'strength', label: 'Weld strength (kN)', min: 2, max: 80, step: 1, value: 8 };
+const WIDTH = integerOption('width', 'Bricks across', 8, 60, 40);
+const HEIGHT = integerOption('height', 'Courses', 4, 30, 20);
+const STRENGTH = { id: 'strength', label: 'Weld strength (kN)', min: 5, max: 120, step: 1, value: 40 };
 
 const LENGTH = 0.4;
 const COURSE = 0.2;
@@ -20,8 +20,8 @@ export const wall: SceneDef = {
   title: 'Breakable wall',
   category: 'paper',
   figure: 'Fig. 13',
-  caption: 'Every brick is welded to its neighbours by hard joints that snap above a set force. Three stone balls crack it, the middle comes down and the ends stay up.',
-  hint: 'Lower the weld strength for rubble, raise it until the wall shrugs the balls off.',
+  caption: 'Every brick is welded to its neighbours by hard joints that snap above a set force. Three heavy stone balls knock holes in it, and the rest of the wall stays attached.',
+  hint: 'Lower the weld strength and the whole wall comes down; raise it until it shrugs the balls off.',
   options: [WIDTH, HEIGHT, STRENGTH],
   build(options) {
     const width = read(options, WIDTH);
@@ -31,7 +31,8 @@ export const wall: SceneDef = {
     const rng = createRng(13);
     floor(b);
     const mats = paints(b, ['sienna', 'sienna', 'oxblood', 'umber', 'vermilion'], { roughness: 0.85, pattern: 2 });
-    const mortar: JointOptions = { breakForce: force, breakTorque: force * 0.08, collide: true };
+    // The paper breaks a joint on its force alone.
+    const mortar: JointOptions = { breakForce: force, collide: true };
 
     const pitch = LENGTH + 0.001;
     const left = (-width * pitch) / 2;
@@ -54,7 +55,7 @@ export const wall: SceneDef = {
           friction: 0.8,
         });
         if (i > 0) b.weld(row[i - 1]!.id, id, [lo, y, 0], mortar);
-        if (course === 0) b.weld(b.anchorBody(), id, [(lo + hi) / 2, 0, 0], { ...mortar, breakForce: 4 * force, breakTorque: 0.3 * force });
+        if (course === 0) b.weld(b.anchorBody(), id, [(lo + hi) / 2, 0, 0], { ...mortar, breakForce: 4 * force });
         if (i === 0) b.weld(b.anchorBody(), id, [lo, y, 0], mortar);
         if (i + 2 === edges.length) b.weld(b.anchorBody(), id, [hi, y, 0], mortar);
         for (const under of below) {
@@ -75,12 +76,12 @@ export const wall: SceneDef = {
     }
     const ball = paint(b, 'bone', { roughness: 0.3 });
     for (const [across, up, delay] of [[-0.27, 0.35, 0], [0.04, 0.62, 2.2], [0.3, 0.45, 1.1]] as const) {
-      b.sphere(0.3, { at: [across * span, Math.max(0.5, up * tall), 8 + 1.4 * delay], vel: [0, 1.5, -30], density: 660, material: ball });
+      b.sphere(0.55, { at: [across * span, Math.max(0.6, up * tall), 8 + 1.4 * delay], vel: [0, 1.5, -30], density: 1720, material: ball });
     }
 
     b.params({ iterations: 20 });
     b.headroom(512);
-    b.camera({ target: [0, tall * 0.42, 0], distance: 4 + span * 0.85, yaw: 0.65, pitch: 0.2 });
+    b.camera({ target: [0, tall * 0.42, 0], distance: 4 + span * 0.92, yaw: 0.65, pitch: 0.2 });
     return b.build();
   },
 };

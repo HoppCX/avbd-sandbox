@@ -45,6 +45,13 @@ export const NUMERICS = {
   loadTime: 0.2,
   /** Stiffness of a locked joint across its load, as a share of that along it. As stiff as along it, the joint keeps the load from swinging. */
   acrossShare: 0.05,
+  /**
+   * m. A penetration deeper than this is what an impact has left. contactAlpha would take seconds to repair it, so the part beyond is
+   * regularised with alpha like every other constraint. Contacts at rest, for which contactAlpha is meant, are less deep.
+   */
+  deepPenetration: 0.01,
+  /** m/s. Bounds what this adds to the speed of the repair, so that bodies which overlap by a lot still come apart gently. */
+  repairSpeed: 0.15,
   /** Error (m, rad or volume strain) at which the ramp adds beta * S per iteration. */
   rampLength: 1,
   /** Upper limit of the warm-started stiffness, in natural units of the row. */

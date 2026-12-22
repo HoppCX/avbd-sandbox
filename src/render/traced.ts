@@ -14,7 +14,7 @@
 
 import { createKernel } from '../gpu/kernel.ts';
 import type { RenderWorld } from '../sim/types.ts';
-import { B, COMPUTE, group, groupLayout } from './gpu.ts';
+import { allocate, B, COMPUTE, group, groupLayout } from './gpu.ts';
 import type { CameraFrame } from './math.ts';
 import { renderWgsl } from './modules.ts';
 import { KEY_FORMAT, taggedPipelines, type SceneLayouts, type ScenePipelines } from './pipelines.ts';
@@ -29,6 +29,8 @@ const TILE = 8;
  * they get sparser. Each scout sends up to one sun and one sky ray once it has a history.
  */
 const SCOUTS = 550_000, BUDGET = 700_000;
+/** The budget is this many times larger while nothing moves: then a frame has no other work, and the picture is finished sooner. */
+const STILL = 4;
 /** Rays behind a finished pixel, as in trace_history.wgsl, and a few frames for those that start late. */
 const SETTLED = 250, LATE = 10;
 /** Reach of the ambient occlusion rays, as a share of the distance the camera looks at. */
@@ -116,6 +118,8 @@ export interface TraceInput {
   ambientOcclusion: boolean;
   /** Anything else that makes earlier light worthless when it changes. */
   sun: readonly number[];
+  /** Nothing has changed since the previous frame. */
+  still: boolean;
 }
 
 export class TracedLighting implements VisibilitySource {
@@ -128,15 +132,18 @@ export class TracedLighting implements VisibilitySource {
   private frameIndex = 0;
   /** What the previous frame was drawn with; null forgets all history. */
   private last: { camera: CameraFrame; look: string } | null = null;
+  /** Rays per frame for pixels that are not scouts, as of the latest frame. */
+  private budget = BUDGET;
 
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly trace: GPUBuffer, private readonly queueInfo: GPUBuffer,
     private readonly scene: TraceScene, private readonly kernels: Kernels, private readonly argsGroup: GPUBindGroup,
     /** Prepass pipelines by sample count. */
-    readonly prepass: Record<1 | 4, ScenePipelines['depth']>,
+    readonly prepass: Record<1 | 4, ScenePipelines['depth']>, private readonly short: (screen: VisibilityTargets) => void,
   ) {}
 
-  static async create(device: GPUDevice, frame: GPUBuffer, layouts: SceneLayouts): Promise<TracedLighting> {
+  /** `short` is called when the memory does not suffice for the resolution. */
+  static async create(device: GPUDevice, frame: GPUBuffer, layouts: SceneLayouts, short: (screen: VisibilityTargets) => void): Promise<TracedLighting> {
     const trace = device.createBuffer({ label: 'trace', size: createTraceStruct().words * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const queueInfo = device.createBuffer({
       label: 'ray queue info', size: 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -144,7 +151,7 @@ export class TracedLighting implements VisibilitySource {
     const [scene, kernels, single, multi] = await Promise.all([
       TraceScene.create(device, frame, trace), createKernels(device), taggedPipelines(device, layouts, 1), taggedPipelines(device, layouts, 4),
     ]);
-    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi });
+    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi }, short);
   }
 
   /** Whether it holds a world and a screen, that is, drew the latest frame. */
@@ -155,7 +162,7 @@ export class TracedLighting implements VisibilitySource {
     if (!this.screen) return 0;
     const { width, height } = this.screen.targets, pixels = width * height;
     const scouts = scoutsPerBlock(pixels) / 16;
-    const others = Math.min(1, BUDGET / (2 * pixels * (1 - scouts)));
+    const others = Math.min(1, this.budget / (2 * pixels * (1 - scouts)));
     return Math.ceil(SETTLED / (scouts + (1 - scouts) * others)) + LATE;
   }
 
@@ -182,7 +189,8 @@ export class TracedLighting implements VisibilitySource {
     ]);
     out.set('skyReach', [camera.focus * SKY_REACH]);
     out.setU('scouts', [scoutsPerBlock(input.targets.width * input.targets.height)]);
-    out.set('budget', [BUDGET]);
+    this.budget = input.still ? STILL * BUDGET : BUDGET;
+    out.set('budget', [this.budget]);
     this.device.queue.writeBuffer(this.trace, 0, out.f);
     this.last = { camera, look };
   }
@@ -232,7 +240,7 @@ export class TracedLighting implements VisibilitySource {
     if (!scene.every((k, i) => k === this.bound[i])) this.scene.setWorld(world, insts, skin);
     if (this.screen?.targets.result !== targets.result || this.screen.samples !== samples) {
       this.releaseScreen();
-      this.screen = this.createScreen(targets, samples);
+      this.screen = allocate(this.device, () => this.createScreen(targets, samples), () => this.short(targets));
     }
     this.groups = this.createGroups(this.screen);
     this.tileGroup = group(this.device, this.kernels.layouts.tiles, [this.screen.tilesRaw, this.screen.tiles]);

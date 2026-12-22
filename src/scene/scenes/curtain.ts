@@ -5,9 +5,39 @@ import type { SceneDef } from '../types.ts';
 import { floor, integerOption, onAction, paint, paints, read, rollingSpin, PIGMENT } from './common.ts';
 
 const DETAIL = integerOption('columns', 'Vertices across', 20, 140, 72);
-const WIDTH = 5.4;
+const WIDTH = 4.4;
+/** How much wider the cloth is than the rail it hangs from: the surplus falls into folds. */
+const FULLNESS = 1.3;
 const DROP = 3.4;
 const TOP = 3.7;
+
+/** Places points by arc length along z = a (cos(2 pi folds x / WIDTH) - 1), with `a` chosen so that the curve takes up all the cloth. */
+function pleats(folds: number): (arc: number) => [x: number, z: number] {
+  const samples = 4000;
+  const curve = (a: number): number[] => {
+    const lengths = [0];
+    let z = 0;
+    for (let i = 1; i <= samples; i++) {
+      const next = a * (Math.cos((2 * Math.PI * folds * i) / samples) - 1);
+      lengths.push(lengths[i - 1]! + Math.hypot(WIDTH / samples, next - z));
+      z = next;
+    }
+    return lengths;
+  };
+  let low = 0, high = WIDTH;
+  for (let k = 0; k < 30; k++) {
+    const a = (low + high) / 2;
+    if (curve(a)[samples]! > WIDTH * FULLNESS) high = a;
+    else low = a;
+  }
+  const lengths = curve(low);
+  return (arc) => {
+    let i = 1;
+    while (i < samples && lengths[i]! < arc) i++;
+    const x = ((i - 1 + Math.min(1, (arc - lengths[i - 1]!) / (lengths[i]! - lengths[i - 1]!))) / samples) * WIDTH;
+    return [x - WIDTH / 2, low * (Math.cos((2 * Math.PI * folds * x) / WIDTH) - 1)];
+  };
+}
 
 export const curtain: SceneDef = {
   id: 'curtain',
@@ -25,10 +55,11 @@ export const curtain: SceneDef = {
     const brass = paint(b, 'ochre', { roughness: 0.3, metalness: 0.9 });
     const toys = paints(b, ['verdigris', 'bone', 'prussian'], { roughness: 0.5, pattern: 5 });
 
-    const step = WIDTH / (columns - 1);
+    const step = (WIDTH * FULLNESS) / (columns - 1);
     const rows = Math.round(DROP / step) + 1;
     const rings = Math.max(4, Math.round(columns / 6));
     const hooks = new Set(Array.from({ length: rings }, (_, i) => Math.round((i * (columns - 1)) / (rings - 1))));
+    const fold = pleats(rings - 1);
     b.cloth({
       origin: [-WIDTH / 2, TOP - (rows - 1) * step, 0],
       u: [step, 0, 0],
@@ -44,6 +75,10 @@ export const curtain: SceneDef = {
       tear: 90,
       material: cloth,
       pin: (i, j) => j === rows - 1 && hooks.has(i),
+      drape: (flat, i) => {
+        const [x, z] = fold(i * step);
+        return [x, flat[1], z];
+      },
     });
 
     const anchor = b.anchorBody();
@@ -52,7 +87,7 @@ export const curtain: SceneDef = {
     });
     for (const i of hooks) {
       b.visual(anchor, { type: 'torus', radius: 0.06, tube: 0.012 }, {
-        pos: [-WIDTH / 2 + i * step, TOP + 0.055, 0], rot: [0, 0, Math.SQRT1_2, Math.SQRT1_2], material: brass,
+        pos: [fold(i * step)[0], TOP + 0.055, fold(i * step)[1]], rot: [0, 0, Math.SQRT1_2, Math.SQRT1_2], material: brass,
       });
     }
 
@@ -74,7 +109,7 @@ export const curtain: SceneDef = {
       });
     }));
 
-    b.camera({ target: [0, 1.8, 0], distance: 7.5, yaw: 0.35, pitch: 0.1 });
+    b.camera({ target: [0, 1.8, 0], distance: 9.5, yaw: 0.35, pitch: 0.1 });
     return b.build();
   },
 };

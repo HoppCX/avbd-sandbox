@@ -130,7 +130,7 @@ it('presents a scene in one update: caption, options and marks together, plots c
   expect(state.scene.value).toBe(def);
   expect(state.options.value).toEqual({ storeys: 5 });
   expect(state.params.value.iterations).toBe(5);
-  expect(state.paperParams.value.iterations).toBe(DEFAULT_PARAMS.iterations);
+  expect(state.plateParams.value.iterations).toBe(DEFAULT_PARAMS.iterations);
   expect(state.history.length).toBe(0);
 });
 

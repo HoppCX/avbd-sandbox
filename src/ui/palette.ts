@@ -20,3 +20,7 @@ export const PLOT_INKS: Readonly<Record<ThemeName, PlotInks>> = {
   day: { surface: '#fbf9f4', ink: '#1c1b18', muted: '#5c5850', rule: '#dcd6c9' },
   night: { surface: '#161e33', ink: '#ece7da', muted: '#a9a696', rule: '#303a54' },
 };
+
+const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+/** --accent of styles/tokens.css, sRGB in 0..1: for the marks that the tools draw into the scene. */
+export const ACCENTS: Readonly<Record<ThemeName, [number, number, number]>> = { day: rgb('#c9341a'), night: rgb('#ff6b4a') };

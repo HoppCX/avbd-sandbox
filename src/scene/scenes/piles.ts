@@ -14,7 +14,7 @@ export const piles: SceneDef = {
   category: 'paper',
   figure: 'Fig. 3',
   caption: 'Rows of block pyramids and two heavy spheres rolling through them. Each pyramid stays put until something reaches it.',
-  hint: 'Raise the block count for a larger field. Right-drag to follow the spheres.',
+  hint: 'Raise the block count for a larger field. Shift and right-drag to follow the spheres.',
   options: [COUNT],
   build(options) {
     const target = read(options, COUNT);

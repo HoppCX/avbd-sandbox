@@ -150,6 +150,30 @@ test('joints break above their limit and only then', async () => {
   rig.destroy();
 });
 
+// In the step in which it breaks a link may pass on its strength times the length of the step, and not whatever would hold the other side.
+test('a link passes on no more than what breaks it', async () => {
+  const h = 1 / 60;
+  const heavy = (over: Parameters<typeof body>[0]) => body({ mass: 1000, inertia: [100, 100, 100], ...over });
+  const light = (pos: Vec3) => body({ pos, inertia: [0.1, 0.1, 0.1] });
+  const rig = await Rig.create({
+    bodies: [
+      heavy({ linVel: [18, 0, 24] }), light([1, 0, 0]), heavy({ angVel: [0, 12, 16] }), light([0, 0, 0]),
+      heavy({ linVel: [-30, 0, 0] }), particle([1, 0, 0]), heavy({ linVel: [-30, 0, 0] }), particle([1, 0, 0]),
+    ],
+    joints: [joint(0, 1, { anchorA: [1, 0, 0], breakForce: 600 }), joint(2, 3, { angular: { type: 'fixed' }, breakTorque: 30 })],
+    springs: [spring(4, 5, { mode: 'rope', breakForce: 300 }), spring(6, 7, { stiffness: 1e5, breakForce: 300 })],
+    params: { gravity: [0, 0, 0] },
+  });
+  rig.step(1);
+  const s = await rig.read();
+  for (const i of [0, 1]) expect(s.jointFlags(i) & JF.BROKEN).toBe(JF.BROKEN);
+  for (const i of [0, 1]) expect(s.springFlags(i) & SF.BROKEN).toBe(SF.BROKEN);
+  expect(norm(s.lin(1))).toBeCloseTo(600 * h, 1);   // it leans towards the axis along which the joint is stiffer
+  expect(norm(sub(s.ang(3), [0, (0.6 * 30 * h) / 0.1, (0.8 * 30 * h) / 0.1]))).toBeLessThan(0.05);
+  for (const i of [5, 7]) expect(norm(sub(s.lin(i), [-300 * h, 0, 0]))).toBeLessThan(0.03);
+  rig.destroy();
+});
+
 test('static spring extension is m g / k, and a slack rope does nothing', async () => {
   const m = 2, k = 400;
   const rig = await Rig.create({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_STATS, StatsHistory } from '../../src/app/state.ts';
-import { logTicks, nearestSample, niceTicks, sampleAt, yRange, type PlotSeries } from '../../src/ui/plot.ts';
+import { logTicks, nearestSample, niceTicks, sampleAt, stacks, yRange, type PlotSeries } from '../../src/ui/plot.ts';
 
 const series = (...y: number[]): PlotSeries => ({ x: y.map((_, i) => i), y, count: y.length, color: '' });
 
@@ -38,6 +38,13 @@ describe('yRange', () => {
     expect(Math.log10(hi / lo)).toBeCloseTo(6);
   });
   it('covers all series', () => expect(yRange([series(1), series(9)], 'linear')[1]).toBeGreaterThanOrEqual(9));
+});
+
+it('notices curves that hide each other', () => {
+  const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.1;
+  expect(stacks([series(0, 1, 2, 3), series(5, 6, 7, 8), series(0, 1.05, 2, 3), series(0, 1, 2, 9)], close))
+    .toEqual([{ place: 0, of: 3 }, { place: 0, of: 1 }, { place: 1, of: 3 }, { place: 2, of: 3 }]);
+  expect(stacks([series(), series()], close)).toEqual([{ place: 0, of: 1 }, { place: 0, of: 1 }]);
 });
 
 it('finds the nearest sample', () => {

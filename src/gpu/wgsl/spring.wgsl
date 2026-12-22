@@ -10,7 +10,11 @@ struct SpringForce {
   k: f32,          // stiffness along n for the Hessian
   sideways: f32,   // |lambda| / length, the geometric stiffness across n
   free: bool,
+  strain: f32,     // load relative to breakForce, before that bounded it; the spring breaks above 1
 }
+
+/// Lower end of the range of a rope: none, but finite, because WGSL promises nothing about infinities and it is multiplied by k.
+const UNBOUNDED: f32 = -1e9;
 
 /// `aheadA` and `aheadB` are the steps of the bodies to their inertial targets, zero for the one that is not being solved (rows.wgsl).
 fn springForce(s: Spring, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f, alpha: f32, aheadA: Motion, aheadB: Motion) -> SpringForce {
@@ -34,12 +38,17 @@ fn springForce(s: Spring, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f, alpha: f32
     var r: Row;
     if (mode == SF_ROPE) {
       let approach = dot(f.n, (aheadA.p + cross(aheadA.w, f.rA)) - (aheadB.p + cross(aheadB.w, f.rB)));
-      r = rangeRow(error, -3e38, 0.0, s.c0, alpha, s.k, s.lambda, approach);
+      r = rangeRow(error, UNBOUNDED, 0.0, s.c0, alpha, s.k, s.lambda, approach);
     } else {
       r = hardRow(error - alpha * s.c0, s.k, s.lambda);
     }
     f.c = r.c; f.lambda = r.lambda; f.k = r.k; f.free = r.free;
   }
+  // Like a joint, a spring passes on no more than what breaks it (joint.wgsl).
+  f.strain = abs(f.lambda) / s.breakForce;
+  f.lambda /= max(f.strain, 1.0);
+  f.k /= max(f.strain, 1.0);
+  f.free = f.free && f.strain <= 1.0;
   // The cap only matters when a spring is crushed to nothing, where |lambda| / len has no limit.
   f.sideways = min(abs(f.lambda) / max(len, 1e-9), max(f.k, abs(f.lambda) / max(s.rest, 1e-3)));
   return f;

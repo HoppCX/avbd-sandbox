@@ -306,4 +306,60 @@ describe('traced lighting', () => {
     expect(counts[5]! - counts[1]!).toBeLessThanOrEqual(1);
     expect(points.map(await visibility(r, ABOVE))).toEqual(before);
   });
+
+  test('needs no more memory than it uses, and goes on with fewer pixels when there is not enough', async () => {
+    const r = await rig();
+    const w = new SyntheticWorld(), m = w.material('#dddddd');
+    const box = w.box([0.25, 0.25, 0.25], m, [0, 0.25, 0]);
+    await show(r, w);
+    const BYTES: Partial<Record<GPUTextureFormat, number>> = { rgba16float: 8, rg32uint: 8, depth32float: 4, r32float: 4, rgba8snorm: 4, rg16uint: 4, r8unorm: 1 };
+    const labels = (): string[] => [...r.live].map((made) => made.label);
+    /** Of everything whose size follows that of the picture, per pixel. */
+    const perPixel = (): number => {
+      let bytes = 0;
+      for (const made of r.live) {
+        if (made.label === 'ray queue') bytes += (made as GPUBuffer).size;
+        if (!('format' in made) || made.label === '' || made.label === 'shadow cascades') continue;
+        expect(BYTES[made.format], made.format).toBeDefined();
+        bytes += made.width * made.height * made.sampleCount * BYTES[made.format]!;
+      }
+      return bytes / (r.textures.get('scene')!.width * r.textures.get('scene')!.height);
+    };
+    r.renderer.resize(W * 2, H * 2);
+    r.renderer.render(input(ABOVE, { lighting: 'raster' }));
+    expect(perPixel()).toBeLessThan(90);
+    expect(labels()).toContain('shadow cascades');
+    r.renderer.render(input(ABOVE, { lighting: 'raster', shadows: false }));
+    expect(labels()).not.toContain('shadow cascades');
+    r.renderer.render(input(ABOVE));
+    expect(perPixel()).toBeLessThan(157);
+    expect(labels()).not.toContain('shadow cascades');
+    expect(labels()).not.toContain('outline mask');
+    r.renderer.render(input(ABOVE, {}, { highlight: box }));
+    expect(labels()).toContain('outline mask');
+    r.renderer.resize(W, H);
+
+    const pop = r.device.popErrorScope.bind(r.device), warn = console.warn, told: string[] = [], sizes: [number, number][] = [];
+    const pixels = (): number => r.textures.get('scene')!.width * r.textures.get('scene')!.height;
+    // FEWEST_PIXELS leaves small pictures alone.
+    r.renderer.resize(800, 500);
+    console.warn = (text: string) => { told.push(text); };
+    r.renderer.onShortage = (...size) => { sizes.push(size); };
+    r.device.popErrorScope = async () => { await pop(); return pixels() > 250_000 ? new GPUOutOfMemoryError('pretended') : null; };
+    try {
+      r.renderer.render(input(ABOVE));
+      await expect.poll(() => sizes.length, { timeout: 10_000 }).toBe(1);
+      expect(pixels() / 200_000).toBeCloseTo(1, 1);
+      expect(sizes[0]).toEqual([r.textures.get('scene')!.width, r.textures.get('scene')!.height]);
+      expect(told).toHaveLength(1);
+      expect(r.renderer.debug.traced).not.toBeNull();
+      r.renderer.render(input(ABOVE));
+      expect(pixels() / 200_000).toBeCloseTo(1, 1);
+    } finally {
+      r.device.popErrorScope = pop;
+      r.renderer.onShortage = null;
+      console.warn = warn;
+      r.renderer.resize(W, H);
+    }
+  });
 });

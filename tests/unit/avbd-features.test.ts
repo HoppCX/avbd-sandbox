@@ -307,6 +307,42 @@ describe('joints', () => {
   });
 });
 
+describe('breaking', () => {
+  // In the step in which it breaks a link may pass on its strength times the length of the step, and not whatever would hold the other side.
+  const h = 1 / 60;
+  it('passes on no more than the strength of a joint: force', () => {
+    const s = emptyScene();
+    addBody(s, { pos: [0, 0, 0], mass: 1000, inertia: [100, 100, 100], linVel: [18, 0, 24] });
+    addBody(s, { pos: [1, 0, 0], mass: 1, inertia: [0.1, 0.1, 0.1] });
+    addJoint(s, 0, 1, [1, 0, 0], [0, 0, 0], { breakForce: 600 });
+    const w = run(new CpuWorld(s, NO_GRAVITY), 1);
+    expect(w.isJointBroken(0)).toBe(true);
+    // The direction leans towards that of the load the joint is used to, along which it is stiffer.
+    expect(V.length(vel(w, 1))).toBeCloseTo(600 * h, 1);
+    near(w.linearMomentum(), [18_000, 0, 24_000], 0.5);
+  });
+  it('passes on no more than the strength of a joint: torque', () => {
+    const s = emptyScene();
+    addBody(s, { mass: 1000, inertia: [100, 100, 100], angVel: [0, 12, 16] });
+    addBody(s, { inertia: [0.1, 0.1, 0.1] });
+    addJoint(s, 0, 1, [0, 0, 0], [0, 0, 0], { angular: { type: 'fixed' }, breakTorque: 30 });
+    const w = run(new CpuWorld(s, NO_GRAVITY), 1);
+    expect(w.isJointBroken(0)).toBe(true);
+    near(spin(w, 1), [0, (0.6 * 30 * h) / 0.1, (0.8 * 30 * h) / 0.1], 0.05);
+  });
+  for (const mode of ['rope', 'rod', 'spring'] as const) {
+    it(`passes on no more than the strength of a ${mode}`, () => {
+      const s = emptyScene();
+      addBody(s, { mass: 1000, linVel: [-30, 0, 0] });
+      addBody(s, { pos: [1, 0, 0] });
+      addSpring(s, 0, 1, 1, { mode, stiffness: mode === 'spring' ? 1e5 : Infinity, breakForce: 300 });
+      const w = run(new CpuWorld(s, NO_GRAVITY), 1);
+      expect(w.isSpringBroken(0)).toBe(true);
+      near(vel(w, 1), [-300 * h, 0, 0], 0.03);
+    });
+  }
+});
+
 describe('springs, ropes and rods', () => {
   const hang = (extra: Parameters<typeof addSpring>[4], y = -1, rest = 1): SceneDesc => {
     const s = emptyScene();

@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { useSignal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import { useUi } from './context.ts';
 
 /** What the scene's own keys do, for touch screens: a thumb pad for steering and a button for its action. The pad reports -1..1 per axis and springs back when released. */
@@ -8,6 +9,8 @@ export function DrivePad(): JSX.Element {
   const keys = state.sceneKeys.value;
   const at = useSignal({ x: 0, y: 0 });
   const action = useSignal(false);
+  // Taken away under the thumb, for example by a sheet, the pad lets go.
+  useEffect(() => () => actions.drive(0, 0, false), []);
   const report = (x: number, y: number) => {
     at.value = { x, y };
     actions.drive(x, y, action.value);

@@ -3,6 +3,7 @@ import type { JSX } from 'preact';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { formatClock, scaleBar } from './format.ts';
+import { Icon } from './icons.tsx';
 
 /** Bottom right corner of the plate: scale bar and ways to take the figure with you. */
 export function Colophon(): JSX.Element {
@@ -10,10 +11,28 @@ export function Colophon(): JSX.Element {
   return (
     <div class="colophon">
       <ScaleBar />
+      <ReturnView />
       <CaptureButtons />
       <IconButton icon="help" label="Help" shortcut="?" onClick={() => void (state.ui.overlay.value = 'help')} />
     </div>
   );
+}
+
+/** The way back to the opening view, offered once the person has left it. */
+export function ReturnView({ named = false }: { named?: boolean }): JSX.Element | null {
+  const { state, actions } = useUi();
+  if (!state.strayed.value) return null;
+  return named
+    ? <button type="button" class="return-view slip" onClick={() => actions.resetCamera()}><Icon name="home" size={20} /> Return the view</button>
+    : <IconButton icon="home" label="Return the view" shortcut="C" onClick={() => actions.resetCamera()} />;
+}
+
+/** While a film is being recorded: how long it is, and the way to end it. */
+export function RecordingButton(): JSX.Element | null {
+  const { state, actions } = useUi();
+  const seconds = state.recording.value;
+  if (seconds === null) return null;
+  return <IconButton icon="stop" label="Stop recording" class="is-recording" tip="below" onClick={() => actions.toggleRecording()}><span class="clock">{formatClock(seconds)}</span></IconButton>;
 }
 
 export function CaptureButtons(): JSX.Element {

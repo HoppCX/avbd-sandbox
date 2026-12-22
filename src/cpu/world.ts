@@ -29,6 +29,8 @@ class JointState {
   /** World directions of the linear rows of a locked joint, fixed during a step. The first one is that of the load. */
   readonly basis: RealArray;
   broken = false;
+  /** The latest dual update asked for more than the strength of the joint: it breaks at the end of the step. */
+  overloaded = false;
   /** S for linear and angular rows: effective mass / h^2 and effective inertia / h^2. */
   massScale = 0;
   angScale = 0;
@@ -84,6 +86,7 @@ interface SpringState {
   k: number;
   c0: number;
   err: number;
+  overloaded: boolean;
 }
 
 interface TetState {
@@ -194,6 +197,13 @@ export class CpuWorld {
   // Output of evalJoint: value, direction for A (B gets the negative) and angular Jacobians.
   private readonly rowOn = new Uint8Array(JOINT_ROWS);
   private readonly rowC: RealArray;
+  // Output of jointForces: Eq. 18, k C + lambda, and that within the bounds of Eq. 13.
+  private readonly rowErr = new Float64Array(JOINT_ROWS);
+  private readonly rowRaw = new Float64Array(JOINT_ROWS);
+  private readonly rowForce = new Float64Array(JOINT_ROWS);
+  /** Load of the joint relative to its strength, linear and angular, but at least 1: what the forces have been divided by. */
+  private overLin = 1;
+  private overAng = 1;
   private readonly rowLin = new Float64Array(3 * JOINT_ROWS);
   private readonly rowAngA = new Float64Array(3 * JOINT_ROWS);
   private readonly rowAngB = new Float64Array(3 * JOINT_ROWS);
@@ -205,6 +215,8 @@ export class CpuWorld {
   // Output of evalSpring.
   private readonly springN = new Float64Array(3);
   private springLength = 0;
+  // Output of springForce.
+  private readonly pull = { C: 0, raw: 0, force: 0, k: 0, over: 1 };
   // Output of evalContact and evalTet.
   private readonly contactC = new Float64Array(3);
   private readonly tetF = new Float64Array(9);
@@ -239,7 +251,7 @@ export class CpuWorld {
       return new JointState(j, this.bodies, precision);
     });
     this.springs = scene.springs.map((desc) => ({
-      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0,
+      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0, overloaded: false,
     }));
     this.tets = [];
     for (const t of scene.tets) {
@@ -768,9 +780,11 @@ export class CpuWorld {
     const ux = dx[a] - dx[b] + (dr[a + 1] * az - dr[a + 2] * ay) - (dr[b + 1] * bz - dr[b + 2] * by);
     const uy = dx[a + 1] - dx[b + 1] + (dr[a + 2] * ax - dr[a] * az) - (dr[b + 2] * bx - dr[b] * bz);
     const uz = dx[a + 2] - dx[b + 2] + (dr[a] * ay - dr[a + 1] * ax) - (dr[b] * by - dr[b + 1] * bx);
-    // Errors inside the slop band are regularised like penetration; only a real gap may close within one step.
+    // Errors inside the slop band are regularised like penetration; only a real gap may close within one step. What an impact has left beyond
+    // the depth of any contact at rest is repaired as fast as the errors of other constraints, within reason.
     const gap = c[o + C0];
-    contactC[0] = gap - alpha * Math.max(-this.params.contactSlop, gap) + e[0] * ux + e[1] * uy + e[2] * uz;
+    const extra = Math.min(NUMERICS.repairSpeed * this.h, (alpha - Math.min(alpha, this.alpha)) * Math.max(0, gap - NUMERICS.deepPenetration));
+    contactC[0] = gap - alpha * Math.max(-this.params.contactSlop, gap) + extra + e[0] * ux + e[1] * uy + e[2] * uz;
     contactC[1] = (1 - alpha) * c[o + C0 + 1] + e[3] * ux + e[4] * uy + e[5] * uz;
     contactC[2] = (1 - alpha) * c[o + C0 + 2] + e[6] * ux + e[7] * uy + e[8] * uz;
   }
@@ -841,8 +855,8 @@ export class CpuWorld {
 
   private addJoint(j: JointState, i: number, rigid: boolean): void {
     if (j.broken) return;
-    this.evalJoint(j);
-    const { rowOn, rowC, rowLin } = this;
+    this.jointForces(j);
+    const { rowOn, rowErr, rowRaw, rowForce, rowLin } = this;
     const isA = j.a === i;
     const s = isA ? 1 : -1;
     const ang = isA ? this.rowAngA : this.rowAngB;
@@ -853,21 +867,21 @@ export class CpuWorld {
     const cone = j.angular.type === 'cone';
     for (let r = 0; r < JOINT_ROWS; r++) {
       if (!rowOn[r] || (cone && (r === 4 || r === 5))) continue;
-      const hard = rowStiffness(j, r) === Infinity;
-      const C = this.regularised(j, r, rowC[r], hard);
-      const lambda = hard && this.params.method === 'avbd' ? j.lambda[r] : 0;
-      const raw = j.k[r] * C + lambda;
-      const force = clamp(raw, j.lo[r], j.hi[r]);
+      const C = rowErr[r];
+      const force = rowForce[r];
+      const lambda = rowStiffness(j, r) === Infinity && this.params.method === 'avbd' ? j.lambda[r] : 0;
       const lx = rowLin[3 * r];
       const ly = rowLin[3 * r + 1];
       const lz = rowLin[3 * r + 2];
-      const open = force === 0 && lambda === 0 && raw !== 0;
+      const open = force === 0 && lambda === 0 && rowRaw[r] !== 0;
       if (open) {
         const ahead = C + this.approach(s * lx, s * ly, s * lz, ang[3 * r], ang[3 * r + 1], ang[3 * r + 2]);
         if (clamp(ahead, j.lo[r], j.hi[r]) === 0) continue;
       }
       let k = j.k[r];
-      if (this.params.stiffnessRescaling && !open && force !== raw && C !== 0) k = Math.abs((force - lambda) / C);
+      const within = clamp(rowRaw[r], j.lo[r], j.hi[r]);
+      if (this.params.stiffnessRescaling && !open && within !== rowRaw[r] && C !== 0) k = Math.abs((within - lambda) / C);
+      if (r !== MOTOR_ROW) k /= r < 3 ? this.overLin : this.overAng;
       this.addRow(s * lx, s * ly, s * lz, ang[3 * r], ang[3 * r + 1], ang[3 * r + 2], force, k, rigid);
       fx += force * lx;
       fy += force * ly;
@@ -877,6 +891,43 @@ export class CpuWorld {
       this.addArmStiffness(fx, fy, fz, isA ? this.armA : this.armB);
       if (cone && rowOn[4]) this.addSwing(j, ang);
     }
+  }
+
+  /**
+   * C, k C + lambda and the force of every row at the current iterate (Eq. 18, 13).
+   *
+   * The strength of a joint is a bound as well, on the length of its force and on that of its torque: a weld cannot pass on more than what
+   * breaks it. Checked only after the solve, it would hold against anything for one more step, and since an impact is over within a step or two,
+   * everything behind it would take the full blow and break too (docs/NUMERICS.md, "Breaking"). The stiffness of an overloaded joint is that
+   * of the force it is left with, as for sliding friction; at full stiffness the bodies would be slow to notice that it gives way.
+   */
+  private jointForces(j: JointState): void {
+    this.evalJoint(j);
+    const { rowOn, rowC, rowErr, rowRaw, rowForce } = this;
+    const avbd = this.params.method === 'avbd';
+    for (let r = 0; r < JOINT_ROWS; r++) {
+      let C = 0;
+      let raw = 0;
+      if (rowOn[r]) {
+        const hard = rowStiffness(j, r) === Infinity;
+        C = this.regularised(j, r, rowC[r], hard);
+        raw = j.k[r] * C + (hard && avbd ? j.lambda[r] : 0);
+      }
+      rowErr[r] = C;
+      rowRaw[r] = raw;
+      rowForce[r] = clamp(raw, j.lo[r], j.hi[r]);
+    }
+    if (j.angular.type === 'cone' && rowOn[4]) {
+      this.evalSwing(j);
+      rowForce[4] = this.swing.forceY;
+      rowForce[5] = this.swing.forceZ;
+    }
+    // The motor's torque acts through the shaft, along the free axis, and does not strain the joint.
+    const l = rowForce;
+    this.overLin = Math.max(1, Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) / j.desc.breakForce);
+    this.overAng = Math.max(1, Math.sqrt(l[3] * l[3] + l[4] * l[4] + l[5] * l[5]) / j.desc.breakTorque);
+    if (this.overLin > 1) for (let r = 0; r < 3; r++) l[r] /= this.overLin;
+    if (this.overAng > 1) for (let r = 3; r < MOTOR_ROW; r++) l[r] /= this.overAng;
   }
 
   /**
@@ -915,10 +966,9 @@ export class CpuWorld {
   }
 
   private addSwing(j: JointState, ang: Float64Array): void {
-    const { swing } = this;
-    this.evalSwing(j);
+    const { swing, rowForce } = this; // jointForces has evaluated them
     let { dirY: y, dirZ: z } = swing;
-    let k = j.k[4];
+    let k = j.k[4] / this.overAng;
     if (swing.share === 0 && !swing.held) {
       const aheadY = swing.tiltY + this.approach(0, 0, 0, ang[12], ang[13], ang[14]);
       const aheadZ = swing.tiltZ + this.approach(0, 0, 0, ang[15], ang[16], ang[17]);
@@ -927,7 +977,7 @@ export class CpuWorld {
       y = aheadY / tilt;
       z = aheadZ / tilt;
     } else if (this.params.stiffnessRescaling && swing.share === 0 && swing.error !== 0) k = Math.min(k, Math.hypot(j.lambda[4], j.lambda[5]) / Math.abs(swing.error));
-    const force = swing.forceY * y + swing.forceZ * z;
+    const force = rowForce[4] * y + rowForce[5] * z;
     // The derivative of the projection is k along raw and k share across it. The latter is the geometric stiffness lambda / |t|.
     this.addRow(0, 0, 0, y * ang[12] + z * ang[15], y * ang[13] + z * ang[16], y * ang[14] + z * ang[17], force, k, true);
     this.addRow(0, 0, 0, y * ang[15] - z * ang[12], y * ang[16] - z * ang[13], y * ang[17] - z * ang[14], 0, k * swing.share, true);
@@ -953,16 +1003,28 @@ export class CpuWorld {
     H[35] += Math.sqrt(xz * xz + yz * yz + zz * zz);
   }
 
+  /** C, tension and stiffness of a spring, rope or rod at the current iterate. Like a joint, it passes on no more than what breaks it. */
+  private springForce(s: SpringState): void {
+    const { pull, params, h } = this;
+    const { mode, breakForce } = s.desc;
+    const error = this.evalSpring(s);
+    const hard = mode !== 'spring' && params.method === 'avbd';
+    pull.C = hard ? error - this.alpha * (mode === 'rope' ? Math.max(0, s.c0) : s.c0) : error;
+    // Implicit damper: c times the rate of extension since x^t. As a potential c / 2h (len - len^t)^2 it can only remove energy.
+    const damp = mode === 'spring' ? s.desc.damping / h : 0;
+    pull.raw = s.k * pull.C + (hard ? s.lambda : 0) + damp * (error - s.c0);
+    const force = mode === 'rope' ? Math.max(0, pull.raw) : pull.raw;
+    pull.over = Math.max(1, Math.abs(force) / breakForce);
+    pull.force = clamp(force / pull.over, -NUMERICS.lambdaMax, NUMERICS.lambdaMax);
+    pull.k = (s.k + damp) / pull.over;
+  }
+
   private addSpring(s: SpringState, i: number, rigid: boolean): void {
     if (s.broken) return;
-    const { mode, damping } = s.desc;
-    const error = this.evalSpring(s);
+    this.springForce(s);
+    const { C, raw, force, k } = this.pull;
     const length = this.springLength;
     if (length < 1e-9) return;
-    const avbd = this.params.method === 'avbd';
-    const hard = mode !== 'spring';
-    const lambda = hard && avbd ? s.lambda : 0;
-    const C = hard && avbd ? error - this.alpha * (mode === 'rope' ? Math.max(0, s.c0) : s.c0) : error;
     const isA = s.a === i;
     const side = isA ? 1 : -1;
     const arm = isA ? this.armA : this.armB;
@@ -973,24 +1035,8 @@ export class CpuWorld {
     const tx = arm[1] * jz - arm[2] * jy;
     const ty = arm[2] * jx - arm[0] * jz;
     const tz = arm[0] * jy - arm[1] * jx;
-    let force = s.k * C + lambda;
-    if (mode === 'rope') {
-      if (force <= 0 && lambda === 0 && C + this.approach(jx, jy, jz, tx, ty, tz) <= 0) return;
-      force = Math.max(0, force);
-    }
-    let k = s.k;
-    if (damping > 0) {
-      // Implicit damper: c times the rate of extension since x^t.
-      const { dx, dr, armA, armB } = this;
-      const a = 3 * s.a;
-      const b = 3 * s.b;
-      const rate =
-        nx * (dx[a] - dx[b] + dr[a + 1] * armA[2] - dr[a + 2] * armA[1] - dr[b + 1] * armB[2] + dr[b + 2] * armB[1]) +
-        ny * (dx[a + 1] - dx[b + 1] + dr[a + 2] * armA[0] - dr[a] * armA[2] - dr[b + 2] * armB[0] + dr[b] * armB[2]) +
-        nz * (dx[a + 2] - dx[b + 2] + dr[a] * armA[1] - dr[a + 1] * armA[0] - dr[b] * armB[1] + dr[b + 1] * armB[0]);
-      force += (damping / this.h) * rate;
-      k += damping / this.h;
-    }
+    const idle = s.desc.mode === 'rope' && raw <= 0 && (s.lambda === 0 || this.params.method === 'vbd');
+    if (idle && C + this.approach(jx, jy, jz, tx, ty, tz) <= 0) return;
     this.addRow(jx, jy, jz, tx, ty, tz, force, k, rigid);
     // Turning the spring: force / length * (I - n n^T) on the anchor. The projector's column norms are sqrt(1 - n_c^2).
     const { H } = this;
@@ -1172,55 +1218,43 @@ export class CpuWorld {
 
     for (const j of this.joints) {
       if (j.broken) continue;
-      this.evalJoint(j);
+      this.jointForces(j);
+      if (!avbd || update) j.overloaded = this.overLin > 1 || this.overAng > 1;
       const cone = j.angular.type === 'cone' && this.rowOn[4] === 1;
       if (cone) {
         j.err[4] = Math.hypot(this.rowC[4], this.rowC[5]) - (j.angular as { swing: number }).swing;
         j.err[5] = 0;
         if (!avbd || update) {
-          this.evalSwing(j);
-          j.lambda[4] = this.swing.forceY;
-          j.lambda[5] = this.swing.forceZ;
-          if (avbd && this.swing.share > 0) j.k[4] = j.k[5] = this.ramp(j.k[4], j.angScale, this.swing.error, rowStiffness(j, 4));
+          j.lambda[4] = this.rowForce[4];
+          j.lambda[5] = this.rowForce[5];
+          if (avbd && this.swing.share > 0 && this.overAng === 1) j.k[4] = j.k[5] = this.ramp(j.k[4], j.angScale, this.swing.error, rowStiffness(j, 4));
         }
       }
       let across = 0;
       for (let r = 0; r < JOINT_ROWS; r++) {
         if (!this.rowOn[r] || (cone && (r === 4 || r === 5))) continue;
-        const value = this.rowC[r];
-        j.err[r] = value;
+        j.err[r] = this.rowC[r];
         if (avbd && !update) continue;
-        const stiffness = rowStiffness(j, r);
-        const hard = stiffness === Infinity;
-        const C = this.regularised(j, r, value, hard);
-        const raw = j.k[r] * C + (hard && avbd ? j.lambda[r] : 0);
-        const force = clamp(raw, j.lo[r], j.hi[r]);
-        j.lambda[r] = force;
-        if (!avbd) continue;
+        const C = this.rowErr[r];
+        j.lambda[r] = this.rowForce[r];
         // A row at one of its bounds keeps its stiffness.
+        if (!avbd || (r !== MOTOR_ROW && (r < 3 ? this.overLin : this.overAng) > 1)) continue;
         if (j.locked && (r === 1 || r === 2)) {
           if (r === 2) j.k[1] = j.k[2] = this.ramp(j.k[2], j.massScale, Math.sqrt(across * across + C * C));
           else across = C;
-        } else if (force === raw) j.k[r] = this.ramp(j.k[r], r < 3 ? j.massScale : j.angScale, C, stiffness);
+        } else if (this.rowForce[r] === this.rowRaw[r]) j.k[r] = this.ramp(j.k[r], r < 3 ? j.massScale : j.angScale, C, rowStiffness(j, r));
       }
     }
 
     for (const s of this.springs) {
       if (s.broken) continue;
-      const value = this.evalSpring(s);
-      s.err = value;
+      this.springForce(s);
+      const { pull } = this;
+      s.err = this.springLength - s.desc.rest;
       if (avbd && !update) continue;
-      const { mode, stiffness } = s.desc;
-      if (mode === 'spring' || !avbd) {
-        s.lambda = s.k * value;
-        if (mode === 'rope') s.lambda = Math.max(0, s.lambda);
-        if (avbd) s.k = this.ramp(s.k, s.massScale, value, stiffness);
-        continue;
-      }
-      const C = value - this.alpha * (mode === 'rope' ? Math.max(0, s.c0) : s.c0);
-      const raw = s.k * C + s.lambda;
-      s.lambda = clamp(raw, mode === 'rope' ? 0 : -NUMERICS.lambdaMax, NUMERICS.lambdaMax);
-      if (s.lambda === raw) s.k = this.ramp(s.k, s.massScale, C);
+      s.lambda = pull.force;
+      s.overloaded = pull.over > 1;
+      if (avbd && pull.force === pull.raw) s.k = this.ramp(s.k, s.massScale, pull.C, s.desc.mode === 'spring' ? s.desc.stiffness : Infinity);
     }
 
     for (const t of this.tets) {
@@ -1257,17 +1291,15 @@ export class CpuWorld {
     let broke = false;
     for (const j of this.joints) {
       if (j.broken) continue;
-      const { lambda: l, desc } = j;
-      const force = Math.hypot(l[0], l[1], l[2]);
-      const torque = Math.hypot(l[3], l[4], l[5]);
-      if (force <= desc.breakForce && torque <= desc.breakTorque) continue;
+      if (!j.overloaded) continue;
+      const { desc } = j;
       j.broken = broke = true;
-      l.fill(0);
+      j.lambda.fill(0);
       j.err.fill(0);
       if (!desc.collide && !this.joints.some((o) => !o.broken && !o.desc.collide && samePair(o, j))) this.contacts.allowPair(j.a, j.b);
     }
     for (const s of this.springs) {
-      if (s.broken || Math.abs(s.lambda) <= s.desc.breakForce) continue;
+      if (s.broken || !s.overloaded) continue;
       s.broken = broke = true;
       s.lambda = 0;
       s.err = 0;

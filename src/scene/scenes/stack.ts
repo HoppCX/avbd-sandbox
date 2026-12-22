@@ -13,7 +13,7 @@ export const stack: SceneDef = {
   title: 'Growing stack',
   category: 'paper',
   figure: 'Fig. 10',
-  caption: 'Every box is 1.7 times the size of the one below it. The smallest carries thousands of times its own weight without sinking.',
+  caption: 'Every box is 1.7 times the size of the one below it. The smallest carries thousands of times its own weight: it gives a little at first, then climbs back.',
   hint: 'Lower the iterations to see how little the stack needs, or drag the big box off the top.',
   options: [BOXES],
   build(options) {

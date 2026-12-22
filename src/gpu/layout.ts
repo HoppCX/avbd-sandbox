@@ -15,7 +15,7 @@ export const BF = { DYNAMIC: 1, KINEMATIC: 2, PARTICLE: 4, DEAD: 8 } as const;
 export const SHAPE = { BOX: 0, SPHERE: 1, CAPSULE: 2, PLANE: 3 } as const;
 export const JF = {
   LIN_X: 1, LIN_Y: 2, LIN_Z: 4, SLIDER_LIMIT: 8, ANG_SHIFT: 4,
-  HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024,
+  HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024, COLLIDE: 2048,
 } as const;
 export const ANG_MODE = { free: 0, fixed: 1, hinge: 2, cone: 3 } as const;
 export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
@@ -150,6 +150,7 @@ export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly B
   flags |= ANG_MODE[j.angular.type] << JF.ANG_SHIFT;
   if (!Number.isFinite(j.linearStiffness)) flags |= JF.LIN_HARD;
   if (!Number.isFinite(j.angularStiffness)) flags |= JF.ANG_HARD;
+  if (j.collide) flags |= JF.COLLIDE;
   let lo = 0, hi = 0;
   if (j.angular.type === 'hinge') {
     if (j.angular.limit) { flags |= JF.HINGE_LIMIT; [lo, hi] = j.angular.limit; }
@@ -249,7 +250,7 @@ export function buildStaticAdjacency(
   return { offsets, entries };
 }
 
-/** CSR of collision-excluded partners: both directions of every joint without `collide`. */
+/** CSR of collision-excluded partners: both directions of every joint without `collide`, broken ones too (wgsl/exclusions.wgsl). */
 export function buildExclusions(bodyCapacity: number, joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>[]): StaticAdjacency {
   const offsets = new Uint32Array(bodyCapacity + 1);
   const live = joints.filter((j) => !j.collide);

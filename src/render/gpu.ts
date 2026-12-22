@@ -38,6 +38,15 @@ export function group(device: GPUDevice, layout: GPUBindGroupLayout, resources: 
   });
 }
 
+/** Creates textures or buffers, and says so if the graphics memory did not suffice. What `create` returned is unusable then. */
+export function allocate<T>(device: GPUDevice, create: () => T, short: () => void): T {
+  device.pushErrorScope('out-of-memory');
+  const made = create();
+  // A lost device has no answer, and nobody who would need one.
+  device.popErrorScope().then((failure) => { if (failure) short(); }, () => {});
+  return made;
+}
+
 /** Links and compiles a module; WGSL errors become exceptions that quote the line. */
 export async function shader(device: GPUDevice, label: string, source: string, defines: Record<string, string | number> = {}): Promise<GPUShaderModule> {
   const code = linkWgsl(source, defines);

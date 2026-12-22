@@ -1,0 +1,140 @@
+// Fingers and keys on the canvas, with just enough of a page to receive them.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OrbitCamera } from '../../src/app/camera.ts';
+import { Input } from '../../src/app/input.ts';
+import { createState } from '../../src/app/state.ts';
+import type { Tools } from '../../src/app/tools.ts';
+
+class FakeElement extends EventTarget {
+  constructor(private readonly inUi = false) { super(); }
+  closest(): FakeElement | null { return this.inUi ? this : null; }
+  focus(): void { this.dispatchEvent(new Event('focus')); }
+  setPointerCapture(): void {}
+}
+class FakeInput extends FakeElement { type = 'range'; }
+
+const page = () => {
+  const window = Object.assign(new EventTarget(), { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms) });
+  vi.stubGlobal('window', window);
+  for (const name of ['Element', 'HTMLElement']) vi.stubGlobal(name, FakeElement);
+  vi.stubGlobal('HTMLInputElement', FakeInput);
+  for (const name of ['HTMLTextAreaElement', 'HTMLSelectElement']) vi.stubGlobal(name, class {});
+  const canvas = new FakeElement(), state = createState(), camera = new OrbitCamera(), focusAt = vi.fn();
+  camera.resize(1000, 700);
+  const tools = { begin: vi.fn(async () => true), move: vi.fn(), end: vi.fn(), cancel: vi.fn(), point: vi.fn(), reel: vi.fn(), holding: false };
+  const input = new Input(canvas as unknown as HTMLCanvasElement, state, camera, tools as unknown as Tools, focusAt);
+  const finger = (type: 'down' | 'move' | 'up', pointerId: number, offsetX: number, offsetY: number): void => {
+    canvas.dispatchEvent(Object.assign(new Event(`pointer${type}`), { pointerId, pointerType: 'touch', button: 0, offsetX, offsetY }));
+  };
+  /** Returns whether the page's own handlers still hear about the key. */
+  const key = (name: string, target: FakeElement = canvas, type = 'keydown'): boolean => {
+    const event = Object.assign(new Event(type, { cancelable: true }), { key: name });
+    Object.defineProperty(event, 'target', { value: target });
+    const heard = vi.fn();
+    window.addEventListener(type, heard, { once: true });
+    window.dispatchEvent(event);
+    window.removeEventListener(type, heard);
+    return heard.mock.calls.length > 0;
+  };
+  return { state, camera, tools, input, focusAt, finger, key, canvas };
+};
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('fingers', () => {
+  it('zoom without firing the tool', () => {
+    const { state, tools, finger, camera } = page();
+    state.tool.value = 'throw';
+    const before = camera.describe().distance;
+    finger('down', 1, 400, 300);
+    vi.advanceTimersByTime(60);
+    finger('down', 2, 400, 380);
+    finger('move', 2, 400, 460);
+    finger('up', 1, 400, 300);
+    finger('up', 2, 400, 460);
+    vi.runAllTimers();
+    expect(tools.begin).not.toHaveBeenCalled();
+    expect(camera.describe().distance).toBeLessThan(before);
+  });
+
+  it('use the tool with a tap, a stroke, or by resting', () => {
+    for (const how of ['tap', 'stroke', 'rest'] as const) {
+      const { state, tools, finger } = page();
+      state.tool.value = 'spawn';
+      finger('down', 1, 400, 300);
+      if (how === 'stroke') finger('move', 1, 420, 300);
+      if (how === 'rest') vi.advanceTimersByTime(200);
+      if (how !== 'tap') expect(tools.begin, how).toHaveBeenCalledTimes(1);
+      finger('up', 1, 400, 300);
+      expect(tools.begin, how).toHaveBeenCalledTimes(1);
+      expect(tools.begin, how).toHaveBeenCalledWith(400, 300);
+      expect(tools.end, how).toHaveBeenCalledTimes(1);
+      vi.runAllTimers();
+      expect(tools.begin, how).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('take hold of a body at once, and look closer with a double tap', () => {
+    const { tools, finger, focusAt } = page();
+    finger('down', 1, 400, 300);
+    expect(tools.begin).toHaveBeenCalledTimes(1);
+    finger('up', 1, 400, 300);
+    expect(focusAt).not.toHaveBeenCalled();
+    finger('down', 1, 405, 300);
+    finger('up', 1, 405, 300);
+    expect(focusAt).toHaveBeenCalledTimes(1);
+    finger('down', 1, 405, 300);
+    finger('up', 1, 405, 300);
+    expect(focusAt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('keys', () => {
+  it('fly the camera, but not while a control has the focus', () => {
+    const { input, camera, key } = page();
+    const start = camera.describe().target;
+    expect(key('ArrowRight', new FakeElement(true))).toBe(true);
+    expect(key('ArrowRight', new FakeInput(true))).toBe(true);
+    input.update(0.1);
+    expect(camera.describe().target).toEqual(start);
+    expect(key('ArrowRight')).toBe(false);
+    input.update(0.1);
+    expect(camera.describe().target).not.toEqual(start);
+  });
+
+  it('steer a scene even when a slider was touched last, and leave the space bar to buttons', () => {
+    const { input, state, key } = page();
+    state.sceneKeys.value = ['w', 'a', 's', 'd', ' '];
+    key('w', new FakeInput(true));
+    key(' ', new FakeElement(true));
+    input.update(0.1);
+    expect(input.drive).toEqual({ x: 0, y: 1, action: false });
+    key(' ');
+    input.update(0.1);
+    expect(input.drive.action).toBe(true);
+  });
+
+  it('use the tool in the middle of the view once the Tab key has brought the focus', () => {
+    const { canvas, input, state, tools, camera, key } = page();
+    key('Enter');
+    canvas.focus();
+    expect(state.aim.value).toBeNull();
+    key('Tab', new FakeElement(true));
+    canvas.focus();
+    expect(state.aim.value).toEqual({ x: 500, y: 350 });
+    key('Enter');
+    expect(tools.begin).toHaveBeenCalledWith(500, 350);
+    camera.setInsets({ right: 200 });
+    camera.settle();
+    input.update(0.1);
+    expect(tools.move).toHaveBeenLastCalledWith(400, 350);
+    key('Enter', canvas, 'keyup');
+    expect(tools.end).toHaveBeenCalledTimes(1);
+    canvas.dispatchEvent(new Event('blur'));
+    expect(state.aim.value).toBeNull();
+  });
+});

@@ -39,7 +39,7 @@ export function createFrameStruct() {
     sun: 'vec4f', // w = tan of the angular radius
     sunColor: 'vec4f',
     sky: 'vec4f',
-    side: 'vec4f',
+    side: 'vec4f', // w = lamp opposite the key, in multiples of sky
     bounce: 'vec4f',
     voidLow: 'vec4f',
     voidHigh: 'vec4f',
@@ -105,13 +105,13 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('sun', [...light.sun, light.sunTan]);
   out.set('sunColor', [...light.sunColor, 0]);
   // Data colours have to be told apart in the shade too, so the diagnostic modes get a brighter, greyer fill.
-  const fill = (c: Rgb): number[] => {
-    if (input.view.colorMode === 'material') return [...c, 0];
+  const fill = (c: Rgb, w = 0): number[] => {
+    if (input.view.colorMode === 'material') return [...c, w];
     const grey = Math.max(0.25, (c[0] + c[1] + c[2]) / 3);
     return [...c.map((k) => Math.max(k, 0.3 * k + 0.7 * grey)), 0];
   };
   out.set('sky', fill(light.sky));
-  out.set('side', fill(light.side));
+  out.set('side', fill(light.side, light.counter));
   out.set('bounce', fill(light.bounce));
   out.set('voidLow', [...bg.low, 0]);
   out.set('voidHigh', [...bg.high, 0]);

@@ -1,7 +1,7 @@
 // Measurements. Constraint errors are taken from the poses with the same code for every solver, never from a solver's own books.
 import type { Bodies } from '../cpu/bodies.ts';
 import type { JointDesc, SceneDesc, SpringDesc, Vec3 } from '../scene/types.ts';
-import { formatLength, formatValue } from '../ui/format.ts';
+import { formatLength, formatValue, lengthUnit, type Unit } from '../ui/format.ts';
 import type { LabSolver, MetricDef } from './types.ts';
 
 export interface LinkErrors {
@@ -42,11 +42,16 @@ export function jointGap(bodies: Bodies, j: JointDesc): number {
   return Math.hypot(...j.linear.map((locked, k) => (locked ? d[k]! : 0)));
 }
 
-/** How far a rope is overstretched, or a rod is off its length. */
-function linkGap(bodies: Bodies, s: SpringDesc): number {
+/** Length of a spring, rope or rod. */
+function linkLength(bodies: Bodies, s: SpringDesc): number {
   pointOf(bodies, s.bodyA, s.anchorA, va);
   pointOf(bodies, s.bodyB, s.anchorB, vb);
-  const excess = Math.hypot(va[0]! - vb[0]!, va[1]! - vb[1]!, va[2]! - vb[2]!) - s.rest;
+  return Math.hypot(va[0]! - vb[0]!, va[1]! - vb[1]!, va[2]! - vb[2]!);
+}
+
+/** How far a rope is overstretched, or a rod is off its length. */
+function linkGap(bodies: Bodies, s: SpringDesc): number {
+  const excess = linkLength(bodies, s) - s.rest;
   return s.mode === 'rope' ? Math.max(0, excess) : Math.abs(excess);
 }
 
@@ -74,7 +79,7 @@ function chainLength(joints: readonly JointDesc[], chain: readonly number[]): nu
 export type Gauge = (solver: LabSolver, links: Readonly<LinkErrors>) => number;
 
 /** Prepares a metric for one variant. Mistakes in a figure's definition surface here, when it is loaded. */
-export function createGauge(def: MetricDef, scene: Pick<SceneDesc, 'bodies' | 'joints'>, marks: Readonly<Record<string, readonly number[]>>): Gauge {
+export function createGauge(def: MetricDef, scene: Pick<SceneDesc, 'bodies' | 'joints' | 'springs'>, marks: Readonly<Record<string, readonly number[]>>): Gauge {
   const marked = (name: string, atLeast: number, limit: number): readonly number[] => {
     const list = marks[name];
     if (!list || list.length < atLeast) throw new Error(`The metric "${def.kind}" needs a mark "${name}" with at least ${atLeast} ${atLeast === 1 ? 'entry' : 'entries'}.`);
@@ -98,8 +103,12 @@ export function createGauge(def: MetricDef, scene: Pick<SceneDesc, 'bodies' | 'j
     case 'penetration':
       return (solver) => Math.max(0, solver.maxPenetration());
     case 'position': {
-      const body = marked(def.of, 1, scene.bodies.length)[0]!, axis = { x: 0, y: 1, z: 2 }[def.axis];
-      return (solver) => solver.bodies.x[3 * body + axis]!;
+      const bodies = marked(def.of, 1, scene.bodies.length), axis = { x: 0, y: 1, z: 2 }[def.axis];
+      return ({ bodies: { x } }) => bodies.reduce((least, b) => Math.min(least, x[3 * b + axis]!), Infinity);
+    }
+    case 'drop': {
+      const body = marked(def.of, 1, scene.bodies.length)[0]!, start = scene.bodies[body]!.pos[1];
+      return (solver) => start - solver.bodies.x[3 * body + 1]!;
     }
     case 'travel': {
       const bodies = marked(def.of, 1, scene.bodies.length);
@@ -107,18 +116,25 @@ export function createGauge(def: MetricDef, scene: Pick<SceneDesc, 'bodies' | 'j
       return ({ bodies: { x } }) =>
         bodies.reduce((sum, b, i) => sum + Math.hypot(x[3 * b]! - start[i]![0], x[3 * b + 2]! - start[i]![2]), 0) / bodies.length;
     }
-    case 'separation': {
-      const [a, b] = marked(def.of, 2, scene.bodies.length) as [number, number];
-      return ({ bodies: { x } }) => Math.hypot(x[3 * a]! - x[3 * b]!, x[3 * a + 1]! - x[3 * b + 1]!, x[3 * a + 2]! - x[3 * b + 2]!);
+    case 'extension': {
+      const spring = scene.springs[marked(def.of, 1, scene.springs.length)[0]!]!;
+      return ({ bodies }) => linkLength(bodies, spring) - spring.rest;
     }
   }
 }
 
 /** A value of the metric as text with its unit: "212 %", "3.4 mm". */
-export function formatMetric(def: MetricDef, value: number): string {
+export function formatMetric(def: MetricDef, value: number, unit?: Unit): string {
   if (!Number.isFinite(value)) return '\u2013';
   if (def.kind === 'stretch') return `${formatValue(Number(value.toPrecision(value >= 100 ? 3 : 2)))} %`;
-  return formatLength(Number(value.toPrecision(3)));
+  const rounded = Number(value.toPrecision(3));
+  return unit && Math.abs(rounded * unit.factor) < 1000 ? `${formatValue(rounded * unit.factor)} ${unit.label}` : formatLength(rounded);
+}
+
+/** The unit that suits most of these lengths, so that numbers to be compared share one. Half a metre is still metres. */
+export function sharedUnit(metres: readonly number[]): Unit {
+  const sorted = metres.filter((v) => Number.isFinite(v)).map(Math.abs).sort((a, b) => a - b);
+  return lengthUnit(2 * (sorted[sorted.length >> 1] ?? 0));
 }
 
 export const sameMetric = (a: MetricDef, b: MetricDef): boolean => JSON.stringify(a) === JSON.stringify(b);

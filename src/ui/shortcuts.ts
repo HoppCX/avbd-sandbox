@@ -49,8 +49,19 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'M', what: 'Enlarge the measurements', group: 'Panels', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
   { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
   { keys: 'N', what: 'Day or night', group: 'Panels', match: ['n'], run: (s, a) => a.setView('theme', s.view.value.theme === 'day' ? 'night' : 'day') },
-  { keys: 'C', what: 'Return the camera', group: 'Panels', match: ['c'], run: (_, a) => a.resetCamera() },
-  { keys: 'H', what: 'Hide or show everything', group: 'Panels', match: ['h'], run: (s) => void (s.ui.visible.value = !s.ui.visible.value) },
+  { keys: 'C', what: 'Return the view', group: 'Panels', match: ['c'], run: (_, a) => a.resetCamera() },
+  { keys: 'H', what: 'Hide or show everything', group: 'Panels', match: ['h'], run: (s) => {
+    s.ui.visible.value = !s.ui.visible.value;
+    s.notice.value = s.ui.visible.value ? null : { text: 'Press H to bring the panels back.', tone: 'info' };
+  } },
+  {
+    keys: 'Esc', what: 'Close options and plot, bring the panels back', group: 'Panels', match: ['escape'],
+    run: ({ ui }) => {
+      if (ui.toolOptionsOpen.value) ui.toolOptionsOpen.value = false;
+      else if (!ui.visible.value) ui.visible.value = true;
+      else if (ui.instrumentsOpen.value) ui.instrumentsOpen.value = false;
+    },
+  },
   { keys: '?', what: 'This sheet', group: 'Panels', match: ['?'], run: (s) => void (s.ui.overlay.value = 'help') },
 
   { keys: 'P', what: 'Open the index of plates', group: 'Plates', match: ['p'], run: (s) => void (s.ui.overlay.value = 'plates') },
@@ -95,12 +106,6 @@ export function installShortcuts(state: AppState, actions: AppActions): () => vo
   const onKeyDown = (e: KeyboardEvent) => {
     // Overlays are modal and handle their own keys. Without a running engine there is nothing to control.
     if (state.ui.overlay.value || state.status.value.kind !== 'running') return;
-    if (e.key === 'Escape') {
-      if (state.ui.toolOptionsOpen.value) state.ui.toolOptionsOpen.value = false;
-      else if (!state.ui.visible.value) state.ui.visible.value = true;
-      else if (state.ui.instrumentsOpen.value) state.ui.instrumentsOpen.value = false;
-      return;
-    }
     const shortcut = matchShortcut(e, targetKind(e.target), state.sceneKeys.value);
     // Holding a key repeats only the single step, where repetition means slow motion.
     if (!shortcut || (e.repeat && e.key !== '.')) return;

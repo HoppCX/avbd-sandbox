@@ -9,7 +9,7 @@ const LEVELS = 5;
 export class PostStage {
   private readonly bilinear: GPUSampler;
   private textures: GPUTexture[] = [];
-  private bound: { sizes: [number, number][]; down: GPUBindGroup[]; up: GPUBindGroup[]; present: GPUBindGroup } | null = null;
+  private bound: { sizes: [number, number][]; down: GPUBindGroup[]; up: GPUBindGroup[]; scene: GPUTextureView; glare: GPUTextureView; present: GPUBindGroup } | null = null;
 
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
@@ -58,8 +58,13 @@ export class PostStage {
       // The downsampling entry points ignore the second input, so any texture not being written will do.
       down: down.map((out, i) => step(i === 0 ? scene : down[i - 1]!, scene, out)),
       up: up.map((out, i) => step(down[i]!, i === LEVELS - 2 ? down[i + 1]! : up[i + 1]!, out)),
-      present: group(device, layouts.present, [frame, bilinear, scene, up[0]!, outline]),
+      scene, glare: up[0]!, present: group(device, layouts.present, [frame, bilinear, scene, up[0]!, outline]),
     };
+  }
+
+  setOutline(outline: GPUTextureView): void {
+    const { bound, device, layouts, frame, bilinear } = this;
+    if (bound) bound.present = group(device, layouts.present, [frame, bilinear, bound.scene, bound.glare, outline]);
   }
 
   encodeBloom(enc: GPUCommandEncoder): void {

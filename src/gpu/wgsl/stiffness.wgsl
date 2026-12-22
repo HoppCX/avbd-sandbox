@@ -10,6 +10,8 @@ const LOAD_TIME: f32 = $LOAD_TIME;
 /// Stiffness of a locked joint across its load, as a share of that along it.
 const ACROSS_SHARE: f32 = $ACROSS_SHARE;
 const RAMP_LENGTH: f32 = $RAMP_LENGTH;
+const DEEP_PENETRATION: f32 = $DEEP_PENETRATION;
+const REPAIR_SPEED: f32 = $REPAIR_SPEED;
 const CONTACT_WARM_CAP: f32 = $CONTACT_WARM_CAP;
 const JOINT_WARM_CAP: f32 = $JOINT_WARM_CAP;
 /// "Bounding the Dual Variables" (Sec. 4), N or N m.

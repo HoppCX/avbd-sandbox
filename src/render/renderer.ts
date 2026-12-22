@@ -11,9 +11,9 @@ import type { GpuContext } from '../gpu/device.ts';
 import type { RenderWorld } from '../sim/types.ts';
 import { packPalette } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
-import { B, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
+import { allocate, B, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
 import { InstanceStage } from './instances.ts';
-import { CASCADES, cameraFrame, fitCascades } from './math.ts';
+import { CASCADES, cameraFrame, fitCascades, internalSize } from './math.ts';
 import { OverlayStage } from './overlay.ts';
 import {
   DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, compileScene, scenePipelines, shadowPipelines,
@@ -28,6 +28,10 @@ import type { FrameInput } from './types.ts';
 import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
 const SHADOW_RESOLUTION = 2048;
+/** Most pixels of the internal picture, whatever is asked for: 1.4 GB, or 2.5 GB with traced lighting. */
+const MOST_PIXELS = 16_000_000;
+/** Below this, a shortage of memory has other reasons than the picture. */
+const FEWEST_PIXELS = 200_000;
 
 interface Stages {
   instances: InstanceStage;
@@ -51,15 +55,21 @@ interface Targets {
   /** Multisampled colour, or null when rendering straight into `scene`. */
   color: GPUTextureView | null;
   scene: GPUTextureView;
-  maskMs: GPUTextureView | null;
-  mask: GPUTextureView;
+  /** For the outline of the hovered body. Made when there is one for the first time. */
+  mask: { resolved: GPUTextureView; ms: GPUTextureView | null } | null;
 }
 
 export class Renderer {
   private readonly frame = createFrameStruct();
   private readonly context: GPUCanvasContext;
   private readonly timer: FrameTimer | null;
+  /** Called when the graphics memory did not suffice for the resolution. The renderer has gone on with fewer pixels by then. */
+  onShortage: ((width: number, height: number) => void) | null = null;
+  /** Pixels that fit into memory, as far as is known. */
+  private most = MOST_PIXELS;
   private targets: Targets | null = null;
+  /** Shadow cascades. Traced lighting has no use for their 50 MB. */
+  private shadows: { map: GPUTexture; cascades: readonly GPUTextureView[] } | null = null;
   private world: RenderWorld | null = null;
   /** Buffers the current bind groups refer to, to notice replacements. */
   private bound: { generation: number; buffers: readonly unknown[] } | null = null;
@@ -74,8 +84,8 @@ export class Renderer {
 
   private constructor(
     private readonly gpu: GpuContext, private readonly canvas: HTMLCanvasElement,
-    private readonly frameBuffer: GPUBuffer, private readonly palette: GPUBuffer, private readonly shadowMap: GPUTexture,
-    private readonly cascadeViews: readonly GPUTextureView[], private readonly frameGroup: GPUBindGroup, private readonly stages: Stages,
+    private readonly frameBuffer: GPUBuffer, private readonly palette: GPUBuffer, private readonly noMask: GPUTexture,
+    private readonly frameGroup: GPUBindGroup, private readonly stages: Stages,
     private readonly layouts: SceneLayouts, format: GPUTextureFormat,
   ) {
     const context = canvas.getContext('webgpu');
@@ -94,18 +104,14 @@ export class Renderer {
     const colors = packPalette();
     const palette = uniform('palette', colors.byteLength);
     device.queue.writeBuffer(palette, 0, colors);
-    const shadowMap = device.createTexture({
-      label: 'shadow cascades', size: [SHADOW_RESOLUTION, SHADOW_RESOLUTION, CASCADES], format: DEPTH_FORMAT,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    });
-    const cascadeViews = Array.from({ length: CASCADES }, (_, i) => shadowMap.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
+    const noMask = device.createTexture({ label: 'no outline', size: [1, 1], format: MASK_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING });
     const frameLayout = groupLayout(device, 'frame', VERTEX | FRAGMENT, [B.uniform]);
 
     const [instances, surfaces, visibility, source, post, overlay, modules] = await Promise.all([
       InstanceStage.create(device, frameBuffer, palette),
       SurfaceStage.create(device, frameBuffer, palette),
       VisibilityStage.create(device, frameBuffer),
-      RasterSource.create(device, frameBuffer, shadowMap.createView({ dimension: '2d-array' })),
+      RasterSource.create(device, frameBuffer),
       PostStage.create(device, frameBuffer, format),
       OverlayStage.create(device, frameBuffer, format),
       compileScene(device),
@@ -117,7 +123,7 @@ export class Renderer {
     const [shadow, single, multi] = await Promise.all([
       shadowPipelines(device, layouts, modules), scenePipelines(device, layouts, modules, 1), scenePipelines(device, layouts, modules, 4),
     ]);
-    return new Renderer(gpu, canvas, frameBuffer, palette, shadowMap, cascadeViews, group(device, frameLayout, [frameBuffer]),
+    return new Renderer(gpu, canvas, frameBuffer, palette, noMask, group(device, frameLayout, [frameBuffer]),
       { instances, surfaces, visibility, source, post, overlay, shadow, scene: { 1: single, 4: multi } }, layouts, format);
   }
 
@@ -140,7 +146,7 @@ export class Renderer {
 
   /** Compiles the traced lighting mode. Its first use does the same, and shows raster lighting until the pipelines are there. */
   prepareTracing(): Promise<void> {
-    this.compiling ??= TracedLighting.create(this.gpu.device, this.frameBuffer, this.layouts).then((traced) => {
+    this.compiling ??= TracedLighting.create(this.gpu.device, this.frameBuffer, this.layouts, (screen) => this.economise(screen)).then((traced) => {
       if (this.destroyed) traced.destroy(); else this.traced = traced;
     });
     return this.compiling;
@@ -182,8 +188,9 @@ export class Renderer {
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
       world: this.world!, insts: instances.insts!, skin: surfaces.skin, targets: targets.visibility, samples: targets.samples,
-      camera, sun, ground: groundY !== null, shadows: view.shadows, ambientOcclusion: view.ambientOcclusion,
+      camera, sun, ground: groundY !== null, shadows: view.shadows, ambientOcclusion: view.ambientOcclusion, still: input.still ?? false,
     });
+    this.keepShadows(view.shadows && !traced);
 
     const enc = device.createCommandEncoder({ label: 'frame' });
     overlay.prepare(enc, input);
@@ -192,10 +199,10 @@ export class Renderer {
     traced?.encodeScene(enc);
     const scene = this.stages.scene[targets.samples];
     this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, groundY !== null, traced?.keys);
-    if (view.shadows && !traced) this.encodeShadows(enc);
+    this.encodeShadows(enc);
     visibility.encode(enc, traced ?? source, targets.samples, { shadows: view.shadows, ambientOcclusion: view.ambientOcclusion });
     this.encodeLit(enc, targets, scene, groundY !== null);
-    if (input.highlight >= 0) this.encodeMask(enc, targets, scene);
+    if (input.highlight >= 0 && targets.mask) this.encodeMask(enc, targets.mask, scene);
     if (view.bloom) post.encodeBloom(enc);
 
     const final = enc.beginRenderPass({
@@ -225,10 +232,10 @@ export class Renderer {
     for (const stage of [instances, surfaces, visibility, post, overlay]) stage.destroy();
     this.destroyed = true;
     this.traced?.destroy();
-    this.targets?.textures.forEach((t) => t.destroy());
-    this.targets = null;
+    this.releaseTargets();
+    this.keepShadows(false);
     this.timer?.destroy();
-    this.shadowMap.destroy();
+    this.noMask.destroy();
     this.frameBuffer.destroy();
     this.palette.destroy();
     this.context.unconfigure();
@@ -265,37 +272,80 @@ export class Renderer {
   }
 
   private ensureTargets(input: FrameInput): Targets {
-    const scale = Math.min(2, Math.max(0.25, input.view.renderScale));
-    const limit = this.gpu.device.limits.maxTextureDimension2D;
-    const width = Math.min(limit, Math.max(2, Math.round(this.canvas.width * scale)));
-    const height = Math.min(limit, Math.max(2, Math.round(this.canvas.height * scale)));
+    const { canvas, gpu: { device } } = this;
+    const [width, height] = internalSize([canvas.width, canvas.height], input.view.renderScale, this.most, device.limits.maxTextureDimension2D);
     const samples = input.view.antialias ? 4 : 1;
-    if (this.targets?.width === width && this.targets.height === height && this.targets.samples === samples) return this.targets;
-    this.targets?.textures.forEach((t) => t.destroy());
+    if (this.targets?.width !== width || this.targets.height !== height || this.targets.samples !== samples) {
+      this.releaseTargets();
+      const made: Targets = allocate(device, () => this.createTargets(width, height, samples), () => this.economise(made.visibility));
+      this.targets = made;
+    }
+    const { targets } = this;
+    if (input.highlight >= 0 && !targets.mask) {
+      targets.mask = {
+        resolved: this.target(targets, 'outline mask', MASK_FORMAT, 1, true).createView(),
+        ms: samples > 1 ? this.target(targets, 'outline mask ms', MASK_FORMAT, samples, false).createView() : null,
+      };
+      this.stages.post.setOutline(targets.mask.resolved);
+    }
+    return targets;
+  }
 
-    const { device } = this.gpu;
-    const textures: GPUTexture[] = [];
-    const make = (label: string, format: GPUTextureFormat, sampleCount: number, sampled: boolean): GPUTexture => {
-      const texture = device.createTexture({
-        label, format, size: [width, height], sampleCount,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | (sampled ? GPUTextureUsage.TEXTURE_BINDING : 0),
+  private createTargets(width: number, height: number, samples: 1 | 4): Targets {
+    const { visibility, source, post, overlay } = this.stages, size = { width, height, textures: [] };
+    const depth = this.target(size, 'depth', DEPTH_FORMAT, samples, true);
+    const scene = this.target(size, 'scene', SCENE_FORMAT, 1, true).createView();
+    const targets: Targets = {
+      ...size, samples, visibility: visibility.resize(width, height, depth), depth: depth.createView(), scene, mask: null,
+      color: samples > 1 ? this.target(size, 'scene ms', SCENE_FORMAT, samples, false).createView() : null,
+    };
+    source.setTargets(targets.visibility);
+    post.resize(width, height, scene, this.noMask.createView());
+    overlay.resize(visibility.result);
+    return targets;
+  }
+
+  /** A render target that lives as long as the others in `of`. */
+  private target(of: Pick<Targets, 'width' | 'height' | 'textures'>, label: string, format: GPUTextureFormat, sampleCount: number, sampled: boolean): GPUTexture {
+    const texture = this.gpu.device.createTexture({
+      label, format, size: [of.width, of.height], sampleCount,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | (sampled ? GPUTextureUsage.TEXTURE_BINDING : 0),
+    });
+    of.textures.push(texture);
+    return texture;
+  }
+
+  private releaseTargets(): void {
+    this.targets?.textures.forEach((t) => t.destroy());
+    this.targets = null;
+  }
+
+  /** The memory was not enough for the resolution of `screen`: go on with half the pixels, until the page is opened again. */
+  private economise(screen: VisibilityTargets): void {
+    const { targets, last } = this;
+    // Several allocations for one resolution may have failed. The first message settles it.
+    if (this.destroyed || targets?.visibility !== screen || targets.width * targets.height <= FEWEST_PIXELS) return;
+    this.most = (targets.width * targets.height) / 2;
+    this.releaseTargets();
+    // Whoever saves energy may not draw again by himself.
+    if (last) this.render(last);
+    const { width, height } = this.targets ?? targets;
+    console.warn(`Not enough graphics memory for ${targets.width} x ${targets.height} pixels. Going on with ${width} x ${height}.`);
+    this.onShortage?.(width, height);
+  }
+
+  private keepShadows(wanted: boolean): void {
+    if (wanted === (this.shadows !== null)) return;
+    this.shadows?.map.destroy();
+    this.shadows = null;
+    if (wanted) {
+      const map = this.gpu.device.createTexture({
+        label: 'shadow cascades', size: [SHADOW_RESOLUTION, SHADOW_RESOLUTION, CASCADES], format: DEPTH_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       });
-      textures.push(texture);
-      return texture;
-    };
-    const depth = make('depth', DEPTH_FORMAT, samples, true);
-    const scene = make('scene', SCENE_FORMAT, 1, true).createView();
-    const mask = make('outline mask', MASK_FORMAT, 1, true).createView();
-    const visibility = this.stages.visibility.resize(width, height, depth);
-    this.targets = {
-      width, height, samples, textures, visibility, depth: depth.createView(), scene, mask,
-      color: samples > 1 ? make('scene ms', SCENE_FORMAT, samples, false).createView() : null,
-      maskMs: samples > 1 ? make('outline mask ms', MASK_FORMAT, samples, false).createView() : null,
-    };
-    this.stages.source.setTargets(visibility);
-    this.stages.post.resize(width, height, scene, mask);
-    this.stages.overlay.resize(this.stages.visibility.result);
-    return this.targets;
+      this.shadows = { map, cascades: Array.from({ length: CASCADES }, (_, i) => map.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })) };
+    }
+    this.stages.source.setShadowMap(this.shadows?.map.createView({ dimension: '2d-array' }) ?? null);
   }
 
   private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], ground: boolean, keys?: GPUTextureView): void {
@@ -309,7 +359,7 @@ export class Renderer {
   }
 
   private encodeShadows(enc: GPUCommandEncoder): void {
-    this.cascadeViews.forEach((view, i) => {
+    this.shadows?.cascades.forEach((view, i) => {
       const pass = enc.beginRenderPass({
         label: `cascade ${i}`, colorAttachments: [],
         depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
@@ -334,12 +384,10 @@ export class Renderer {
     pass.end();
   }
 
-  private encodeMask(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines): void {
+  private encodeMask(enc: GPUCommandEncoder, { resolved, ms }: NonNullable<Targets['mask']>, scene: ScenePipelines): void {
     const pass = enc.beginRenderPass({
       label: 'outline mask',
-      colorAttachments: [targets.maskMs
-        ? { view: targets.maskMs, resolveTarget: targets.mask, loadOp: 'clear', storeOp: 'discard' }
-        : { view: targets.mask, loadOp: 'clear', storeOp: 'store' }],
+      colorAttachments: [ms ? { view: ms, resolveTarget: resolved, loadOp: 'clear', storeOp: 'discard' } : { view: resolved, loadOp: 'clear', storeOp: 'store' }],
     });
     this.stages.instances.draw(pass, VIEW_HIGHLIGHT, scene.mask);
     pass.end();

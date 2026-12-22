@@ -44,6 +44,8 @@ export interface FrameInput {
   alpha: number;
   /** Seconds, for animated highlights only. */
   time: number;
+  /** Nothing in the picture has changed since the previous frame. Traced lighting then finishes it sooner. */
+  still?: boolean;
   view: ViewSettings;
   /** Outlined body, or -1. */
   highlight: number;

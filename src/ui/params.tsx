@@ -21,6 +21,8 @@ export interface ParamInfo {
   write(value: number, p: Readonly<SolverParams>): { [K in keyof SolverParams]: [K, SolverParams[K]] }[keyof SolverParams];
   /** Shown only for one of the methods. */
   only?: SolverParams['method'];
+  /** What the paper uses in all its examples (Table 2, or not at all). Where a plate sets something else, the parameter gets a dagger. */
+  paper?: number;
 }
 
 /** Parameters stored as plain numbers. */
@@ -48,28 +50,28 @@ export const PARAMS: readonly ParamInfo[] = [
     scale: logScale(1, 30, { integer: true }),
   },
   {
-    ...plain('alpha'), name: 'Regularisation', ref: '(18)',
+    ...plain('alpha'), name: 'Regularisation', ref: '(18)', paper: 0.95,
     symbol: <V>α</V>,
     explanation: 'The share of last step\u2019s error in joints and ropes that is left alone. High values correct errors gently over many steps; at 0 they are corrected at once, which can fling things apart.',
     equation: <Row><Cj /><O>=</O><CjStar /><O>−</O><V>α</V><CjStar at="t" /></Row>,
     scale: linearScale(0, 1, 0.01),
   },
   {
-    ...plain('contactAlpha'), name: 'For contacts', ref: '(18)',
+    ...plain('contactAlpha'), name: 'For contacts', ref: '(18)', paper: 0.95,
     symbol: <Sub><V>α</V><V>n</V></Sub>,
-    explanation: 'The same share for contacts, which need more of it. Light things under heavy ones slowly rock themselves apart at 0.95.',
+    explanation: 'The same share for contacts. The paper has one \u03b1 of 0.95 for everything, but here light things under heavy ones slowly rock themselves apart at that.',
     equation: <Row><Cj /><O>=</O><CjStar /><O>−</O><Sub><V>α</V><V>n</V></Sub><CjStar at="t" /></Row>,
     scale: linearScale(0, 1, 0.01),
   },
   {
-    ...plain('beta'), name: 'Stiffness ramp', ref: '(12)',
+    ...plain('beta'), name: 'Stiffness ramp', ref: '(12)', paper: 10,
     symbol: <V>β</V>,
-    explanation: 'How quickly a violated constraint stiffens from one iteration to the next. The paper finds little difference anywhere from 1 to 1000.',
+    explanation: 'How quickly a violated constraint stiffens from one iteration to the next. The paper finds little difference from 1 to 1000. Relative to mass over time step squared.',
     equation: <Row><SubSup><V>k</V><V>j</V><Pt><V>n</V><O>+</O><N>1</N></Pt></SubSup><O>=</O><SubSup><V>k</V><V>j</V><Pt><V>n</V></Pt></SubSup><O>+</O><V>β</V><Abs><Cj /></Abs></Row>,
     scale: logScale(0.1, 1000, { zero: true }),
   },
   {
-    ...plain('gamma'), name: 'Warm start', ref: '(19)',
+    ...plain('gamma'), name: 'Warm start', ref: '(19)', paper: 0.99,
     symbol: <V>γ</V>,
     explanation: 'How much of last step\u2019s force and stiffness each constraint starts from. At 0 every step has to rediscover the forces from nothing.',
     equation: <Row><SubSup><V>λ</V><V>j</V><Pt><N>0</N></Pt></SubSup><O>=</O><V>α</V><V>γ</V><SubSup><V>λ</V><V>j</V><V>t</V></SubSup></Row>,
@@ -106,16 +108,16 @@ export const PARAMS: readonly ParamInfo[] = [
     scale: linearScale(0, 2, 0.01),
   },
   {
-    ...plain('linearDamping'), name: 'Air drag', ref: 'l. 37', unit: '1/s',
+    ...plain('linearDamping'), name: 'Air drag', ref: 'l. 37', unit: '1/s', paper: 0,
     symbol: <Sub><V>c</V><V>v</V></Sub>,
-    explanation: 'Slows all motion through space. Not part of the method; the paper uses none.',
+    explanation: 'Slows all motion through space. Not part of the method; the paper has none.',
     equation: <Row><B v="v" /><Assign /><Sup><V>e</V><Row><O>−</O><Sub><V>c</V><V>v</V></Sub><Dt /></Row></Sup><B v="v" /></Row>,
     scale: logScale(0.01, 10, { zero: true }),
   },
   {
-    ...plain('angularDamping'), name: 'Spin damping', ref: 'l. 37', unit: '1/s',
+    ...plain('angularDamping'), name: 'Spin damping', ref: 'l. 37', unit: '1/s', paper: 0,
     symbol: <Sub><V>c</V><V>ω</V></Sub>,
-    explanation: 'Slows all rotation. A little hides the slow drift of round things on flat ground.',
+    explanation: 'Slows all rotation. A little hides the slow drift of round things on flat ground. Not part of the method; the paper has none.',
     equation: <Row><V>ω</V><Assign /><Sup><V>e</V><Row><O>−</O><Sub><V>c</V><V>ω</V></Sub><Dt /></Row></Sup><V>ω</V></Row>,
     scale: logScale(0.01, 10, { zero: true }),
   },
@@ -132,8 +134,8 @@ export interface SwitchInfo {
 export const SWITCHES: readonly SwitchInfo[] = [
   {
     key: 'stiffnessRescaling', name: 'Rescale clamped stiffness', ref: '(14)',
-    explanation: 'When a force sits at its limit, as in sliding friction, the Hessian uses the smaller stiffness that would give exactly that force.',
-    equation: <Row><SubSup><mover accent><V>k</V><mo stretchy={NO}>~</mo></mover><V>j</V><Pt><V>n</V></Pt></SubSup><O>=</O><Frac><Row><SubSup><V>λ</V><V>j</V><W>max</W></SubSup><O>−</O><SubSup><V>λ</V><V>j</V><Pt><V>n</V></Pt></SubSup></Row><Cj /></Frac></Row>,
+    explanation: 'When a force sits at its limit, as in sliding friction, the Hessian uses the smaller stiffness that would give exactly that force. Written here for the upper limit.',
+    equation: <Row><SubSup><mover accent><V>k</V><mo stretchy={NO}>~</mo></mover><V>j</V><Pt><V>n</V></Pt></SubSup><O>=</O><Abs tall><Frac><Row><SubSup><V>λ</V><V>j</V><W>max</W></SubSup><O>−</O><SubSup><V>λ</V><V>j</V><Pt><V>n</V></Pt></SubSup></Row><Cj /></Frac></Abs></Row>,
   },
   {
     key: 'postStabilize', name: 'Post-stabilise', ref: '§5.6',

@@ -37,7 +37,7 @@
 .icon-button:focus-visible .tip { opacity: 1; visibility: visible; }
 .icon-button[aria-expanded='true'] .tip { opacity: 0; visibility: hidden; }
 
-/* Slider: a hairline, a tick at the paper's value, and a coloured stretch that shows how far one has strayed from it. */
+/* Slider: a hairline, a tick at the plate's own value, and a coloured stretch that shows how far one has strayed from it. */
 .slider { position: relative; height: var(--hit); --w: calc(100% - 12px); }
 .slider input {
   position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
@@ -46,7 +46,7 @@
 .slider input::-webkit-slider-thumb { appearance: none; width: 12px; height: 28px; }
 .slider input::-moz-range-thumb { width: 12px; height: 28px; border: 0; }
 .slider > div { position: absolute; top: 50%; pointer-events: none; }
-.slider-track { left: 6px; right: 6px; height: 1px; background: var(--rule-strong); }
+.slider-track { left: 6px; right: 6px; height: 1px; background: var(--control); }
 .slider-change {
   height: 2px; margin-top: -0.5px; background: var(--accent);
   left: calc(6px + var(--w) * min(var(--at), var(--mark))); width: calc(var(--w) * (max(var(--at), var(--mark)) - min(var(--at), var(--mark))));
@@ -60,19 +60,21 @@
 .slider input:active ~ .slider-thumb { background: var(--accent); }
 .slider input:focus-visible ~ .slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
 
-.number { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 4px; font-family: var(--mono); font-size: 0.9375rem; letter-spacing: -0.045em; }
+.number { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 4px; font-size: 1rem; }
 .number input {
   width: 4.6em; padding: 1px 2px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: none; text-align: right;
 }
 .number input:hover { border-bottom-color: var(--rule-strong); }
 .number input:focus { outline: 0; border-bottom-color: var(--accent); }
-.number .unit { letter-spacing: 0; font-size: var(--t-small); color: var(--ink-3); font-family: var(--sans); white-space: nowrap; }
+.number .unit { font-size: var(--t-small); color: var(--ink-3); white-space: nowrap; }
 
 .check { display: flex; align-items: center; gap: 9px; min-height: var(--hit); cursor: pointer; }
 .check input { position: absolute; opacity: 0; width: 14px; height: 14px; }
 .check-box { flex: none; display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--ink-2); }
 .check-box svg { fill: none; stroke: var(--on-accent); stroke-width: 2; opacity: 0; }
-.check:hover .check-box { border-color: var(--accent); }
+.check:not(.is-disabled):hover .check-box { border-color: var(--accent); }
+.check.is-disabled, .choice.is-disabled, .choice.is-disabled input { color: var(--ink-3); cursor: default; }
+.is-disabled > span { opacity: 0.6; }
 .check input:checked + .check-box { background: var(--accent); border-color: var(--accent); }
 .check input:checked + .check-box svg { opacity: 1; }
 .check input:focus-visible + .check-box { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -82,7 +84,7 @@
 .choice { position: relative; display: inline-flex; align-items: center; min-height: var(--hit); color: var(--ink-2); cursor: pointer; }
 .choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .choice > span { padding: 1px 0; border-bottom: 2px solid transparent; }
-.choice:hover { color: var(--ink); }
+.choice:not(.is-disabled):hover { color: var(--ink); }
 .choice.is-on { color: var(--ink); }
 .choice.is-on > span { border-bottom-color: var(--accent); }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }

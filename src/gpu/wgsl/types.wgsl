@@ -45,7 +45,7 @@ struct Params {
   grabDamping: f32,
   grabMaxForce: f32,
   grabAnchor: vec3f,       // body local
-  adjExcludeOffsets: u32,  // N + 1 words: CSR of bodies this body must not collide with (jointed partners)
+  adjExcludeOffsets: u32,  // N + 1 words: CSR of bodies this body must not collide with (exclusions.wgsl)
   grabTarget: vec3f,       // world
   adjExcludeEntries: u32,
   contactAlpha: f32,       // alpha of contacts; `alpha` is that of joints, ropes and rods
@@ -149,6 +149,7 @@ const JF_MOTOR: u32 = 128u;
 const JF_LIN_HARD: u32 = 256u;
 const JF_ANG_HARD: u32 = 512u;
 const JF_BROKEN: u32 = 1024u;
+const JF_COLLIDE: u32 = 2048u;     // the two bodies collide although the joint holds
 const JF_LOCKED: u32 = JF_LIN_X | JF_LIN_Y | JF_LIN_Z | JF_LIN_HARD;   // all of them: the anchors coincide
 
 /// Linear rows live in A's joint frame. Angular rows: see docs/ARCHITECTURE.md, "Joints".

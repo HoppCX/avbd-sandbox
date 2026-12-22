@@ -10,7 +10,6 @@ const FLOORS = integerOption('floors', 'Floors', 2, 12, 5);
 const BAY = 1.5;
 const COLUMN = 1;
 const SLAB = 0.16;
-const MAST = 8.4;
 const LINKS = 12;
 const LINK = 0.4;
 const BALL = 0.55;
@@ -34,6 +33,10 @@ export const demolition: SceneDef = {
     const iron = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.85 });
 
     const storey = COLUMN + SLAB + 0.0012;
+    const height = floors * storey;
+    // The ball hangs level with the middle of a low building, and no higher than the third floor of a tall one.
+    const strike = Math.min(3.05, height / 2);
+    const mast = strike + LINKS * LINK + BALL;
     for (let level = 0; level < floors; level++) {
       const base = level * storey;
       for (let i = -1; i <= 1; i++) {
@@ -59,10 +62,10 @@ export const demolition: SceneDef = {
     }
 
     // The crane stands behind the plane of the swing, with its jib reaching forward to the pivot.
-    const pivot: Vec3 = [-BAY - BALL - 0.55, MAST, 0];
+    const pivot: Vec3 = [-BAY - BALL - 0.55, mast, 0];
     const base = b.anchorBody();
-    b.box([0.18, MAST / 2 + 0.15, 0.18], { at: [pivot[0], MAST / 2 + 0.15, -3.2], motion: 'static', material: steel });
-    b.box([0.12, 0.1, 1.5], { at: [pivot[0], MAST + 0.16, -1.52], motion: 'static', material: steel });
+    b.box([0.18, mast / 2 + 0.15, 0.18], { at: [pivot[0], mast / 2 + 0.15, -3.2], motion: 'static', material: steel });
+    b.box([0.12, 0.1, 1.5], { at: [pivot[0], mast + 0.16, -1.52], motion: 'static', material: steel });
     b.box([0.6, 0.25, 0.6], { at: [pivot[0], 0.25, -3.9], motion: 'static', material: iron });
 
     const away: Vec3 = [-Math.sin(SWING), -Math.cos(SWING), 0];
@@ -73,8 +76,8 @@ export const demolition: SceneDef = {
 
     b.script(onAction((rt) => rt.setBodyVelocity(ball, [-7.5, 2.5, 0], [0, 0, 0])));
 
-    const height = floors * storey;
-    b.camera({ target: [-1.2, height * 0.45, 0], distance: 8 + height * 1.25, yaw: 0.5, pitch: 0.2 });
+    const tallest = Math.max(height, mast);
+    b.camera({ target: [-1.2, tallest * 0.46, 0], distance: 7 + tallest * 1.25, yaw: 0.5, pitch: 0.2 });
     return b.build();
   },
 };

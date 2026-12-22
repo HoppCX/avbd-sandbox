@@ -30,7 +30,11 @@ export function bvhNodeCount(leaves: number): number {
 }
 
 export interface CapacityHints {
-  /** Average candidate pairs / manifolds per collider. Defaults suit dense piles of boxes: a grid of touching cubes has 13 pairs each. */
+  /**
+   * Average candidate pairs / manifolds per collider. Defaults suit dense piles of boxes: a grid of touching cubes has 13 pairs each, and the ring
+   * wall of Fig. 1 has up to 6.1 manifolds per block while it settles. Too small a plan loses contacts until larger buffers are ready, and
+   * keeps the old and the new ones in memory for that time.
+   */
   pairsPerCollider?: number;
   manifoldsPerCollider?: number;
 }
@@ -50,7 +54,7 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
   const solid = scene.colliders.filter((c) => c.shape.type !== 'plane').length;
   const colliders = Math.max(1, solid + spare);
   const fit = fitter(maxBinding);
-  const manifolds = fit(Math.max(1024, Math.ceil(colliders * (hints.manifoldsPerCollider ?? 5))), MANIFOLD_WORDS);
+  const manifolds = fit(Math.max(1024, Math.ceil(colliders * (hints.manifoldsPerCollider ?? 7))), MANIFOLD_WORDS);
   const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length);
   return {
     bodies: scene.bodies.length + spare,
@@ -179,7 +183,7 @@ export class WorldBuffers {
     this.device.queue.writeBuffer(this.params, 0, this.paramWords.f);
   }
 
-  /** Call again after joints or springs are added at runtime. */
+  /** Call again after joints or springs are added at runtime, and LinkEditor.settleExclusions after that. */
   uploadStaticAdjacency(
     joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>[] = this.scene.joints,
     springs: readonly Pick<SpringDesc, 'bodyA' | 'bodyB'>[] = this.scene.springs,

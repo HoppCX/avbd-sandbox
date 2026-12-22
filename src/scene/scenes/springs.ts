@@ -18,8 +18,8 @@ export const springs: SceneDef = {
   title: 'Stiff and soft springs',
   category: 'paper',
   figure: 'Fig. 4',
-  caption: 'Ten blocks joined by springs that alternate between soft and very stiff. With enough iterations the line sags only slightly.',
-  hint: 'Switch the method to VBD and watch the soft springs overstretch, or lower the ratio until both methods agree.',
+  caption: 'Ten blocks joined by springs that alternate between soft and very stiff. At five iterations AVBD holds the line close to straight.',
+  hint: 'Switch the method to VBD: within a few seconds the soft springs give way. Lower the ratio until both methods agree.',
   options: [RATIO],
   build(options) {
     const ratio = read(options, RATIO);
@@ -39,7 +39,7 @@ export const springs: SceneDef = {
       ids.push(b.box(HALF, {
         at: [(i - (total - 1) / 2) * pitch, y, 0],
         motion: fixed ? 'static' : 'dynamic',
-        mass: 1,
+        mass: 2,
         material: fixed ? anchor : block,
       }));
     }
@@ -57,7 +57,7 @@ export const springs: SceneDef = {
       });
     }
     b.params({ iterations: 5 });
-    b.camera({ target: [0, 1.9, 0], distance: 11.5, yaw: 0, pitch: 0.08 });
+    b.camera({ target: [0, 2.15, 0], distance: 10.6, yaw: 0, pitch: 0.08 });
     return b.build();
   },
 };

@@ -15,10 +15,13 @@ const DECK = 2.6;
 const WIDTH = 0.75;
 const THICKNESS = 0.08;
 const POST = 0.75;
+/** Half the height of the boards along the edges of the deck, which keep the crates from drifting over the side. */
+const KERB = 0.11;
+
+const height = (x: number): number => (Math.abs(x) < SPAN / 2 ? DECK - SAG * (1 - (2 * x / SPAN) ** 2) : DECK);
 
 /** Points along the parabolic sag, equally spaced by arc length, from the left abutment to the right. */
 function profile(): Vec3[] {
-  const height = (x: number): number => DECK - SAG * (1 - (2 * x / SPAN) ** 2);
   const samples = 2000;
   const fine: Vec3[] = Array.from({ length: samples + 1 }, (_, i) => {
     const x = (i / samples - 0.5) * SPAN;
@@ -68,13 +71,22 @@ export const bridge: SceneDef = {
       const a = points[k]!;
       const c = points[k + 1]!;
       const centre = v3.lerp(a, c, 0.5);
-      planks.push(b.box([v3.distance(a, c) / 2 - 0.012, THICKNESS / 2, WIDTH], {
+      const length = v3.distance(a, c) / 2 - 0.012;
+      planks.push(b.compound([
+        { shape: { type: 'box', half: [length, THICKNESS / 2, WIDTH] } },
+        ...[-1, 1].map((side) => ({ shape: { type: 'box' as const, half: [length, KERB, 0.03] as Vec3 }, pos: [0, THICKNESS / 2 + KERB, side * (WIDTH - 0.03)] as Vec3 })),
+      ], {
         at: centre,
         rot: quat.fromAxisAngle([0, 0, 1], Math.atan2(c[1] - a[1], c[0] - a[0])),
         mass: 9,
         friction: 0.9,
         material: wood[k % wood.length]!,
       }));
+    }
+    for (const side of [-1, 1]) {
+      for (const z of [-1, 1]) {
+        b.box([0.7, KERB, 0.03], { at: [side * (SPAN / 2 + 0.95), DECK + THICKNESS / 2 + KERB + 0.001, z * (WIDTH - 0.03)], motion: 'static', material: stone });
+      }
     }
     for (let k = 0; k <= PLANKS; k++) {
       const left = k === 0 ? abutments[0]! : planks[k - 1]!;
@@ -110,21 +122,32 @@ export const bridge: SceneDef = {
       }
     }
 
-    const walkers = Array.from({ length: crates }, (_, i) => b.box([0.16, 0.16, 0.16], {
-      at: [-SPAN / 2 - 1.4 + (i % 3) * 0.45, DECK + THICKNESS / 2 + 0.17 + Math.floor(i / 3) * 0.34, ((i % 2) - 0.5) * 0.5],
+    // A parapet at the far end of each abutment keeps the crates from walking off: a script cannot see where they are.
+    for (const side of [-1, 1]) {
+      b.box([0.1, 0.4, WIDTH + 0.2], { at: [side * (SPAN / 2 + 1.68), DECK + THICKNESS / 2 + 0.4, 0], motion: 'static', material: stone });
+    }
+
+    // Single file in two lanes, spread out from the left end, so that they do not land on each other and spill.
+    const starts = Array.from({ length: crates }, (_, i) => -SPAN / 2 - 1.2 + i * 0.55);
+    const walkers = starts.map((x, i) => b.box([0.16, 0.16, 0.16], {
+      at: [x, height(x) + THICKNESS / 2 + 0.22, i % 2 === 0 ? -0.32 : 0.32],
       density: 300,
       friction: 0.9,
       material: boxes[i % boxes.length]!,
     }));
 
     const BEAT = 52;
+    // A script cannot see where a crate is, so it counts hops: from the start to the far end first, then end to end.
+    const STRIDE = 0.38;
+    const crossing = Math.round((SPAN + 2.2) / STRIDE);
+    const first = starts.map((x) => Math.round((SPAN / 2 + 1.1 - x) / STRIDE));
     b.script((rt) => {
       walkers.forEach((body, i) => {
-        // Each crate hops on its own beat; the whole party turns round after thirty hops.
         const t = rt.tick - 90 - i * 23;
         if (t < 0 || t % BEAT !== 0) return;
-        const direction = Math.floor(t / BEAT / 30) % 2 === 0 ? 1 : -1;
-        rt.setBodyVelocity(body, [1.1 * direction, 1.9, 0], [0, 0, 0]);
+        const hop = t / BEAT;
+        const direction = hop < first[i]! || Math.floor((hop - first[i]!) / crossing) % 2 === 1 ? 1 : -1;
+        rt.setBodyVelocity(body, [1.1 * direction, 1.7, 0], [0, 0, 0]);
       });
     });
 

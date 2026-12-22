@@ -5,7 +5,7 @@ import { JF, JOINT, JOINT_WORDS, PARAMS, SF, SPRING, SPRING_WORDS, Words } from 
 import { wgsl } from '../shader.ts';
 import { STIFFNESS_DEFINES as defines } from './numerics.ts';
 
-const ENTRIES = ['cutJoints', 'cutSprings', 'reapJoints', 'reapSprings', 'attachJoint', 'attachSpring', 'weighJoints', 'weighSprings'] as const;
+const ENTRIES = ['cutJoints', 'cutSprings', 'reapJoints', 'reapSprings', 'attachJoint', 'attachSpring', 'weighJoints', 'weighSprings', 'settleExclusions'] as const;
 type Entry = (typeof ENTRIES)[number];
 
 /** Cuts, clears, fits and weighs joints and springs. Every method submits its own command buffer and takes effect before the next step. */
@@ -18,13 +18,13 @@ export class LinkEditor {
   ) {}
 
   static async create(device: GPUDevice, buffers: WorldBuffers): Promise<LinkEditor> {
-    const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw', 'read']);
+    const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw', 'read', 'rw']);
     const kernels = await Promise.all(ENTRIES.map(async (entryPoint) =>
       [entryPoint, await createKernel(device, { label: `links.${entryPoint}`, code: wgsl('link_edit'), entryPoint, layouts: [layout], defines })] as const));
     const edit = device.createBuffer({ label: 'links.edit', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const b = buffers;
     const masses = device.createBuffer({ label: 'links.masses', size: (b.caps.joints + b.caps.springs) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs, masses], 'links');
+    const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs, masses, b.adjacency], 'links');
     return new LinkEditor(device, buffers, Object.fromEntries(kernels) as Record<Entry, GPUComputePipeline>, edit, masses, group);
   }
 
@@ -44,6 +44,9 @@ export class LinkEditor {
 
   /** Sets the rest length of a spring that has just been written to its present length. */
   attachSpring(index: number): void { this.attach('attachSpring', index); }
+
+  /** Call after WorldBuffers.uploadStaticAdjacency: strikes the pairs whose joint is broken out of the exclusion lists. */
+  settleExclusions(): void { this.run([['settleExclusions', Math.ceil(this.buffers.paramWords.u[PARAMS.jointCount]! / 64)]]); }
 
   /** Tells every link the mass that hangs on it: joints, then springs. */
   weigh(masses: ArrayLike<number>): void {

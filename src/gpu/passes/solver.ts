@@ -2,8 +2,9 @@ import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, createKernel } from '../kernel.ts';
 import { IA, JACOBI_COLOR, MAX_COLORS, PARAMS, PF } from '../layout.ts';
 import { wgsl } from '../shader.ts';
-import { AdjacencyPass, argOffset, type ManifoldSlot } from './adjacency.ts';
+import { AdjacencyPass, type ManifoldSlot } from './adjacency.ts';
 import { ColoringPass } from './coloring.ts';
+import { dispatchCounted, mostManifolds } from './dispatch.ts';
 import { FinishPass } from './finish.ts';
 import { InitPass } from './init.ts';
 import { STIFFNESS_DEFINES as defines } from './numerics.ts';
@@ -22,7 +23,7 @@ interface DualKernels {
 
 /**
  * Augmented Vertex Block Descent on the GPU (Algorithm 1). One substep, after the narrowphase has filled `manifolds[slot]`,
- * CNT.MANIFOLDS and IA.MANIFOLDS (workgroups of 64):
+ * CNT.MANIFOLDS and IA.MANIFOLDS (workgroups of 64); at most mostManifolds() of them, see dispatch.ts:
  *
  *     encodeAdjacency(pass, slot); encodeColoring(pass, slot); encodeInit(pass, slot);
  *     encodeIterations(pass, slot, iterations); encodeFinish(pass, slot);
@@ -59,7 +60,7 @@ export class Solver {
     const slotLayout = computeLayout(device, 'primal.slot', ['uniform-dynamic']);
     const copyLayout = computeLayout(device, 'primal.copy', ['rw', 'read']);
     const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read']);
-    const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw']);
+    const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw', 'rw']);
 
     const dualKernels = async (last: boolean): Promise<DualKernels> => {
       const constants = { LAST: last ? 1 : 0 };
@@ -100,7 +101,9 @@ export class Solver {
       slots: bind(device, slotLayout, [{ buffer: slots, size: 16 }], 'primal.slot'),
       copy: bind(device, copyLayout, [buffers.poses, buffers.order], 'primal.copy'),
       contacts: [contactGroup(0), contactGroup(1)],
-      links: bind(device, linkLayout, [buffers.params, buffers.poses, buffers.bodies, buffers.joints, buffers.springs, buffers.tets], 'dual.links'),
+      links: bind(device, linkLayout, [
+        buffers.params, buffers.poses, buffers.bodies, buffers.joints, buffers.springs, buffers.tets, buffers.adjacency,
+      ], 'dual.links'),
     }, slots);
   }
 
@@ -124,11 +127,12 @@ export class Solver {
 
   /** Lines 8-25: one sweep over the colours. Exposed so that a profiler can time it apart from the dual update. */
   encodePrimal(pass: GPUComputePassEncoder, slot: ManifoldSlot, stabilize = false): void {
+    const { buffers } = this, { u } = buffers.paramWords;
     const first = stabilize ? MAX_COLORS : 0;
-    const limit = Math.min(this.buffers.paramWords.u[PARAMS.colorLimit]!, JACOBI_COLOR);
+    const limit = Math.min(u[PARAMS.colorLimit]!, JACOBI_COLOR), bodies = u[PARAMS.bodyCount]!;
     const solve = (color: number): void => {
       pass.setBindGroup(1, this.groups.slots, [(first + color) * SLOT]);
-      pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.COLOR0 + color));
+      dispatchCounted(pass, buffers, IA.COLOR0 + color, bodies);
     };
     pass.setPipeline(this.primal);
     pass.setBindGroup(0, this.groups.primal[slot]);
@@ -136,7 +140,7 @@ export class Solver {
     solve(JACOBI_COLOR);
     pass.setPipeline(this.copy);
     pass.setBindGroup(0, this.groups.copy);
-    pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.COLOR0 + JACOBI_COLOR));
+    dispatchCounted(pass, buffers, IA.COLOR0 + JACOBI_COLOR, bodies);
   }
 
   /** Lines 26-35. The last update of a step also records sticking, loads and breakage. */
@@ -147,7 +151,7 @@ export class Solver {
     const kernels = last ? this.dualLast : this.dual;
     pass.setPipeline(kernels.contacts);
     pass.setBindGroup(0, this.groups.contacts[slot]);
-    pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.MANIFOLDS));
+    dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     pass.setBindGroup(0, this.groups.links);
     for (const [kernel, count] of [
       [kernels.joints, u[PARAMS.jointCount]!], [kernels.springs, u[PARAMS.springCount]!], [kernels.tets, u[PARAMS.tetCount]!],
@@ -161,11 +165,12 @@ export class Solver {
   /**
    * Line 37 and the display values. With post-stabilisation (Section 6) the velocity is taken first; one sweep with alpha = 0 then
    * removes the remaining position error without turning it into motion. The multipliers are left alone for the same reason.
+   * Only the last substep of a tick is ever displayed.
    */
-  encodeFinish(pass: GPUComputePassEncoder, slot: ManifoldSlot): void {
+  encodeFinish(pass: GPUComputePassEncoder, slot: ManifoldSlot, last = true): void {
     this.finish.encodeVelocities(pass);
     if ((this.buffers.paramWords.u[PARAMS.flags]! & PF.POST_STABILIZE) !== 0) this.encodePrimal(pass, slot, true);
-    this.finish.encodeInfo(pass, slot);
+    if (last) this.finish.encodeInfo(pass, slot);
   }
 
   destroy(): void {

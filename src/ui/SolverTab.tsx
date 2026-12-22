@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useSignal } from '@preact/signals';
-import type { SceneOption } from '../scene/types.ts';
+import type { SceneOption, SolverParams } from '../scene/types.ts';
 import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider } from './controls.tsx';
 import { formatCount, formatValue } from './format.ts';
@@ -20,7 +20,7 @@ interface HoverHandlers {
 export function SolverTab(): JSX.Element {
   const { state, actions } = useUi();
   const params = state.params.value;
-  const paper = state.paperParams.value;
+  const plate = state.plateParams.value;
   const options = state.scene.value?.options ?? [];
   /** Id of the parameter the footnote explains. */
   const topic = useSignal<string>('method');
@@ -30,11 +30,12 @@ export function SolverTab(): JSX.Element {
   };
 
   /** What the variants of a Lab figure differ in is not for the sliders to change. */
-  const pinned = state.lab.value?.pinned ?? [];
+  const pinned = state.lab.value?.pinned ?? [], methods = state.lab.value?.methods;
   const free = (p: ParamInfo): boolean => !pinned.includes(p.write(p.read(params), params)[0]);
-  const visible = PARAMS.filter((p) => (pinned.includes('method') || !p.only || p.only === params.method) && free(p));
+  const applies = (p: ParamInfo): boolean => !p.only || (pinned.includes('method') ? methods?.includes(p.only) ?? true : p.only === params.method);
+  const visible = PARAMS.filter((p) => applies(p) && free(p));
   const switches = SWITCHES.filter((s) => !pinned.includes(s.key));
-  const changed = visible.some((p) => p.read(params) !== p.read(paper)) || switches.some((s) => params[s.key] !== paper[s.key]) || params.method !== paper.method;
+  const changed = visible.some((p) => p.read(params) !== p.read(plate)) || switches.some((s) => params[s.key] !== plate[s.key]) || params.method !== plate.method;
 
   return (
     <>
@@ -77,8 +78,9 @@ export function SolverTab(): JSX.Element {
             ))}
           </div>
           <button type="button" class="link reset-params" disabled={!changed} onClick={() => actions.resetParams()}>
-            {changed ? 'Return to the paper\u2019s values' : 'All values as in the paper'}
+            {changed ? 'Return to this plate\u2019s values' : 'All values as this plate sets them'}
           </button>
+          {visible.some((p) => departs(p, plate)) && <p class="aside departures"><b>†</b> not as in the paper</p>}
         </section>
       </div>
       <Footnote topic={topic.value} />
@@ -86,22 +88,25 @@ export function SolverTab(): JSX.Element {
   );
 }
 
+/** Whether the plate itself, not the person, sets something else than the paper. */
+const departs = (p: ParamInfo, plate: Readonly<SolverParams>): boolean => p.paper !== undefined && Math.abs(p.read(plate) - p.paper) > 1e-9;
+
 function ParamRow({ info, about }: { info: ParamInfo; about: HoverHandlers }): JSX.Element {
   const { state, actions } = useUi();
   const params = state.params.value;
   const value = info.read(params);
-  const paper = info.read(state.paperParams.value);
+  const plate = info.read(state.plateParams.value);
   const set = (v: number) => {
     const [key, next] = info.write(v, state.params.value);
     actions.setParam(key, next);
   };
   return (
-    <div class={`param${value !== paper ? ' is-changed' : ''}`} {...about}>
+    <div class={`param${value !== plate ? ' is-changed' : ''}`} {...about}>
       <span class="param-symbol"><ParamSymbol info={info} /></span>
-      <span class="param-name">{info.name}</span>
+      <span class="param-name">{info.name}{departs(info, state.plateParams.value) && <sup title={`${formatValue(info.paper!)} in the paper`}>†</sup>}</span>
       <NumberField label={info.name} value={value} scale={info.scale} onChange={set} unit={info.unit} />
       <span class="ref">{info.ref}</span>
-      <Slider label={info.name} value={value} scale={info.scale} mark={paper} describedBy={`about-${info.id}`} onChange={set} />
+      <Slider label={info.name} value={value} scale={info.scale} mark={plate} describedBy={`about-${info.id}`} onChange={set} />
       <span class="visually-hidden" id={`about-${info.id}`}>{info.explanation}</span>
     </div>
   );

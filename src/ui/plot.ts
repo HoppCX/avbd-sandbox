@@ -97,6 +97,27 @@ export function sampleAt(xs: ArrayLike<number>, ys: ArrayLike<number>, count: nu
   return ys[x === null ? count - 1 : nearestSample(xs, count, x)] ?? NaN;
 }
 
+/**
+ * Curves that agree would hide each other. For each series: how many earlier ones it lies on, and how many share the spot in all. Two
+ * series count as one curve if `same` holds for the values of most samples.
+ */
+export function stacks(series: readonly PlotSeries[], same: (a: number, b: number) => boolean): { place: number; of: number }[] {
+  const first: number[] = [];
+  series.forEach((s, j) => {
+    const step = Math.max(1, Math.floor(s.count / 64));
+    const under = series.slice(0, j).findIndex((other, i) => {
+      if (first[i] !== i || other.count === 0) return false;
+      let hits = 0, tries = 0;
+      for (let k = 0; k < s.count; k += step, tries++) if (same(s.y[k]!, sampleAt(other.x, other.y, other.count, s.x[k]!))) hits++;
+      return tries > 0 && hits >= 0.7 * tries;
+    });
+    first.push(under < 0 ? j : under);
+  });
+  return first.map((f, j) => ({ place: first.slice(0, j).filter((g) => g === f).length, of: first.filter((g) => g === f).length }));
+}
+
+/** Length of the strokes in which curves that coincide take turns, CSS pixels. */
+const TURN = 8;
 const FONT = '12px "Libertinus Sans", sans-serif';
 /** Room for tick labels. The left margin is fixed so that stacked plots share one vertical axis line. */
 export const PLOT_MARGIN = { left: 38, right: 10, top: 8, bottom: 21 } as const;
@@ -164,9 +185,15 @@ export function drawPlot(canvas: HTMLCanvasElement, spec: PlotSpec, inks: PlotIn
   ctx.clip();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  for (const s of spec.series) {
+  const height = (v: number): number => (log ? py(Math.max(v, y0)) : py(v));
+  const stacked = stacks(spec.series, (a, b) => Math.abs(height(a) - height(b)) < 1.5);
+  for (const [index, s] of spec.series.entries()) {
+    const { place, of } = stacked[index]!;
     ctx.strokeStyle = s.color;
     ctx.lineWidth = s.width ?? 1.75;
+    ctx.lineCap = place > 0 ? 'butt' : 'round';
+    ctx.setLineDash(place > 0 ? [TURN, TURN * (of - 1)] : []);
+    ctx.lineDashOffset = -place * TURN;
     ctx.beginPath();
     let pen = false;
     for (let i = 0; i < s.count; i++) {
@@ -176,7 +203,7 @@ export function drawPlot(canvas: HTMLCanvasElement, spec: PlotSpec, inks: PlotIn
         continue;
       }
       const x = px(s.x[i]!);
-      const y = log ? py(Math.max(v, y0)) : py(v);
+      const y = height(v);
       if (pen) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
       pen = true;
@@ -193,7 +220,7 @@ export function drawPlot(canvas: HTMLCanvasElement, spec: PlotSpec, inks: PlotIn
     const v = s.y[i];
     if (v === undefined || !Number.isFinite(v) || v > y1 || (!log && v < y0)) continue;
     ctx.beginPath();
-    ctx.arc(px(s.x[i]!), log ? py(Math.max(v, y0)) : py(v), 4, 0, Math.PI * 2);
+    ctx.arc(px(s.x[i]!), height(v), 4, 0, Math.PI * 2);
     ctx.fillStyle = s.color;
     ctx.strokeStyle = inks.surface;
     ctx.lineWidth = 2;

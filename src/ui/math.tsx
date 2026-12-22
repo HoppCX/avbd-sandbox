@@ -40,8 +40,9 @@ export const SubSup = ({ children }: Kids) => <msubsup>{children}</msubsup>;
 export const Paren = ({ children }: Kids) => (
   <mrow><mo stretchy>(</mo>{children}<mo stretchy>)</mo></mrow>
 );
-export const Abs = ({ children }: Kids) => (
-  <mrow><mo fence stretchy={NO}>|</mo>{children}<mo fence stretchy={NO}>|</mo></mrow>
+/** `tall`: around a fraction. */
+export const Abs = ({ children, tall }: Kids & { tall?: boolean }) => (
+  <mrow><mo fence stretchy={tall || NO} maxsize={tall ? '2.1em' : undefined}>|</mo>{children}<mo fence stretchy={tall || NO} maxsize={tall ? '2.1em' : undefined}>|</mo></mrow>
 );
 /** Parentheses at the size of the text. */
 export const Pt = ({ children }: Kids) => <mrow><mo stretchy={NO}>(</mo>{children}<mo stretchy={NO}>)</mo></mrow>;

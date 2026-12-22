@@ -1,6 +1,8 @@
 // The interface on its own: invented numbers behind real signals, and a drawn plate in place of the 3D view.
 // Useful for working on layout and type without a GPU. `window.ui` exposes the state to scripts that take screenshots.
 import type { AppActions, AppState, LabModel } from '../../app/state.ts';
+import { DESIGN_ASPECT } from '../../app/camera.ts';
+import { measureInsets } from '../../app/clearance.ts';
 import { createState, presentScene, stateActions } from '../../app/state.ts';
 import type { SimStats } from '../../sim/types.ts';
 import { DEFAULT_PARAMS } from '../../sim/defaults.ts';
@@ -31,7 +33,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     loadScene: load,
     setOption: (id, value) => void (state.options.value = { ...state.options.value, [id]: value }),
     setParam: (key, value) => void (state.params.value = { ...state.params.value, [key]: value }),
-    resetParams: () => void (state.params.value = state.paperParams.value),
+    resetParams: () => void (state.params.value = state.plateParams.value),
     step: () => {
       state.playing.value = false;
       tick();
@@ -83,7 +85,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
   state.catalog.value = MOCK_CATALOG;
   load('card-tower');
   state.status.value = { kind: 'running' };
-  if (window.innerWidth >= 1000) state.ui.inspector.value = 'solver';
+  if (window.innerWidth >= 1500) state.ui.inspector.value = 'solver';
   mountUi(root, state, actions);
   window.ui = { state, showLab };
   requestAnimationFrame(frame);
@@ -130,14 +132,19 @@ function drawPlate(canvas: HTMLCanvasElement, inks: { ink: string; rule: string;
     ctx.lineTo(w, y);
   }
   ctx.stroke();
-  const s = Math.min(w, h) * 0.075;
-  const base = h * 0.66;
+  // The frame a scene is composed for, where the application would show it.
+  const free = measureInsets({ width: w, height: h });
+  const x0 = (free.left + w - free.right) / 2, y0 = (free.top + h - free.bottom) / 2;
+  const tall = Math.min(h, (w - free.left - free.right) / DESIGN_ASPECT, (h - free.top - free.bottom) / 0.8);
+  ctx.strokeRect(x0 - (tall * DESIGN_ASPECT) / 2, y0 - tall / 2, tall * DESIGN_ASPECT, tall);
+  const s = tall * 0.1;
+  const base = y0 + tall * 0.3;
   ctx.strokeStyle = inks.muted;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   for (let row = 0; row < 6; row++) {
     for (let i = 0; i < 6 - row; i++) {
-      const x = w / 2 + (i - (5 - row) / 2) * s;
+      const x = x0 + (i - (5 - row) / 2) * s;
       const y = base - row * s;
       ctx.moveTo(x - s * 0.42, y);
       ctx.lineTo(x, y - s * 0.94);

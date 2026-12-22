@@ -4,8 +4,9 @@ import type { CameraState } from '../render/types.ts';
 import * as v3 from '../math/vec.ts';
 
 const DEFAULT_FOV = 0.72;
-/** Scenes are framed for this aspect ratio. Narrower windows step back so that the width still fits. */
-const DESIGN_ASPECT = 1.45;
+/** Scenes are framed for this aspect ratio, with a margin above and below. Where less than that is free, the view steps back until it fits. */
+export const DESIGN_ASPECT = 1.45;
+const DESIGN_HEIGHT = 0.8;
 const MAX_PITCH = 1.54;
 const MIN_PITCH = -0.6;
 /** Per second: how fast the view closes in on its goal, and how fast a flick dies down. */
@@ -14,6 +15,11 @@ const FLING_DECAY = 5;
 
 interface Orbit { target: Vec3; distance: number; yaw: number; pitch: number }
 export interface Ray { origin: Vec3; direction: Vec3 }
+/** CSS pixels that panels cover along each edge of the canvas. */
+export interface Insets { left: number; top: number; right: number; bottom: number }
+
+const NOTHING: Readonly<Insets> = { left: 0, top: 0, right: 0, bottom: 0 };
+const EDGES = ['left', 'top', 'right', 'bottom'] as const;
 
 const copy = (o: Orbit): Orbit => ({ ...o, target: [...o.target] });
 
@@ -29,11 +35,12 @@ export class OrbitCamera {
   /** Canvas size in CSS pixels. */
   private width = 1;
   private height = 1;
-  /** Pixels at the right edge that a panel covers. */
-  private inset = { goal: 0, now: 0 };
+  private inset = { goal: { ...NOTHING }, now: { ...NOTHING } };
+  /** How far the view has travelled with something since its scene was framed. */
+  private carried: Vec3 = [0, 0, 0];
 
-  /** Centres the view in what a panel of this width leaves free. */
-  setInset(pixels: number): void { this.inset.goal = pixels; }
+  /** Centres the view in what the panels leave free. */
+  setInsets(insets: Partial<Insets>): void { this.inset.goal = { ...NOTHING, ...insets }; }
 
   resize(width: number, height: number): void {
     this.width = Math.max(1, width);
@@ -48,8 +55,35 @@ export class OrbitCamera {
     this.fov = desc.fov ?? DEFAULT_FOV;
     this.goal = copy(this.home);
     this.now = copy(this.home);
-    this.inset.now = this.inset.goal;
+    this.settle();
     this.fling = { yaw: 0, pitch: 0 };
+    this.carried = [0, 0, 0];
+  }
+
+  /** The same scene built anew, perhaps in another size: its opening view replaces the old one, but not a view that somebody has chosen. */
+  reframe(desc: CameraDesc): void {
+    this.rewind();
+    const { strayed } = this;
+    this.home = { target: [...desc.target], distance: desc.distance, yaw: desc.yaw, pitch: desc.pitch };
+    if (!strayed) this.goal = copy(this.home);
+  }
+
+  /** Gives the panels their room at once. */
+  settle(): void { this.inset.now = { ...this.inset.goal }; }
+
+  /** The scene starts again where it began: whatever the view has followed is back there too. */
+  private rewind(): void {
+    const back = v3.scale(this.carried, -1);
+    for (const o of [this.home, this.goal, this.now]) o.target = v3.add(o.target, back);
+    this.carried = [0, 0, 0];
+  }
+
+  /** Whether the person has left the opening view far enough to want help with finding the way back. */
+  get strayed(): boolean {
+    const { goal, home } = this;
+    const turned = Math.abs(goal.yaw - home.yaw) % (2 * Math.PI);
+    return v3.distance(goal.target, home.target) > 0.15 * home.distance || Math.abs(Math.log(goal.distance / home.distance)) > 0.25
+      || Math.min(turned, 2 * Math.PI - turned) > 0.35 || Math.abs(goal.pitch - home.pitch) > 0.35;
   }
 
   /** Glides back to the opening view, the short way round. */
@@ -59,8 +93,8 @@ export class OrbitCamera {
     this.fling = { yaw: 0, pitch: 0 };
   }
 
-  /** The current goal, for links that restore the view. */
-  describe(): CameraDesc { return { ...copy(this.goal) }; }
+  /** The current goal, for links that restore the view. They start the scene anew, so a ride does not count. */
+  describe(): CameraDesc { return { ...this.goal, target: v3.sub(this.goal.target, this.carried) }; }
 
   /** Goes to a described view without making it the scene's own. */
   jump(desc: CameraDesc): void {
@@ -85,17 +119,25 @@ export class OrbitCamera {
   pan(dx: number, dy: number): void {
     const { right, up } = this.basis();
     const metres = 1 / this.pixelsPerMetre();
-    this.goal.target = v3.addScaled(v3.addScaled(this.goal.target, right, -dx * metres), up, dy * metres);
+    this.goal.target = this.above(v3.addScaled(v3.addScaled(this.goal.target, right, -dx * metres), up, dy * metres));
   }
 
-  /** Scales the distance. The point under the cursor stays where it is on the screen. */
+  /** Scales the distance. The point under the cursor stays where it is on the screen: the ground there, or a point as far away as the target. */
   dolly(factor: number, x: number, y: number): void {
-    const next = Math.min(2000, Math.max(0.25, this.goal.distance * factor));
-    const applied = next / this.goal.distance;
-    const { right, up } = this.basis();
-    const metres = (2 * Math.tan(this.fov / 2) * this.goal.distance * this.stepBack()) / this.height;
-    const px = (x - (this.width - this.inset.now) / 2) * metres, py = (this.height / 2 - y) * metres;
-    this.goal.target = v3.addScaled(v3.addScaled(this.goal.target, right, px * (1 - applied)), up, py * (1 - applied));
+    const { target, distance } = this.goal;
+    const next = Math.min(2000, Math.max(0.25, distance * factor));
+    const applied = next / distance;
+    const { right, up, forward } = this.basis();
+    const metres = (2 * Math.tan(this.fov / 2) * distance * this.stepBack()) / this.height;
+    const { middle } = this;
+    let anchor = v3.addScaled(v3.addScaled(target, right, (x - middle.x) * metres), up, (middle.y - y) * metres);
+    if (this.floor !== null && anchor[1] < this.floor) {
+      // Below the ground there is nothing to zoom in on. The line of sight meets it earlier.
+      const eye = v3.addScaled(v3.addScaled(v3.addScaled(target, forward, -distance * this.stepBack()), right, (this.width / 2 - middle.x) * metres), up, (middle.y - this.height / 2) * metres);
+      const share = (this.floor - eye[1]) / (anchor[1] - eye[1]);
+      if (share > 0 && share < 1) anchor = v3.lerp(eye, anchor, share);
+    }
+    this.goal.target = this.above(v3.lerp(anchor, target, applied));
     this.goal.distance = next;
   }
 
@@ -103,7 +145,7 @@ export class OrbitCamera {
   fly(x: number, y: number, z: number, dt: number): void {
     const { right, forward } = this.basis();
     const speed = Math.max(1, this.goal.distance) * 0.9 * dt;
-    this.goal.target = v3.addScaled(v3.addScaled(v3.addScaled(this.goal.target, right, x * speed), forward, z * speed), [0, 1, 0], y * speed);
+    this.goal.target = this.above(v3.addScaled(v3.addScaled(v3.addScaled(this.goal.target, right, x * speed), forward, z * speed), [0, 1, 0], y * speed));
   }
 
   focus(point: Vec3): void {
@@ -111,8 +153,11 @@ export class OrbitCamera {
     this.goal.distance = Math.min(this.goal.distance, Math.max(1.5, this.goal.distance * 0.55));
   }
 
-  /** Travels along with something that moved. */
-  carry(by: Vec3): void { this.goal.target = v3.add(this.goal.target, by); }
+  /** Travels along with something that moved, and so does the way home. */
+  carry(by: Vec3): void {
+    for (const o of [this.home, this.goal]) o.target = v3.add(o.target, by);
+    this.carried = v3.add(this.carried, by);
+  }
 
   update(dt: number): void {
     const decay = Math.exp(-FLING_DECAY * dt);
@@ -122,8 +167,9 @@ export class OrbitCamera {
     this.fling.pitch *= decay;
     if (Math.abs(this.fling.yaw) + Math.abs(this.fling.pitch) < 5e-3) this.fling = { yaw: 0, pitch: 0 };
     const t = 1 - Math.exp(-FOLLOW * dt);
-    this.inset.now += (this.inset.goal - this.inset.now) * (1 - Math.exp(-8 * dt));
-    if (Math.abs(this.inset.goal - this.inset.now) < 0.5) this.inset.now = this.inset.goal;
+    const { inset } = this;
+    for (const edge of EDGES) inset.now[edge] += (inset.goal[edge] - inset.now[edge]) * (1 - Math.exp(-8 * dt));
+    if (EDGES.every((edge) => Math.abs(inset.goal[edge] - inset.now[edge]) < 0.5)) inset.now = { ...inset.goal };
     const mix = (a: number, b: number): number => a + (b - a) * t;
     this.now = {
       target: v3.lerp(this.now.target, this.goal.target, t), distance: Math.exp(mix(Math.log(this.now.distance), Math.log(this.goal.distance))),
@@ -137,9 +183,13 @@ export class OrbitCamera {
 
   state(): CameraState {
     const { yaw, pitch } = this.now;
-    // Moving the camera to the right moves the scene to the left, out from under the panel.
-    const target = v3.addScaled(this.now.target, [Math.cos(yaw), 0, -Math.sin(yaw)], this.inset.now / 2 / this.pixelsPerMetre());
-    const eye = v3.addScaled(target, [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)], this.now.distance * this.stepBack());
+    const { middle } = this, distance = this.now.distance * this.stepBack();
+    // To the side the camera moves, so that upright things stay upright. Up and down it tilts: moving would look at the scene from another height.
+    const at = v3.addScaled(this.now.target, [Math.cos(yaw), 0, -Math.sin(yaw)], (this.width / 2 - middle.x) / this.pixelsPerMetre());
+    const tilt = Math.atan(((this.height - 2 * middle.y) / this.height) * Math.tan(this.fov / 2));
+    const towards = (angle: number): Vec3 => [Math.sin(yaw) * Math.cos(angle), Math.sin(angle), Math.cos(yaw) * Math.cos(angle)];
+    const eye = v3.addScaled(at, towards(pitch), distance / Math.cos(tilt));
+    const target = tilt === 0 ? at : v3.addScaled(eye, towards(Math.min(MAX_PITCH, pitch + tilt)), -distance);
     if (this.floor !== null) eye[1] = Math.max(eye[1], this.floor + 0.12);
     return { eye, target, up: [0, 1, 0], fov: this.fov };
   }
@@ -165,9 +215,19 @@ export class OrbitCamera {
 
   get focusDistance(): number { return this.now.distance * this.stepBack(); }
 
+  /** Where the target appears on the canvas, in CSS pixels: in the middle of the free part. */
+  get middle(): { x: number; y: number } {
+    const { left, top, right, bottom } = this.inset.now;
+    return { x: (left + this.width - right) / 2, y: (top + this.height - bottom) / 2 };
+  }
+
+  private above(p: Vec3): Vec3 { return this.floor !== null && p[1] < this.floor ? [p[0], this.floor, p[2]] : p; }
+
   private stepBack(): number {
     if (this.exact) return 1;
-    return Math.max(1, (DESIGN_ASPECT * this.height) / Math.max(200, this.width - this.inset.now));
+    const { left, top, right, bottom } = this.inset.now;
+    const width = Math.max(200, this.width - left - right), height = Math.max(120, this.height - top - bottom);
+    return Math.max(1, (DESIGN_ASPECT * this.height) / width, (DESIGN_HEIGHT * this.height) / height);
   }
 }
 

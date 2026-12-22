@@ -35,7 +35,7 @@ k is updated after every iteration, the last one included, and carried to the ne
 | 7, 8 | E = 1/2 k C^2, + lambda C | same |
 | 9 | f = -(k C + lambda) dC/dx | same. A force is always -lambda dC/dx, so on body A of a contact it points along -n |
 | 10 | first step: k = k_start, lambda = 0 | k = kStart S. The paper does not state k_start |
-| 11, 13 | lambda <- k C + lambda; the primal step already uses the updated value | same |
+| 11, 13 | lambda <- k C + lambda; the primal step already uses the updated value | same. The strength of a breakable link is a bound too, see 12 |
 | 12, 16 | ramp, bounded by k* | same, k in units of S |
 | 14 | rescaled stiffness of a clamped row, in H only | optional (`stiffnessRescaling`). By default H ignores the clamp, the simple choice of Sec. 3.2 |
 | 15 | contact rows, Coulomb cone | same with rows ordered n, t, b. n points from A to B, C_n > 0 is penetration, lambda_n >= 0. The cone is a circle |
@@ -64,7 +64,7 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
    discrete solution after 10 iterations. The primal cone uses lambda_n of the last dual update. Static or dynamic friction is decided once per step, by the
    last dual update; the paper switches immediately. This costs one step at mu_s when a block starts to slide.
 5. **Regularisation.** Contacts regularise errors down to minus the slop band, real gaps never; limits and ropes only their violated part; motors not at all.
-   alpha is 0.95 for joints, ropes and rods as in Table 2, and 0.99 for contacts.
+   alpha is 0.95 for joints, ropes and rods as in Table 2, and 0.99 for contacts, but 0.95 again for the part of a penetration beyond 10 mm.
 6. **Colouring.** Priority is a hash of the body index. What is left in conflict goes to one bucket solved by Jacobi with double buffering.
 7. **Static friction anchor.** The accumulated slip is carried as a vector with fresh arms. Fixed body-local anchors made a rolling ball climb its
    own contact point.
@@ -72,6 +72,8 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
 9. **Broadphase**: a complete 4-ary tree over Morton order instead of a binary LBVH.
 10. **Post-stabilisation** (Sec. 6): the second solve is a single sweep with alpha = 0 and no dual update.
 11. **VBD mode** is our own baseline: fixed k, lambda = 0, alpha = 0.
+12. **Breaking.** The paper only speaks of a "maximum force threshold" (Fig. 13). Here that force also bounds the multiplier in the step in which it breaks, for the
+    vector as a whole and with a stiffness reduced to match. There is a second limit for the torque.
 
 ## Where CPU and GPU differ
 
@@ -84,15 +86,21 @@ differences were found by reading and are not covered by it:
 | twist gradient near opposite axes | divisor at least 0.05 | at least 0.1 |
 | geometric stiffness of hinge alignment | none | included |
 | limits with two ends | end chosen at x^t | chosen in every iteration |
-| springs | linearised damping rate, diagonal angular block | exact damping rate, full block, capped sideways stiffness |
+| springs | diagonal angular block | full block, capped sideways stiffness |
 | tet damping, volume part | cof F : dF | exact change of det F |
 | mouse grab | no geometric stiffness | included |
 
 ## Not reproduced
 
+- **Side by side comparisons** of Figs. 5, 6, 12 and 13. Those are GPU scenes here, with a switch between AVBD and VBD only; XPBD and sequential
+  impulse exist on the CPU and appear in the Lab figures.
 - **alpha = 0 on the hanging chain** (Fig. 15). "Explosive" in the paper too, but its ball swings within bounds. Here it is thrown far away.
 - **gamma = 0** (Fig. 15) lets the paper's ball sink to the ground. Here it sags by 0.29 m, because the stiffness a joint starts with does not depend on
   gamma. For the same reason the other curves of Fig. 15 lie closer together than in the paper, and alpha = 1 leaves 3 cm of stretch, not a dropped ball.
+- **XPBD with substeps** (Figs. 7 and 8) holds better in the paper than our baseline. In Fig. 8 its ball keeps swinging, with an error like that of VBD; here
+  it sinks to the floor within a second.
+- **The bridge of Fig. 4 in the Lab** follows the drawing. Gap, rest length and damping are our choice, since the paper does not state them, and the reference
+  is AVBD with 300 iterations, which agrees with VBD at 10,000.
 
 The chain of Fig. 7b (50,000 : 1, 5 iterations) holds: hanging it stretches by up to 2.8%, swung from horizontal by 4%, and it gains no energy. Like
 the paper's, it bows (by up to 11% of its length, 3% with 20 iterations) and is out of step with the true swing.

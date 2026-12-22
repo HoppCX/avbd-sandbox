@@ -10,8 +10,7 @@ export async function withApp({ width = 1280, height = 800, renderScale = 1 }, r
   const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
   try {
     await run(async (hash) => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      page.problems = [];
+      const page = Object.assign(await browser.newPage({ viewport: { width, height } }), { problems: /** @type {string[]} */ ([]) });
       page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
       page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
       await page.goto(`${server.resolvedUrls.local[0]}#${hash}`);
@@ -40,6 +39,7 @@ export async function settled(page) {
 /** Runs an ordinary scene as fast as the GPU allows, or a figure of the lab as fast as its solvers do. */
 export const advance = (page, ticks) => page.evaluate(async (n) => {
   const { advance, app } = window.__avbd;
-  if (app.world.run) await app.world.run(n);
+  const world = /** @type {any} */ (app.world); // only the lab's figures can run themselves
+  if (world.run) await world.run(n);
   else await advance(n);
 }, ticks);

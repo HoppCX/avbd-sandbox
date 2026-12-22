@@ -90,6 +90,7 @@ export class Rig {
     // Contacts come from the test, not from colliders, so the capacity cannot be derived from the scene.
     const caps = { ...planCapacities(scene, device.limits.maxStorageBufferBindingSize), manifolds: 2048 };
     const buffers = new WorldBuffers(device, scene, caps, params);
+    buffers.paramWords.u[PARAMS.colliderCount] = 2048; // the solver expects no more contacts than the colliders can have
     return new Rig(device, buffers, await Solver.create(device, buffers, await Scan.create(device)), params);
   }
 

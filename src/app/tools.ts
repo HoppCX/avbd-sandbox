@@ -4,6 +4,7 @@ import * as v3 from '../math/vec.ts';
 import type { GizmoLine, GizmoSphere } from '../render/types.ts';
 import type { SpawnSpec, Vec3 } from '../scene/types.ts';
 import type { PickHit, SimWorld } from '../sim/types.ts';
+import { ACCENTS } from '../ui/palette.ts';
 import type { OrbitCamera, Ray } from './camera.ts';
 import { SPAWN_MATERIALS, type AppState, type ToolId } from './state.ts';
 
@@ -14,7 +15,8 @@ const BALL_DENSITY = 3000;
 /** Seconds the trace of the knife stays visible. */
 const TRACE_LIFE = 0.25;
 
-const ACCENT: Vec3 = [0.82, 0.33, 0.22];
+/** Of the balls one throws. */
+const RED: Vec3 = [0.82, 0.33, 0.22];
 const COOL: Vec3 = [0.25, 0.5, 0.75];
 
 interface Stroke {
@@ -30,6 +32,8 @@ interface Stroke {
   hit: PickHit | null;
   picking: boolean;
   ended: boolean;
+  /** Ended without taking effect. */
+  cancelled: boolean;
 }
 
 export class Tools {
@@ -44,6 +48,7 @@ export class Tools {
   private hoverBusy = false;
   private grabbed: { body: number; depth: number; target: Vec3 } | null = null;
   private linking = false;
+  private picks = 0;
   private trace: { a: Vec3; b: Vec3; age: number }[] = [];
 
   constructor(private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null) {}
@@ -54,13 +59,19 @@ export class Tools {
   /** True while a stroke is under way or its last effect is still being worked out. */
   get busy(): boolean { return this.stroke !== null || this.linking; }
 
+  /** True while the answer to a pick is still on its way from the GPU. */
+  get waiting(): boolean { return this.picks > 0; }
+
+  /** The second colour of the page, also for what is drawn into the scene. */
+  get accent(): Vec3 { return ACCENTS[this.state.view.value.theme]; }
+
   /** Resolves to false when there is nothing here for the tool to work on, so that the gesture can turn the camera instead. */
   async begin(x: number, y: number): Promise<boolean> {
     const world = this.world();
     if (!world || this.state.lab.value?.tools?.includes(this.state.tool.value) === false) return false;
     const ray = this.camera.ray(x, y);
     const stroke: Stroke = {
-      tool: this.state.tool.value, x, y, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false,
+      tool: this.state.tool.value, x, y, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false, cancelled: false,
     };
     this.stroke = stroke;
     this.hoverHit = null;
@@ -69,8 +80,8 @@ export class Tools {
       this.throwBall(world, ray);
       return true;
     }
-    const hit = await world.pick(ray.origin, ray.direction);
-    if (world !== this.world()) return false;
+    const hit = await this.pick(world, ray);
+    if (world !== this.world() || stroke.cancelled) return false;
     stroke.start = hit;
     stroke.hit = hit;
     const usable = hit !== null && (hit.dynamic || stroke.tool === 'spawn' || stroke.tool === 'blast' || stroke.tool === 'link');
@@ -78,6 +89,8 @@ export class Tools {
       if (this.stroke === stroke) this.stroke = null;
       return false;
     }
+    // Quicker than the graphics card could tell what was under the hand.
+    if (stroke.ended && stroke.tool === 'link') void this.link(world, stroke, hit);
     if (stroke.ended && stroke.tool !== 'spawn' && stroke.tool !== 'blast' && stroke.tool !== 'remove') return true;
     switch (stroke.tool) {
       case 'grab': {
@@ -123,7 +136,7 @@ export class Tools {
 
   /** Abandons the stroke, for example because a second finger came down. */
   cancel(): void {
-    if (this.stroke) this.stroke.ended = true;
+    if (this.stroke) this.stroke.ended = this.stroke.cancelled = true;
     this.stroke = null;
     this.drop();
   }
@@ -181,6 +194,15 @@ export class Tools {
 
   // ------------------------------------------------------------------------------------------------------------------- actions
 
+  private async pick(world: SimWorld, ray: Ray): Promise<PickHit | null> {
+    this.picks++;
+    try {
+      return await world.pick(ray.origin, ray.direction);
+    } finally {
+      this.picks--;
+    }
+  }
+
   private follow(world: SimWorld): void {
     const { grabbed, stroke } = this;
     if (!grabbed || !stroke) return;
@@ -200,7 +222,7 @@ export class Tools {
     const radius = Math.cbrt((3 * mass) / (4 * Math.PI * BALL_DENSITY));
     world.spawn({
       shape: { type: 'sphere', radius }, pos: v3.addScaled(ray.origin, ray.direction, 1 + 2 * radius), linVel: v3.scale(ray.direction, speed),
-      density: BALL_DENSITY, friction: 0.5, material: { color: ACCENT, roughness: 0.3, pattern: 5 },
+      density: BALL_DENSITY, friction: 0.5, material: { color: RED, roughness: 0.3, pattern: 5 },
     });
   }
 
@@ -228,7 +250,7 @@ export class Tools {
     const { kind } = this.state.toolOptions.value.link;
     const ray = stroke.ray;
     this.linking = true;
-    const hit = await world.pick(ray.origin, ray.direction);
+    const hit = await this.pick(world, ray);
     this.linking = false;
     if (world !== this.world()) return;
     if (hit && hit.body === a.body && v3.distance(hit.point, a.point) < 0.02 * this.camera.focusDistance) return; // a click, not a stroke
@@ -250,7 +272,7 @@ export class Tools {
   private async track(world: SimWorld, stroke: Stroke): Promise<void> {
     if (stroke.picking) return;
     stroke.picking = true;
-    const hit = await world.pick(stroke.ray.origin, stroke.ray.direction);
+    const hit = await this.pick(world, stroke.ray);
     stroke.picking = false;
     if (this.stroke !== stroke || world !== this.world()) return;
     if (hit || stroke.tool === 'link' || stroke.tool === 'remove') stroke.hit = hit;
@@ -259,8 +281,7 @@ export class Tools {
 
   private async look(world: SimWorld, at: { x: number; y: number }): Promise<void> {
     this.hoverBusy = true;
-    const ray = this.camera.ray(at.x, at.y);
-    const hit = await world.pick(ray.origin, ray.direction);
+    const hit = await this.pick(world, this.camera.ray(at.x, at.y));
     this.hoverBusy = false;
     this.hoverHit = this.hover && !this.stroke && world === this.world() ? hit : null;
   }
@@ -268,7 +289,7 @@ export class Tools {
   // -------------------------------------------------------------------------------------------------------------------- gizmos
 
   private draw(dt: number): void {
-    const { lines, spheres, stroke } = this;
+    const { lines, spheres, stroke, accent } = this;
     lines.length = 0;
     spheres.length = 0;
     this.highlight = -1;
@@ -278,7 +299,7 @@ export class Tools {
 
     if (this.grabbed) {
       this.highlight = this.grabbed.body;
-      spheres.push({ center: this.grabbed.target, radius: size, color: ACCENT, alpha: 0.9 });
+      spheres.push({ center: this.grabbed.target, radius: size, color: accent, alpha: 0.9 });
     } else if (hit?.dynamic && (tool === 'grab' || tool === 'link' || tool === 'remove')) {
       this.highlight = hit.body;
     }
@@ -288,16 +309,16 @@ export class Tools {
     }
     if (tool === 'spawn' && hit && !stroke) {
       const half = this.state.toolOptions.value.spawn.size / 2;
-      spheres.push({ center: v3.addScaled(hit.point, hit.normal, half), radius: half, color: ACCENT, alpha: 0.16 });
+      spheres.push({ center: v3.addScaled(hit.point, hit.normal, half), radius: half, color: accent, alpha: 0.16 });
     }
     if (stroke?.tool === 'link' && stroke.start) {
       const end = stroke.hit ?? this.inAir(stroke.start, stroke.ray);
-      lines.push({ a: stroke.start.point, b: end.point, color: ACCENT, width: 3 });
-      for (const center of [stroke.start.point, end.point]) spheres.push({ center, radius: size, color: ACCENT, alpha: 0.9 });
+      lines.push({ a: stroke.start.point, b: end.point, color: accent, width: 3 });
+      for (const center of [stroke.start.point, end.point]) spheres.push({ center, radius: size, color: accent, alpha: 0.9 });
     }
     for (const t of this.trace) {
       t.age += dt;
-      lines.push({ a: t.a, b: t.b, color: ACCENT, width: 4 * Math.max(0, 1 - t.age / TRACE_LIFE) });
+      lines.push({ a: t.a, b: t.b, color: accent, width: 4 * Math.max(0, 1 - t.age / TRACE_LIFE) });
     }
     this.trace = this.trace.filter((t) => t.age < TRACE_LIFE);
   }

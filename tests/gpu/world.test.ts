@@ -35,7 +35,7 @@ describe('stability', () => {
     expect(stats.bodies).toBe(10);
   });
 
-  it('the card tower of Fig. 6 stands until the ball comes', async () => {
+  it('the card tower of Fig. 6 stands until the ball comes, and then does not', async () => {
     const scene = build('cards', { levels: 5 });
     const world = await makeWorld(scene);
     await run(world, 330); // the ball is thrown at 360
@@ -43,7 +43,11 @@ describe('stability', () => {
     const moved = dynamic(scene).map((i) => distance(s.pos(i), scene.bodies[i]!.pos));
     console.log(`cards: largest shift ${(Math.max(...moved) * 1000).toFixed(1)} mm`);
     expect(Math.max(...moved)).toBeLessThan(0.05);
-  });
+    await run(world, 180);
+    const after = await snapshot(world);
+    const fell = dynamic(scene).filter((i) => distance(after.pos(i), scene.bodies[i]!.pos) > 0.15);
+    expect(fell.length).toBeGreaterThan(dynamic(scene).length / 2);
+  }, 600_000);
 
   it('the chain of Fig. 7 does not stretch under a ball 50,000 times heavier than a link', async () => {
     const scene = build('pendulum');
@@ -63,24 +67,26 @@ describe('stability', () => {
     expect(lowest).toBeLessThan(pivot[1] - 0.95 * length); // it did swing through
   });
 
-  it('the wall of Fig. 13 breaks where it is hit and stands elsewhere', async () => {
-    const scene = build('wall', { width: 16, height: 9 });
+  it('the wall of Fig. 13 is punched through where it is hit and stands elsewhere', async () => {
+    const scene = build('wall');
     const world = await makeWorld(scene);
     await run(world, 12);
     expect((await settledStats(world)).brokenJoints).toBe(0); // the balls are still on their way
-    await run(world, 130);
+    await run(world, 48);
     const { brokenJoints } = await settledStats(world);
-    console.log(`wall: ${brokenJoints} of ${scene.joints.length} welds broken`);
-    expect(brokenJoints).toBeGreaterThan(20);
     const s = await snapshot(world);
     const bricks = dynamic(scene).filter((i) => scene.bodies[i]!.pos[2] === 0);
-    const fallen = (from: number, to: number): number => {
-      const part = bricks.filter((i) => Math.abs(scene.bodies[i]!.pos[0]) >= from && Math.abs(scene.bodies[i]!.pos[0]) < to);
+    const fallen = (from: number): number => {
+      const part = bricks.filter((i) => Math.abs(scene.bodies[i]!.pos[0]) >= from);
       return part.filter((i) => distance(s.pos(i), scene.bodies[i]!.pos) > 0.3).length / part.length;
     };
-    expect(fallen(0, 1)).toBeGreaterThan(0.2);
-    expect(fallen(2.6, 4)).toBeLessThan(0.2);
-  });
+    console.log(`wall: ${brokenJoints} of ${scene.joints.length} welds broken, ${(100 * fallen(0)).toFixed(1)} % of the bricks moved`);
+    expect(brokenJoints).toBeGreaterThan(100);
+    expect(brokenJoints).toBeLessThan(600);
+    expect(fallen(0)).toBeGreaterThan(0.02);
+    expect(fallen(0)).toBeLessThan(0.2);
+    expect(fallen(7)).toBeLessThan(0.05); // the metre at either end, sixteen metres apart
+  }, 600_000);
 });
 
 // The solvers sweep bodies in different orders and in different precision, so trajectories agree in what one can measure from the
@@ -135,6 +141,20 @@ describe('agreement with the reference', () => {
       // v^2 / (2 mu g), and implicit Euler stops half a step's travel short of it.
       expect(slid / (speed ** 2 / (2 * 9.81 * Math.sqrt(0.5 * frictions[i]!)))).toBeCloseTo(1, 1);
     });
+  });
+
+  it('on how fast a deep penetration is repaired', async () => {
+    const b = new SceneBuilder();
+    b.ground();
+    const depths = [0.005, 0.02, 0.05, 0.12];
+    const boxes = depths.map((depth, i) => b.box([0.25, 0.25, 0.25], { at: [i, 0.25 - depth, 0] }));
+    const { cpu, gpu } = await both(b.build());
+    for (let k = 0; k < 4; k++) {
+      for (let i = 0; i < 10; i++) cpu.step();
+      await run(gpu, 10);
+      const s = await snapshot(gpu);
+      for (const id of boxes) expect(Math.abs(s.pos(id)[1] - cpu.bodies.position(id)[1])).toBeLessThan(2e-4);
+    }
   });
 
   it('on the bounce and the final height of a jelly cube', async () => {

@@ -45,3 +45,9 @@ export function crowdedFigure(): FigureDef {
   const three = testFigure().variants;
   return testFigure({ id: 'lab-crowded', title: 'Seven chains', variants: row(7, 3).map((offset, i) => ({ ...three[i % 3]!, offset })) });
 }
+
+/** Three wide, flat variants on top of each other, with their sub-captions beside them. */
+export const stackedFigure = (): FigureDef => testFigure({
+  id: 'lab-stacked', captions: 'beside', bounds: { min: [-6, 0, -0.3], max: [6, 2.8, 0.3] },
+  variants: testFigure().variants.map((v, i) => ({ ...v, offset: [0, -3 * i, 0] })),
+});

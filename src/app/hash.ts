@@ -1,5 +1,5 @@
 // The address bar as a save game: #scene=cards&o.levels=12&p.iterations=20&c=0,1,0,9,0.4,0.2
-import type { CameraDesc, SolverParams, Vec3 } from '../scene/types.ts';
+import type { CameraDesc, SceneOption, SolverParams, Vec3 } from '../scene/types.ts';
 
 export interface HashState {
   scene: string | null;
@@ -12,8 +12,13 @@ const NUMBERS = [
   'dt', 'substeps', 'iterations', 'alpha', 'contactAlpha', 'beta', 'gamma', 'kStart', 'kMax', 'vbdStiffness', 'frictionScale', 'linearDamping', 'angularDamping', 'contactSlop',
 ] as const satisfies readonly (keyof SolverParams)[];
 const FLAGS = ['stiffnessRescaling', 'postStabilize'] as const satisfies readonly (keyof SolverParams)[];
-/** Hand-edited links must not be able to hang the browser. */
-const LIMITS: Partial<Record<keyof SolverParams, [number, number]>> = { dt: [1 / 1000, 1 / 15], substeps: [1, 40], iterations: [1, 500] };
+/** The ranges of the sliders, and a little more for the two counts. Links typed by hand must not be able to hang the browser or blow up a scene. */
+export const LIMITS: Readonly<Record<(typeof NUMBERS)[number], readonly [number, number]>> = {
+  dt: [1 / 1000, 1 / 15], substeps: [1, 40], iterations: [1, 500], alpha: [0, 1], contactAlpha: [0, 1], beta: [0, 1000], gamma: [0, 0.999], kStart: [0.001, 1000],
+  kMax: [1, 1e12], vbdStiffness: [1e2, 1e9], frictionScale: [0, 2], linearDamping: [0, 10], angularDamping: [0, 10], contactSlop: [0, 0.1],
+};
+/** m/s^2, each way along each axis. */
+const MOST_GRAVITY = 25;
 
 const short = (x: number): string => String(Number(x.toPrecision(5)));
 
@@ -46,11 +51,11 @@ export function decodeHash(hash: string): HashState {
 
 function readParam(params: Partial<SolverParams>, name: string, text: string, values: number[]): void {
   if (name === 'method' && (text === 'avbd' || text === 'vbd')) params.method = text;
-  else if (name === 'gravity' && values.length === 3) params.gravity = values as Vec3;
+  else if (name === 'gravity' && values.length === 3) params.gravity = values.map((g) => Math.min(MOST_GRAVITY, Math.max(-MOST_GRAVITY, g))) as Vec3;
   else for (const key of FLAGS) if (key === name && (text === '0' || text === '1')) params[key] = text === '1';
   for (const key of NUMBERS) {
     if (key !== name || values.length !== 1) continue;
-    const [lo, hi] = LIMITS[key] ?? [0, Infinity];
+    const [lo, hi] = LIMITS[key];
     if (values[0]! < 0) continue;
     const x = Math.min(hi, Math.max(lo, values[0]!));
     params[key] = key === 'substeps' || key === 'iterations' ? Math.round(x) : x;
@@ -61,4 +66,10 @@ function readParam(params: Partial<SolverParams>, name: string, text: string, va
 export function changed<T extends object>(now: Readonly<T>, base: Readonly<Partial<T>>): Partial<T> {
   const same = (a: unknown, b: unknown): boolean => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
   return Object.fromEntries(Object.entries(now).filter(([key, value]) => !same(value, base[key as keyof T]))) as Partial<T>;
+}
+
+/** The value of an option that its slider would give, for links and numbers typed by hand. */
+export function snap(o: SceneOption, value: number): number {
+  const stepped = o.scale === 'log' ? (Number.isInteger(o.step) ? Math.round(value) : value) : o.min + Math.round((value - o.min) / o.step) * o.step;
+  return Math.min(o.max, Math.max(o.min, Number(stepped.toPrecision(12))));
 }

@@ -1,8 +1,10 @@
 import type { JSX } from 'preact';
+import { RecordingButton } from './Colophon.tsx';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { Icon } from './icons.tsx';
 import { figureLabel, formatCount, formatMs, gpuTotals } from './format.ts';
+import { LabKeyLine } from './Lab.tsx';
 import { narrow } from './media.ts';
 import { loadNeighbour } from './shortcuts.ts';
 
@@ -42,9 +44,10 @@ export function Masthead(): JSX.Element {
           )}
         </div>
       )}
+      {small && <LabKeyLine />}
       <Loading />
       {small
-        ? <StatusLine />
+        ? def && <StatusLine />
         : (
           <nav class="masthead-nav" aria-label="Plates">
             <button type="button" class="link" aria-keyshortcuts="P" onClick={() => void (ui.overlay.value = 'plates')}>
@@ -64,6 +67,7 @@ function MastheadTools(): JSX.Element {
   const { ui } = useUi().state;
   return (
     <nav class="masthead-tools" aria-label="Panels">
+      <RecordingButton />
       <IconButton icon="plates" label="Index of plates" tip="below" onClick={() => void (ui.overlay.value = 'plates')} />
       <IconButton icon="tune" label="Inspector" tip="below" expanded={ui.inspector.value !== null} onClick={() => void (ui.inspector.value = ui.inspector.value ? null : 'solver')} />
       <IconButton icon="help" label="Help" tip="below" onClick={() => void (ui.overlay.value = 'help')} />
@@ -72,7 +76,8 @@ function MastheadTools(): JSX.Element {
 }
 
 function Loading(): JSX.Element | null {
-  const info = useUi().state.loading.value;
+  const { state } = useUi();
+  const info = state.status.value.kind === 'starting' ? { label: 'Starting the GPU', progress: null } : state.loading.value;
   if (!info) return null;
   return (
     <div class="loading" role="status">

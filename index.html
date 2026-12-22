@@ -9,7 +9,15 @@
     <meta property="og:title" content="AVBD Sandbox" />
     <meta property="og:description" content="Augmented Vertex Block Descent, alive: stacks, chains, cloth and machines solved on your GPU." />
     <meta property="og:type" content="website" />
+    <!-- Previews need whole addresses. Change these two if the page moves. -->
+    <meta property="og:url" content="https://hoppcx.github.io/avbd-sandbox/" />
+    <meta property="og:image" content="https://hoppcx.github.io/avbd-sandbox/social.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A simulated scene on warm paper, set like a plate in a journal" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <style>
       /* The page colour before the stylesheet arrives, so that night readers are not flashed. */
       html { background: #f4f1ea; color: #1c1b18; }
@@ -18,7 +26,7 @@
     </style>
   </head>
   <body>
-    <canvas id="view" tabindex="-1" aria-label="Simulation"></canvas>
+    <canvas id="view" tabindex="0" role="application" aria-label="Simulation. Arrow keys fly, Enter uses the current tool in the middle of the view."></canvas>
     <div id="ui"></div>
     <noscript>AVBD Sandbox is a physics simulation and needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>

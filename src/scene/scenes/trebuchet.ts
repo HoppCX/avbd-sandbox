@@ -3,13 +3,15 @@
 // The arm is hinged on a frame with a hinged counterweight on its short end. A kinematic block holds the counterweight up
 // until it is drawn aside. The stone rides in a cup beside the tip on a ball joint that breaks above a set force. The
 // force on that joint climbs steadily through the throw, so the breaking force picks the release angle, and with it the
-// range.
+// range. The three settings are forces measured to bring the stone down on the three stacks.
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef, SceneOption, SceneRuntime, Vec3 } from '../types.ts';
 import * as quat from '../../math/quat.ts';
 import { floor, onAction, paint, paints, read } from './common.ts';
 
-const RELEASE: SceneOption = { id: 'release', label: 'Release force (kN)', min: 0.28, max: 0.47, step: 0.01, value: 0.39 };
+const RELEASE: SceneOption = { id: 'release', label: 'Release joint: weak to strong', min: 1, max: 3, step: 1, value: 2 };
+/** Breaking force in N for each setting, and where that stone's stack stands. */
+const THROWS = [[330, 7.1], [380, 10.8], [430, 13.7]] as const;
 
 const PIVOT = 3;
 const LONG = 3.4;
@@ -25,11 +27,11 @@ export const trebuchet: SceneDef = {
   title: 'Trebuchet',
   category: 'machines',
   caption: 'A hinged counterweight swings the arm. The joint holding the stone breaks on the way over, and the stone flies on.',
-  hint: 'The arm is loosed after a second and a half, or with Space. A stronger release joint throws farther, toward the next stack.',
+  hint: 'The arm is loosed after a second and a half, or with Space. A stronger release joint lets go later and throws to the next stack.',
   keys: [' '],
   options: [RELEASE],
   build(options) {
-    const release = read(options, RELEASE) * 1000;
+    const release = THROWS[read(options, RELEASE) - 1]![0];
     const b = new SceneBuilder();
     floor(b, [0.68, 0.7, 0.55], 0.6);
     const timber = paints(b, ['umber', 'sienna'], { roughness: 0.85, pattern: 1 });
@@ -83,9 +85,8 @@ export const trebuchet: SceneDef = {
       at: [elbow[0], underside - 0.08 + 0.002, 0], motion: 'kinematic', friction: 0, material: timber[0]!,
     });
 
-    // Three slender stacks of crates downrange, one for a soft, a middling and a strong release.
-    for (const [stack, x] of [7.3, 11.25, 15.25].entries()) {
-      for (let level = 0; level < 8; level++) {
+    for (const [stack, [, x]] of THROWS.entries()) {
+      for (let level = 0; level < 7; level++) {
         for (let k = 0; k < 2; k++) {
           b.box([0.25, 0.25, 0.25], {
             at: [x, 0.2502 + level * 0.5004, k * 0.52],
@@ -111,7 +112,8 @@ export const trebuchet: SceneDef = {
     });
 
     b.params({ substeps: 4, iterations: 10 });
-    b.camera({ target: [4.5, 2.5, 0], distance: 18, yaw: 0.25, pitch: 0.2 });
+    // From behind the machine and to one side, so that the whole range fits the picture.
+    b.camera({ target: [5.5, 2.8, 0], distance: 19, yaw: -0.65, pitch: 0.24 });
     return b.build();
   },
 };

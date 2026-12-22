@@ -16,7 +16,7 @@ export function AlgorithmTab(): JSX.Element {
 
   return (
     <div class="scroll">
-      <h3 class="algorithm-title"><b>Algorithm 1</b> <i>AVBD simulation for one time-step</i></h3>
+      <h3 class="algorithm-title"><span><b>Algorithm 1</b> <i>AVBD simulation for one time-step</i></span>{gpu && <span class="algorithm-unit">ms</span>}</h3>
       <div class={`algorithm${vbd ? ' is-vbd' : ''}`}>
         {ALGORITHM.map((line) => (
           <div key={line.n} class={`line${line.isNew ? ' is-new' : ''}${line.avbdOnly ? ' is-avbd-only' : ''}`} style={{ gridRow: line.n, '--depth': line.depth }}>
@@ -36,7 +36,7 @@ export function AlgorithmTab(): JSX.Element {
       </div>
       <div class="algorithm-foot">
         {totals
-          ? <p><b class="mono">{formatMs(totals.solver)} ms</b> to solve one frame, <b class="mono">{formatMs(totals.total)} ms</b> with collision detection.</p>
+          ? <p><b>{formatMs(totals.solver)} ms</b> to solve one frame, <b>{formatMs(totals.total)} ms</b> with collision detection.</p>
           : <p>This browser does not expose GPU timestamps, so the margin stays empty.</p>}
         <p>
           Now running with{' '}

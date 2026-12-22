@@ -1,5 +1,6 @@
 #import "types"
 #import "math"
+#import "exclusions"
 // Edits of joints and springs that need the current poses, which only the GPU knows: cutting, clearing up after removed bodies,
 // and fitting a new link to where its two bodies are at this moment. And one that the CPU works out: the mass that hangs on each link.
 
@@ -16,6 +17,7 @@ struct Edit {
 @group(0) @binding(4) var<storage, read_write> joints: array<Joint>;
 @group(0) @binding(5) var<storage, read_write> springs: array<Spring>;
 @group(0) @binding(6) var<storage, read> masses: array<f32>;   // joints, then springs
+@group(0) @binding(7) var<storage, read_write> adjacency: array<atomic<u32>>;
 
 const REF_ACCELERATION: f32 = $REF_ACCELERATION;
 
@@ -36,6 +38,18 @@ fn crossesBlade(p: vec3f, q: vec3f) -> bool {
   return min(u, min(v, w)) >= 0.0;
 }
 
+fn breakJoint(i: u32) {
+  if ((joints[i].flags & JF_BROKEN) != 0u) { return; }
+  joints[i].flags |= JF_BROKEN;
+  endExclusion(joints[i]);
+}
+
+/// Fresh exclusion lists know nothing of the joints that are broken.
+@compute @workgroup_size(64)
+fn settleExclusions(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x < params.jointCount && (joints[gid.x].flags & JF_BROKEN) != 0u) { endExclusion(joints[gid.x]); }
+}
+
 @compute @workgroup_size(64)
 fn cutJoints(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= params.jointCount) { return; }
@@ -44,7 +58,7 @@ fn cutJoints(@builtin(global_invocation_id) gid: vec3u) {
   // centre of a static body can be anywhere and is left out.
   let middle = anchor(j.bodyA, j.rA);
   if ((dynamic(j.bodyA) && crossesBlade(poses[j.bodyA].p.xyz, middle)) || (dynamic(j.bodyB) && crossesBlade(middle, poses[j.bodyB].p.xyz))) {
-    joints[gid.x].flags = j.flags | JF_BROKEN;
+    breakJoint(gid.x);
   }
 }
 
@@ -57,7 +71,7 @@ fn cutSprings(@builtin(global_invocation_id) gid: vec3u) {
 
 @compute @workgroup_size(64)
 fn reapJoints(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x < params.jointCount && (dead(joints[gid.x].bodyA) || dead(joints[gid.x].bodyB))) { joints[gid.x].flags |= JF_BROKEN; }
+  if (gid.x < params.jointCount && (dead(joints[gid.x].bodyA) || dead(joints[gid.x].bodyB))) { breakJoint(gid.x); }
 }
 
 @compute @workgroup_size(64)

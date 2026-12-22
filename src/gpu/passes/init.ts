@@ -2,7 +2,8 @@ import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, createKernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
-import { argOffset, type ManifoldSlot } from './adjacency.ts';
+import type { ManifoldSlot } from './adjacency.ts';
+import { dispatchCounted, mostManifolds } from './dispatch.ts';
 import { STIFFNESS_DEFINES as defines } from './numerics.ts';
 
 /** Algorithm 1, lines 3-6: inertial target, initial guess, warm start of every multiplier and stiffness, C*(x^t). */
@@ -44,7 +45,7 @@ export class InitPass {
     pass.dispatchWorkgroups(Math.ceil(u[PARAMS.bodyCount]! / 64));
     pass.setPipeline(this.kernels.contacts);
     pass.setBindGroup(0, this.contactGroups[slot]);
-    pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.MANIFOLDS));
+    dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     pass.setBindGroup(0, this.linkGroup);
     for (const [kernel, count] of [
       [this.kernels.joints, u[PARAMS.jointCount]!], [this.kernels.springs, u[PARAMS.springCount]!], [this.kernels.tets, u[PARAMS.tetCount]!],

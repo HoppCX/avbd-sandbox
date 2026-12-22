@@ -12,7 +12,7 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tools",
     "lint": "oxlint src tests tools",
     "test": "vitest run --project unit",
     "test:gpu": "vitest run --project gpu",

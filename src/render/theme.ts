@@ -12,7 +12,7 @@ export interface Theme {
   backgroundTop: string;
   /** Drafting ink: grid lines, and a text colour that belongs with the picture. */
   ink: string;
-  /** Hover outline and tool accents. */
+  /** Hover outline. The same value as --accent in src/ui/styles/tokens.css, so that picture and interface speak with one voice. */
   accent: string;
   lighting: Lighting;
 }
@@ -27,6 +27,8 @@ export interface Lighting {
   sky: Rgb;
   /** Ambient arriving from the horizon. */
   side: Rgb;
+  /** A soft lamp opposite the key, as a multiple of `sky`. Without it all shaded sides of a box have one flat tone. */
+  counter: number;
   /** Light bounced up from the lit ground. */
   bounce: Rgb;
   /** Radiance of the ground in full light at the middle of the pool. */
@@ -51,13 +53,14 @@ export const THEMES: Readonly<Record<ThemeName, Theme>> = {
     background: DAY_BACKGROUND,
     backgroundTop: '#e9e6df',
     ink: '#3a4256',
-    accent: '#d2553a',
+    accent: '#c9341a',
     lighting: {
       sun: sunDir(-42, 47),
       sunTan: 0.055,
       sunColor: [1.0, 0.925, 0.815],
       sky: [0.43, 0.455, 0.5],
-      side: [0.34, 0.35, 0.375],
+      side: [0.33, 0.34, 0.365],
+      counter: 0.2,
       bounce: [0.37, 0.35, 0.315],
       ground: toneMapInverse(hexToLinear(DAY_BACKGROUND)),
       pool: [4, 14],
@@ -69,14 +72,15 @@ export const THEMES: Readonly<Record<ThemeName, Theme>> = {
     background: NIGHT_BACKGROUND,
     backgroundTop: '#0a0f1e',
     ink: '#8fa3cc',
-    accent: '#ffb45e',
+    accent: '#ff6b4a',
     lighting: {
       sun: sunDir(-58, 44),
       sunTan: 0.05,
       sunColor: [1.42, 1.06, 0.68],
-      sky: [0.075, 0.105, 0.18],
-      side: [0.05, 0.07, 0.125],
-      bounce: [0.06, 0.06, 0.075],
+      sky: [0.085, 0.12, 0.205],
+      side: [0.07, 0.095, 0.165],
+      counter: 1.6,
+      bounce: [0.1, 0.088, 0.085],
       ground: [0.044, 0.056, 0.098],
       pool: [0.25, 2.3],
       grid: 0.2,

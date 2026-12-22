@@ -50,7 +50,8 @@ fn qexp(q: vec4f, w: vec3f) -> vec4f {
   let half_angle = sqrt(x);
   return normalize(qmul(vec4f(w * (0.5 * sin(half_angle) / half_angle), cos(half_angle)), q));
 }
-/// Orthonormal tangent for a unit normal; continuous except near n = -Y.
+/// Orthonormal tangent for a unit normal, continuous in either half of the sphere. It jumps where n.y changes sign, so whatever is kept
+/// in this basis from step to step has to be carried over as a world vector.
 fn tangentOf(n: vec3f) -> vec3f {
   let s = select(-1.0, 1.0, n.y >= 0.0);
   let a = -1.0 / (s + n.y);

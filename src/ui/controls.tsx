@@ -12,7 +12,7 @@ export interface SliderProps {
   value: number;
   scale: Scale;
   onChange(value: number): void;
-  /** A tick on the track, for the paper's value. */
+  /** A tick on the track, for the plate's own value. */
   mark?: number;
   format?: (value: number) => string;
   /** id of the text that explains the control. */
@@ -82,10 +82,10 @@ export function NumberField({ label, value, scale, onChange, format = formatValu
   );
 }
 
-export function Check({ label, checked, onChange, children }: { label: string; checked: boolean; onChange(value: boolean): void; children?: ComponentChildren }): JSX.Element {
+export function Check({ label, checked, onChange, disabled, children }: { label: string; checked: boolean; onChange(value: boolean): void; disabled?: boolean; children?: ComponentChildren }): JSX.Element {
   return (
-    <label class="check">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
+    <label class={`check${disabled ? ' is-disabled' : ''}`}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
       <span class="check-box" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12"><path d="m2.2 6.4 2.7 2.8 5-6.4" /></svg></span>
       <span class="check-label">{label}</span>
       {children}
@@ -99,6 +99,7 @@ export const Swatch = ({ color }: { color: string }): JSX.Element => <span class
 export interface Choice<T extends string | number> {
   value: T;
   label: ComponentChildren;
+  disabled?: boolean;
   /** Needed when the label is not text. */
   name?: string;
   icon?: IconName;
@@ -112,8 +113,8 @@ export function Choices<T extends string | number>({ label, value, choices, onCh
   return (
     <div class={`choices choices-${look}`} role="radiogroup" aria-label={label}>
       {choices.map((c) => (
-        <label key={c.value} class={`choice${c.value === value ? ' is-on' : ''}`}>
-          <input type="radio" name={group} checked={c.value === value} aria-label={c.name} onChange={() => onChange(c.value)} />
+        <label key={c.value} class={`choice${c.value === value ? ' is-on' : ''}${c.disabled ? ' is-disabled' : ''}`}>
+          <input type="radio" name={group} checked={c.value === value} disabled={c.disabled} aria-label={c.name} onChange={() => onChange(c.value)} />
           {c.icon && <Icon name={c.icon} />}
           <span>{c.label}</span>
         </label>

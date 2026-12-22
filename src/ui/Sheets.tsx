@@ -11,11 +11,13 @@ const POINTER: readonly [string, string][] = [
   ['Middle button, or Shift and right', 'Move the camera'],
   ['Wheel', 'Move closer or further away; pushes or pulls a body you hold'],
   ['Double click, or F', 'Look at the spot under the cursor'],
-  ['Arrow keys', 'Fly; so do W A S D and Q E while the right button is down'],
+  ['Arrow keys', 'Fly; so do W A S D Q E with the right button held'],
+  ['Tab, then Enter', 'Use the tool in the middle of the view; fly to drag'],
 ];
 const TOUCH: readonly [string, string][] = [
   ['One finger', 'Use the current tool, or turn the camera on empty space'],
   ['Two fingers', 'Move and zoom'],
+  ['Double tap', 'Look at the spot under the finger'],
 ];
 
 export function HelpSheet(): JSX.Element {
@@ -27,7 +29,7 @@ export function HelpSheet(): JSX.Element {
         <header class="sheet-head"><h2>How to handle the apparatus</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
         <div class="help-columns">
           <section>
-            <h3>Mouse</h3>
+            <h3>Mouse and keyboard</h3>
             <Pairs rows={POINTER} />
             <h3>Touch</h3>
             <Pairs rows={TOUCH} />

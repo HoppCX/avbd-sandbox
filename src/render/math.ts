@@ -129,3 +129,20 @@ export function transformPoint(m: ArrayLike<number>, p: Vec3): [number, number, 
   const r = (i: number): number => m[i]! * p[0] + m[i + 4]! * p[1] + m[i + 8]! * p[2] + m[i + 12]!;
   return [r(0), r(1), r(2), r(3)];
 }
+
+/**
+ * Pixels of the internal picture at Resolution 1: a little more than a 14-inch laptop has. On a larger screen the difference is hard to see, but
+ * the pixels cost their share of time and memory all the same.
+ */
+const COMFORTABLE = 6_000_000;
+
+/**
+ * Internal resolution for a canvas. `renderScale` is relative to the canvas, up to a comfortable number of pixels. Asking for more than 1 raises
+ * that limit too. `most` is the number of pixels that fit into memory, `side` the longest side a texture may have.
+ */
+export function internalSize([width, height]: readonly [number, number], renderScale: number, most: number, side: number): [number, number] {
+  const wanted = Math.min(2, Math.max(0.25, renderScale));
+  const pixels = Math.min(most, COMFORTABLE * Math.max(1, wanted) ** 2);
+  const scale = Math.min(wanted, Math.sqrt(pixels / (width * height)), side / Math.max(width, height));
+  return [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))];
+}

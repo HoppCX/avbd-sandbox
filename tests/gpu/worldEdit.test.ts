@@ -1,7 +1,7 @@
 // Everything a person can do to a running world.
 import { describe, expect, it } from 'vitest';
 import { readBuffer } from '../../src/gpu/kernel.ts';
-import { JOINT, JOINT_WORDS, SPRING, SPRING_WORDS } from '../../src/gpu/layout.ts';
+import { JOINT, JOINT_WORDS, PARAMS, SPRING, SPRING_WORDS } from '../../src/gpu/layout.ts';
 import { GpuWorld } from '../../src/gpu/world.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
 import type { SceneDesc, SpawnSpec, Vec3 } from '../../src/scene/types.ts';
@@ -155,7 +155,56 @@ describe('editing', () => {
     expect((await masses()).slice(0, 2)).toEqual([5, 3]);
   });
 
-  it('cuts a cloth, and removes it as one piece', async () => {
+  it('lets bodies collide again once the link between them is cut or belongs to a removed body', async () => {
+    const world = await makeWorld(twoBoxes());
+    const at = (body: number, y: number): PickHit => ({ body, collider: -1, point: [0, 0, 0], local: [0, y, 0], normal: [0, 1, 0], distance: 1, dynamic: body > 0 });
+    // On body 1, welded; on the ground, welded at its centre; and on body 2 in a slot whose former owner was welded to body 2.
+    const top = world.spawn(crate([0, 0.75, 0])), low = world.spawn(crate([4, 0.25, 0])), first = world.spawn(crate([2, 0.75, 0]));
+    world.link(at(top, -0.25), at(1, 0.25), 'weld');
+    world.link(at(low, -0.25), { ...at(0, 0), local: [4, 0, 0] }, 'weld');
+    world.link(at(first, -0.25), at(2, 0.25), 'weld');
+    await run(world, 10);
+    const slab = (y: number, x: number): [Vec3, Vec3, Vec3] => [[x - 1, y, -9], [x + 1, y, -9], [x, y, 9]];
+    world.cut(...slab(0.6, 0));
+    world.cut(...slab(0.1, 4));
+    world.remove(first);
+    expect(world.spawn(crate([2, 0.75, 0]))).toBe(first);
+    await run(world, 90);
+    expect((await settledStats(world)).brokenJoints).toBe(3);
+    const s = await snapshot(world);
+    expect(s.pos(top)[1]).toBeCloseTo(0.748, 2);
+    expect(s.pos(low)[1]).toBeCloseTo(0.249, 2);
+    expect(s.pos(first)[1]).toBeCloseTo(0.748, 2);
+  });
+
+  it('lets bodies collide again once a joint has torn', async () => {
+    const b = new SceneBuilder();
+    b.ground();
+    b.box([0.5, 0.25, 0.5], { at: [0, 0.25, 0], mass: 50 });
+    const upper = b.box([0.25, 0.25, 0.25], { at: [0, 0.76, 0], mass: 5, vel: [0, 3, 0] });
+    b.ball(1, upper, [0, 0.5, 0], { breakForce: 60 });
+    const world = await makeWorld(b.build());
+    await run(world, 120);
+    expect((await settledStats(world)).brokenJoints).toBe(1);
+    expect((await snapshot(world)).pos(upper)[1]).toBeCloseTo(0.747, 2);
+  });
+
+  it('grabs what still holds together, not what once did', async () => {
+    const b = new SceneBuilder();
+    const [upper, lower] = [0, 1].map((i) => b.box([0.25, 0.25, 0.25], { at: [0, 4 - i, 0], mass: i === 0 ? 2 : 200 }));
+    b.ball(upper!, lower!, [0, 3.5, 0]);
+    const world = await makeWorld(b.build());
+    const stiffness = async (): Promise<number> => {
+      world.grab(upper!, [0, 0, 0], [0, 4, 0]);
+      await run(world, 1);
+      return (world as unknown as { engine: { buffers: { paramWords: { f: Float32Array } } } }).engine.buffers.paramWords.f[PARAMS.grabStiffness]!;
+    };
+    const whole = await stiffness();
+    world.cut([-5, 3.25, -5], [5, 3.25, -5], [0, 3.25, 5]);
+    await expect.poll(async () => whole / await stiffness(), { timeout: 60_000 }).toBeCloseTo(202 / 2, 3);
+  });
+
+  it('cuts a cloth, and removes the piece that was hit', async () => {
     const { scene, bottom } = sheet();
     const world = await makeWorld(scene);
     await run(world, 30);
@@ -168,12 +217,15 @@ describe('editing', () => {
     const s = await snapshot(world);
     expect(s.pos(bottom)[1]).toBeLessThan(0); // the lower half fell
     expect((await settledStats(world)).brokenJoints).toBeGreaterThan(10);
-    const live = world.bodyCount;
+    expect(world.bodyCount).toBe(110);
+    // The blade went between the fifth and the sixth row. The hit was below it, and only the GPU knows the pieces, so this takes a moment.
     world.remove(hit.body);
-    expect(world.bodyCount).toBe(0);
-    expect(live).toBe(110);
-    expect(await world.pick([0.03, 1.9, 3], [0, 0, -1])).toBeNull();
+    await expect.poll(() => world.bodyCount, { timeout: 60_000 }).toBe(44);
+    expect((await world.pick([0.03, 1.9, 3], [0, 0, -1]))!.dynamic).toBe(true);
     await run(world, 3);
+    // What is left hangs from its pins, and goes as a whole.
+    world.remove((await world.pick([0.03, 1.9, 3], [0, 0, -1]))!.body);
+    await expect.poll(() => world.bodyCount, { timeout: 60_000 }).toBe(0);
   });
 
   it('applies fields to everything in reach', async () => {

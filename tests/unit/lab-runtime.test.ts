@@ -357,12 +357,15 @@ describe('metrics', () => {
     expect(stretch(world, none)).toBeCloseTo(10, 6);
   });
 
-  it('follow travel, position and separation', () => {
+  it('follow travel, position, drop and extension', () => {
     const b = new SceneBuilder();
     const one = b.sphere(0.5, { at: [0, 1, 0] }), two = b.sphere(0.5, { at: [3, 1, 4] });
-    const scene = b.build(), world = new CpuWorld(scene), none = { max: 0, sum: 0, count: 0 }, marks = { one: [one], both: [one, two] };
-    expect(createGauge({ kind: 'separation', of: 'both' }, scene, marks)(world, none)).toBeCloseTo(5);
+    const spring = b.spring(one, [0, 1, 0], two, [3, 1, 4], { stiffness: 10, rest: 2 });
+    const scene = b.build(), world = new CpuWorld(scene), none = { max: 0, sum: 0, count: 0 }, marks = { one: [one], both: [one, two], spring: [spring] };
+    expect(createGauge({ kind: 'extension', of: 'spring' }, scene, marks)(world, none)).toBeCloseTo(3);
     world.bodies.x.set([3, 0.2, 4], 3 * one);
+    expect(createGauge({ kind: 'drop', of: 'one' }, scene, marks)(world, none)).toBeCloseTo(0.8);
+    expect(createGauge({ kind: 'position', of: 'both', axis: 'y' }, scene, marks)(world, none)).toBeCloseTo(0.2);
     expect(createGauge({ kind: 'travel', of: 'one' }, scene, marks)(world, none)).toBeCloseTo(5);
     expect(createGauge({ kind: 'travel', of: 'both' }, scene, marks)(world, none)).toBeCloseTo(2.5);
     expect(createGauge({ kind: 'position', of: 'one', axis: 'y' }, scene, marks)(world, none)).toBeCloseTo(0.2);

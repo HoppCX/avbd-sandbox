@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { RAMPS, SOLVER_PALETTE, hexToLinear, toneMap, toneMapInverse } from '../../src/render/color.ts';
 import { LOD_COUNT, FIRST_BUCKET, MeshShape, buildMeshLibrary, meshPoint } from '../../src/render/geometry.ts';
-import { cameraFrame, dot, fitCascades, lightBasis, transformPoint } from '../../src/render/math.ts';
+import { cameraFrame, dot, fitCascades, internalSize, lightBasis, transformPoint } from '../../src/render/math.ts';
 import { THEMES } from '../../src/render/theme.ts';
 import { bvhLevels } from '../../src/render/overlay.ts';
 import type { Vec3 } from '../../src/scene/types.ts';
@@ -114,4 +114,30 @@ test('ramps are monotone in lightness and classes are distinct', () => {
 test('BVH overlay skips levels too fine to read', () => {
   expect(bvhLevels(16)).toEqual({ first: 0, count: 21 });
   expect(bvhLevels(65536)).toEqual({ first: 65536 + 16384, count: 4096 + 1024 + 256 + 64 + 16 + 4 + 1 });
+});
+
+describe('internal resolution', () => {
+  const size = (w: number, h: number, scale: number, most = 16e6): [number, number] => internalSize([w, h], scale, most, 8192);
+  test('is that of the canvas up to a comfortable number of pixels', () => {
+    expect(size(1920, 1080, 1)).toEqual([1920, 1080]);
+    expect(size(3024, 1964, 1)).toEqual([3024, 1964]);
+    expect(size(1920, 1080, 0.5)).toEqual([960, 540]);
+    expect(size(1920, 1080, 1.5)).toEqual([2880, 1620]);
+    const [w, h] = size(3840, 2160, 1);
+    expect(w * h / 6e6).toBeCloseTo(1, 2);
+    expect(w / h).toBeCloseTo(16 / 9, 2);
+  });
+  test('grows without a jump when more is asked for, but never beyond the memory or the longest texture', () => {
+    let before = 0;
+    for (let scale = 0.25; scale <= 2; scale += 0.05) {
+      const [w, h] = size(3840, 2160, scale), pixels = w * h;
+      expect(pixels).toBeGreaterThanOrEqual(before);
+      expect(pixels).toBeLessThanOrEqual(16.1e6);
+      if (before > 0) expect(pixels / before).toBeLessThan(1.5);
+      before = pixels;
+    }
+    const [w, h] = size(3840, 2160, 1, 1e6);
+    expect(w * h / 1e6).toBeCloseTo(1, 2);
+    expect(size(8192, 400, 2)).toEqual([8192, 400]);
+  });
 });

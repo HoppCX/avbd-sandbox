@@ -13,8 +13,10 @@ struct ContactForce {
 fn contactForce(
   c0: vec3f, delta: vec3f, lambda: vec3f, k: vec3f, friction: vec2f, sticking: bool, alpha: f32, coneLoad: f32, approach: f32,
 ) -> ContactForce {
-  // Errors inside the slop band are regularised like penetration, a real gap is kept in full (docs, "Regularisation").
-  let c = vec3f(c0.x - alpha * max(c0.x, -params.contactSlop), (1.0 - alpha) * c0.yz) + delta;
+  // Errors inside the slop band are regularised like penetration, a real gap is kept in full, and what is deeper than a contact at rest is
+  // repaired as fast as the errors of other constraints, within reason (docs, "Regularisation").
+  let extra = min(REPAIR_SPEED * params.dt, (alpha - min(alpha, linkAlpha())) * max(c0.x - DEEP_PENETRATION, 0.0));
+  let c = vec3f(c0.x - alpha * max(c0.x, -params.contactSlop) + extra, (1.0 - alpha) * c0.yz) + delta;
   let normal = min(k.x * c.x + lambda.x, LAMBDA_MAX);
   if (normal <= 0.0 && lambda.x == 0.0) {
     // Open, see rows.wgsl.

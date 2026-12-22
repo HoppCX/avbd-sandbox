@@ -68,7 +68,7 @@ button.plate[aria-current] .thumb { outline: 2px solid var(--accent); outline-of
 .pairs > div { padding: 4px 0; }
 .pairs dt { font-weight: 700; }
 .pairs dd { color: var(--ink-2); }
-.shortcuts > div { display: grid; grid-template-columns: 66px 1fr; align-items: baseline; padding: 1.5px 0; }
+.shortcuts > div { display: grid; grid-template-columns: 82px 1fr; align-items: baseline; padding: 1.5px 0; }
 .shortcuts kbd { font-family: var(--mono); font-size: var(--t-small); }
 .help-columns .aside { margin-top: 12px; }
 .sheet-foot { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--rule); }

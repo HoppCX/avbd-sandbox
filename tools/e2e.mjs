@@ -64,7 +64,7 @@ async function walkThrough(open) {
     assert.match(await page.title(), /AVBD Sandbox/);
   });
   await step('time runs, pauses and steps', async () => {
-    const tick = () => world(() => window.__avbd.app.world.tick);
+    const tick = () => world(() => /** @type {any} */ (window.__avbd.app.world).tick);
     await press('k');
     await page.waitForFunction(() => window.__avbd.state.stats.value.tick > 4, undefined, { timeout: 120_000 });
     await press('k');
@@ -150,7 +150,7 @@ async function walkThrough(open) {
         if (value !== 'traced') await settled(page);
         else {
           // Its running averages take minutes to settle without a graphics card. That it has started and draws is enough.
-          await page.waitForFunction(() => window.__avbd.app.renderer.settleFrames < Infinity, undefined, { timeout: 120_000 });
+          await page.waitForFunction(() => window.__avbd.app['renderer'].settleFrames < Infinity, undefined, { timeout: 120_000 });
           await page.evaluate(async () => { for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame); });
         }
       }
@@ -195,7 +195,7 @@ async function walkThrough(open) {
       const { app } = window.__avbd;
       app.actions.loadScene('jenga');
       await window.__avbd.ready();
-      await app.recover('simulated');
+      await app['recover']('simulated');
       await window.__avbd.ready();
     });
     assert.match(page.problems.shift(), /device lost: simulated/);

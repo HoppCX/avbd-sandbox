@@ -2,6 +2,7 @@ import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, createKernel, type BindingKind } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
+import { dispatchCounted, mostManifolds, mostPairs } from './dispatch.ts';
 
 const GROUP = 64;
 const CONTACT_BINDINGS: readonly BindingKind[] = ['uniform', 'read', 'read', 'read', 'rw', 'read', 'read', 'rw'];
@@ -75,7 +76,6 @@ export class Narrowphase {
   /** Writes `manifolds[current]`, reading last step's contacts from the other one. */
   encode(pass: GPUComputePassEncoder, current: 0 | 1): void {
     const { kernels, buffers } = this;
-    const { indirect } = buffers;
     pass.setBindGroup(0, this.setup);
     pass.setPipeline(kernels.begin);
     pass.dispatchWorkgroups(1);
@@ -84,13 +84,13 @@ export class Narrowphase {
     pass.setPipeline(kernels.clear);
     pass.dispatchWorkgroups(Math.ceil(buffers.caps.hash / (4 * GROUP)));
     pass.setPipeline(kernels.insert);
-    pass.dispatchWorkgroupsIndirect(indirect, IA.PREV_MANIFOLDS * 16);
+    dispatchCounted(pass, buffers, IA.PREV_MANIFOLDS, mostManifolds(buffers));
 
     pass.setBindGroup(0, this.pairs[current]);
     pass.setPipeline(kernels.box);
-    pass.dispatchWorkgroupsIndirect(indirect, IA.PAIRS_BOX * 16);
+    dispatchCounted(pass, buffers, IA.PAIRS_BOX, mostPairs(buffers));
     pass.setPipeline(kernels.round);
-    pass.dispatchWorkgroupsIndirect(indirect, IA.PAIRS_OTHER * 16);
+    dispatchCounted(pass, buffers, IA.PAIRS_OTHER, mostPairs(buffers));
 
     const words = buffers.paramWords.u;
     if (words[PARAMS.planeCount]! > 0 && words[PARAMS.colliderCount]! > 0) {

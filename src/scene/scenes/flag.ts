@@ -9,7 +9,7 @@ import type { SceneDef, SceneOption } from '../types.ts';
 import { DEFAULT_PARAMS } from '../../sim/defaults.ts';
 import { floor, paint, read } from './common.ts';
 
-const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s2)', min: 0, max: 40, step: 1, value: 18 };
+const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s\u00b2)', min: 0, max: 40, step: 1, value: 18 };
 
 const SEGMENTS = 20;
 const SEGMENT = 0.3;

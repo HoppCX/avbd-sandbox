@@ -4,8 +4,8 @@ import { inverseMasses } from './layout.ts';
 import type { LinkEditor } from './passes/link-edit.ts';
 
 /**
- * Keeps the mass that hangs on every link (sim/carried-mass.ts) up to date while links are made, cut, torn and removed. Only the GPU knows
- * which links are torn or cut. It is asked when their number changes, so the masses follow a few frames later.
+ * Keeps track of which links still hold, and of the mass that hangs on every one of them (sim/carried-mass.ts), while links are made, cut,
+ * torn and removed. Only the GPU knows which are torn or cut. It is asked when their number changes, so the masses follow a few frames later.
  */
 export class LinkMasses {
   private readonly gone = { joints: new Set<number>(), springs: new Set<number>() };
@@ -22,10 +22,15 @@ export class LinkMasses {
 
   /** Joints, then springs. */
   find(): Float64Array {
-    const { gone, joints, springs, removed } = this;
-    const dead = (l: Pick<JointDesc, 'bodyA' | 'bodyB'>): boolean => removed.has(l.bodyA) || removed.has(l.bodyB);
-    const path = loadPath(joints, springs, { joint: (i) => gone.joints.has(i) || dead(joints[i]!), spring: (i) => gone.springs.has(i) || dead(springs[i]!) });
+    const { joints, springs } = this;
+    const path = loadPath(joints, springs, { joint: (i) => this.isGone('joints', i), spring: (i) => this.isGone('springs', i) });
     return carriedMass(inverseMasses(this.bodies), path);
+  }
+
+  /** Broken, cut or attached to a removed body, as far as is known here. Torn springs of a cloth are not among them, see follow(). */
+  isGone(kind: 'joints' | 'springs', index: number): boolean {
+    const { bodyA, bodyB } = this[kind][index]!;
+    return this.gone[kind].has(index) || this.removed.has(bodyA) || this.removed.has(bodyB);
   }
 
   made(kind: 'joints' | 'springs', index: number): void {

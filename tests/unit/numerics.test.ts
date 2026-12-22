@@ -229,6 +229,13 @@ describe('energy', () => {
     expect(fastest).toBeLessThan(0.3);
     expect(w.maxPenetration()).toBeLessThan(0.02);
   });
+  it('repairs what an impact has left within a second', () => {
+    const s = emptyScene();
+    addGround(s);
+    addBox(s, [0, 0.46, 0], [0.5, 0.5, 0.5], 5);
+    // At contactAlpha alone it would still be 22 mm.
+    expect(run(new CpuWorld(s), 60).maxPenetration()).toBeLessThan(0.013);
+  });
 });
 
 describe('single precision', () => {

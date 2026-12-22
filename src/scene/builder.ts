@@ -110,6 +110,8 @@ export interface ClothOptions {
   material: number;
   friction?: number;
   pin?: (i: number, j: number) => boolean;
+  /** Moves a vertex off the flat grid before the springs are measured, so that the sheet starts, and tends to stay, folded. */
+  drape?: (flat: Vec3, i: number, j: number) => Vec3;
   /** Spring force in N at which the cloth rips. */
   tear?: number;
   /** Colliders in one family ignore each other. Default: a fresh family, so no self-collision. 0 keeps self-collision. */
@@ -558,7 +560,10 @@ export class SceneBuilder {
     const mass = o.mass / (nx * ny);
     const ids = new Int32Array(nx * ny);
     const at = (i: number, j: number): number => ids[j * nx + i]!;
-    const point = (i: number, j: number): Vec3 => v3.addScaled(v3.addScaled(o.origin, o.u, i), o.v, j);
+    const point = (i: number, j: number): Vec3 => {
+      const flat = v3.addScaled(v3.addScaled(o.origin, o.u, i), o.v, j);
+      return o.drape ? o.drape(flat, i, j) : flat;
+    };
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         ids[j * nx + i] = this.particle(o.radius, mass, {

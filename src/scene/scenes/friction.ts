@@ -15,7 +15,7 @@ export const friction: SceneDef = {
   title: 'Friction ramp',
   category: 'paper',
   figure: 'Fig. 11',
-  caption: 'Ten blocks leave the line at 7 m/s with friction from 0.1 to 0.82. Each should stop after v^2 / (2 mu g).',
+  caption: 'Ten blocks leave the line at 7 m/s with friction from 0.1 to 0.82. Each should stop after v\u00b2 / 2\u03bcg.',
   hint: 'The stopping points trace a curve: the slipperiest block travels about eight times as far as the grippiest.',
   build() {
     const b = new SceneBuilder();

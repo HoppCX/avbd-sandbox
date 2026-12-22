@@ -130,6 +130,8 @@ export interface LabModel {
   pinned?: readonly (keyof SolverParams)[];
   /** Tools that work in a figure. Default: all. */
   tools?: readonly ToolId[];
+  /** The methods that the variants compare. Parameters that belong to another one are not shown. Default: all. */
+  methods?: readonly string[];
 }
 
 /** Where a variant's sub-caption goes, in CSS pixels from the top left of the canvas. */
@@ -214,6 +216,8 @@ export type Overlay = 'plates' | 'help' | 'about';
 
 /** Owned by the interface. The app may read it, for example to keep the subject clear of an open panel. */
 export interface UiState {
+  /** The line that tells a first visitor what to do with the mouse. */
+  welcome: Signal<boolean>;
   overlay: Signal<Overlay | null>;
   /** Null when the inspector is closed. */
   inspector: Signal<InspectorTab | null>;
@@ -237,8 +241,8 @@ export interface AppState {
   options: Signal<Readonly<Record<string, number>>>;
 
   params: Signal<Readonly<SolverParams>>;
-  /** What "reset to paper values" returns to: DEFAULT_PARAMS with this scene's overrides. Marked on every slider. */
-  paperParams: Signal<Readonly<SolverParams>>;
+  /** What "Return to this plate's values" returns to: DEFAULT_PARAMS with this scene's overrides. Marked on every slider. */
+  plateParams: Signal<Readonly<SolverParams>>;
 
   view: Signal<Readonly<ViewSettings>>;
   legend: Signal<ColorLegend | null>;
@@ -258,6 +262,10 @@ export interface AppState {
 
   /** CSS pixels per metre at the camera target, for the scale bar; 0 hides it. */
   pixelsPerMetre: Signal<number>;
+  /** The view is not the scene's opening one any more. */
+  strayed: Signal<boolean>;
+  /** Where the Enter key applies the tool, in CSS pixels on the canvas, while the canvas has the focus of the keyboard. */
+  aim: Signal<Readonly<{ x: number; y: number }> | null>;
 
   /** Set while a side-by-side figure is loaded. */
   lab: Signal<LabModel | null>;
@@ -281,7 +289,7 @@ export interface AppActions {
   /** Changes a scene option and rebuilds the scene. */
   setOption(id: string, value: number): void;
   setParam<K extends keyof SolverParams>(key: K, value: SolverParams[K]): void;
-  /** Back to `paperParams`. */
+  /** Back to `plateParams`. */
   resetParams(): void;
   setView<K extends keyof ViewSettings>(key: K, value: ViewSettings[K]): void;
 
@@ -307,6 +315,16 @@ export interface AppActions {
   restart(): void;
 }
 
+/**
+ * The view as it can be drawn. The solvers of a Lab figure run on the processor, so there are no solver colours, no tree to trace rays
+ * through and no contacts to draw; the person's choices wait for the next ordinary scene.
+ */
+export function effectiveView(state: AppState): Readonly<ViewSettings> {
+  const view = state.view.value;
+  if (!state.lab.value) return view;
+  return { ...view, lighting: 'raster', overlayContacts: false, overlayBvh: false, colorMode: view.colorMode === 'solver-color' ? 'material' : view.colorMode };
+}
+
 export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
   return {
     status: signal<AppStatus>({ kind: 'starting' }),
@@ -316,7 +334,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     scene: signal<SceneDef | null>(null),
     options: signal<Readonly<Record<string, number>>>({}),
     params: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
-    paperParams: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
+    plateParams: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
     view: signal<Readonly<ViewSettings>>({ ...DEFAULT_VIEW, theme }),
     legend: signal<ColorLegend | null>(null),
     tool: signal<ToolId>('grab'),
@@ -328,11 +346,14 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     fps: signal(0),
     history: new StatsHistory(),
     pixelsPerMetre: signal(0),
+    strayed: signal(false),
+    aim: signal<Readonly<{ x: number; y: number }> | null>(null),
     lab: signal<LabModel | null>(null),
     labAnchors: signal<readonly LabAnchor[]>([]),
     labVersion: signal(0),
     sceneKeys: signal<readonly string[]>([]),
     ui: {
+      welcome: signal(false),
       overlay: signal<Overlay | null>(null),
       inspector: signal<InspectorTab | null>(null),
       toolOptionsOpen: signal(false),
@@ -361,12 +382,12 @@ export function stateActions(state: AppState): Pick<AppActions, 'setTool' | 'set
 }
 
 /** Shows a scene in the interface: caption, options and parameter marks change together, and the plots start again. */
-export function presentScene(state: AppState, def: SceneDef, options: Readonly<Record<string, number>>, params: Readonly<SolverParams>, paper: Readonly<SolverParams>): void {
+export function presentScene(state: AppState, def: SceneDef, options: Readonly<Record<string, number>>, params: Readonly<SolverParams>, plate: Readonly<SolverParams>): void {
   batch(() => {
     state.scene.value = def;
     state.options.value = options;
     state.params.value = params;
-    state.paperParams.value = paper;
+    state.plateParams.value = plate;
     state.stats.value = EMPTY_STATS;
     state.history.clear();
   });

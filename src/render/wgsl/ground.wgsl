@@ -5,6 +5,9 @@
 
 const SECTORS: u32 = 48u;
 const RINGS: u32 = 28u;
+/// How far the occlusion, squared, also dims the key light. More than physics asks for, and more than on the objects: white paper sits on
+/// the shoulder of the tone curve, which would flatten the thin dark line that puts a thing on the ground instead of in front of it.
+const CONTACT: f32 = 0.75;
 
 /// A disc under the eye whose rings grow geometrically out to about 30 km. Every triangle is about as large as it is far away:
 /// interpolating depth across one enormous quad instead loses enough precision to shift shadows by decimetres.
@@ -32,10 +35,9 @@ fn gridLines(p: vec2f, cell: f32, px: vec2f) -> f32 {
   let w = max(px, vec2f(1e-6));
   let d = abs(fract(p / cell - 0.5) - 0.5) * cell;
   let line = saturate(1.15 - d / w) * min(vec2f(1.0), 0.0035 * cell / w + 0.55);
-  // Dissolve before neighbouring lines run together.
-  let keep = 1.0 - smoothstep(vec2f(0.06), vec2f(0.22), w / cell);
-  let l = line * keep;
-  return max(l.x, l.y);
+  // Dissolve before neighbouring lines run together. Both directions at once: at grazing angles one alone would leave hatched patches.
+  let keep = 1.0 - smoothstep(0.06, 0.22, max(w.x, w.y) / cell);
+  return max(line.x, line.y) * keep;
 }
 
 @fragment fn groundLit(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -49,7 +51,7 @@ fn gridLines(p: vec2f, cell: f32, px: vec2f) -> f32 {
   let vis = visibilityAt(at.xy, depth, depthSlope, vec3f(0.0, 1.0, 0.0));
   let up = frame.sky.rgb;
   let key = frame.sunColor.rgb * frame.sun.y;
-  let light = (key * vis.x * mix(1.0, vis.y, 0.25) + up * multiBounce(vis.y, vec3f(0.6))) / (key + up);
+  let light = (key * vis.x * mix(1.0, vis.y * vis.y, CONTACT) + up * multiBounce(vis.y, vec3f(0.6))) / (key + up);
 
   let reach = length(pos.xz - frame.focusPoint.xz);
   let pool = 1.0 - smoothstep(frame.pool.x, frame.pool.y, reach);

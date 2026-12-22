@@ -19,8 +19,8 @@ export const cards: SceneDef = {
   title: 'Card tower',
   category: 'paper',
   figure: 'Fig. 6',
-  caption: 'Thin, light cards stand only by friction, at 5 substeps of 5 iterations. A ball thrown at the base brings the tower down.',
-  hint: 'A ball is thrown after six seconds. Press Space to throw another.',
+  caption: 'Thin, light cards stand only by friction, at 5 substeps of 5 iterations. A ball thrown in from the side knocks the tower down.',
+  hint: 'The ball is thrown after six seconds. Press Space to throw another.',
   keys: [' '],
   options: [LEVELS],
   build(options) {
@@ -61,9 +61,10 @@ export const cards: SceneDef = {
 
     const throwBall = (rt: SceneRuntime): void => {
       rt.spawn({
-        shape: { type: 'sphere', radius: 0.12 },
-        pos: [((levels - 1) / 4) * PITCH, 0.45, 3],
-        linVel: [-0.4, 1, -7],
+        shape: { type: 'sphere', radius: 0.2 },
+        // Along the row, into the end frame. A ball that comes at a frame face-on slips between its two cards.
+        pos: [((levels - 1) / 2) * PITCH + 2.5, 0.5, 0],
+        linVel: [-7, 0.8, 0],
         density: 900,
         friction: 0.6,
         material: { color: [...PIGMENT.blush], roughness: 0.3 },
@@ -77,7 +78,7 @@ export const cards: SceneDef = {
 
     const height = levels * storey;
     b.params({ substeps: 5, iterations: 5 });
-    b.camera({ target: [0, height * 0.45, 0], distance: 2.2 + height * 1.7, yaw: 0.5, pitch: 0.16 });
+    b.camera({ target: [0, height * 0.4, 0], distance: 2.6 + height * 1.85, yaw: -0.5, pitch: 0.16 });
     return b.build();
   },
 };

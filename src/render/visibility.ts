@@ -43,18 +43,20 @@ export const dispatch = (pass: GPUComputePassEncoder, kernel: GPUComputePipeline
 
 /** Soft shadows from the cascades (PCSS) and ground-truth ambient occlusion. */
 export class RasterSource implements VisibilitySource {
-  private targets: { width: number; height: number; shadow: GPUBindGroup; ao: GPUBindGroup } | null = null;
+  private targets: { screen: VisibilityTargets; ao: GPUBindGroup } | null = null;
+  private shadowMap: GPUTextureView | null = null;
+  private shadow: GPUBindGroup | null = null;
   private readonly nearest: GPUSampler;
 
   private constructor(
-    private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly shadowMap: GPUTextureView,
+    private readonly device: GPUDevice, private readonly frame: GPUBuffer,
     private readonly layouts: { shadow: GPUBindGroupLayout; ao: GPUBindGroupLayout },
     private readonly kernels: { shadow: GPUComputePipeline; ao: GPUComputePipeline },
   ) {
     this.nearest = device.createSampler();
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer, shadowMap: GPUTextureView): Promise<RasterSource> {
+  static async create(device: GPUDevice, frame: GPUBuffer): Promise<RasterSource> {
     const layouts = {
       shadow: groupLayout(device, 'shadow', COMPUTE, [B.uniform, B.texture, B.texture, B.depthArray, B.nearest, B.out('rgba16float')]),
       ao: groupLayout(device, 'ao', COMPUTE, [B.uniform, B.texture, B.texture, B.out('rgba16float')]),
@@ -63,21 +65,27 @@ export class RasterSource implements VisibilitySource {
       createKernel(device, { label: 'shadow', code: renderWgsl('shadow'), layouts: [layouts.shadow] }),
       createKernel(device, { label: 'ao', code: renderWgsl('ao'), layouts: [layouts.ao] }),
     ]);
-    return new RasterSource(device, frame, shadowMap, layouts, { shadow, ao });
+    return new RasterSource(device, frame, layouts, { shadow, ao });
   }
 
   setTargets(t: VisibilityTargets): void {
-    this.targets = {
-      width: t.width, height: t.height,
-      shadow: group(this.device, this.layouts.shadow, [this.frame, t.depth, t.normal, this.shadowMap, this.nearest, t.shadowRaw]),
-      ao: group(this.device, this.layouts.ao, [this.frame, t.depth, t.normal, t.aoRaw]),
-    };
+    this.targets = { screen: t, ao: group(this.device, this.layouts.ao, [this.frame, t.depth, t.normal, t.aoRaw]) };
+    this.shadow = null;
+  }
+
+  /** The cascades, or null when they have been given back. */
+  setShadowMap(map: GPUTextureView | null): void {
+    this.shadowMap = map;
+    this.shadow = null;
   }
 
   encode(pass: GPUComputePassEncoder, options: { shadows: boolean; ambientOcclusion: boolean }): void {
     if (!this.targets) return;
-    const { width, height, shadow, ao } = this.targets;
-    if (options.shadows) dispatch(pass, this.kernels.shadow, shadow, width, height);
+    const { screen: t, ao } = this.targets, { width, height } = t;
+    if (options.shadows && this.shadowMap) {
+      this.shadow ??= group(this.device, this.layouts.shadow, [this.frame, t.depth, t.normal, this.shadowMap, this.nearest, t.shadowRaw]);
+      dispatch(pass, this.kernels.shadow, this.shadow, width, height);
+    }
     if (options.ambientOcclusion) dispatch(pass, this.kernels.ao, ao, Math.ceil(width / 2), Math.ceil(height / 2));
   }
 }

@@ -153,7 +153,7 @@ function Recorder(): JSX.Element {
   const on = chosen.value;
   const strips = STRIP_ORDER.map((id) => ({ id, series: HISTORY_SERIES.filter((s) => SERIES[s].strip === id && on[s]) })).filter((s) => s.series.length > 0);
   // As tall as fits between the caption and the dock.
-  const height = Math.round(Math.min(120, Math.max(64, (window.innerHeight - 645) / Math.max(1, strips.length))));
+  const height = Math.round(Math.min(120, Math.max(56, (window.innerHeight - 645) / Math.max(1, strips.length))));
   return (
     <>
       <div class="recorder-key">

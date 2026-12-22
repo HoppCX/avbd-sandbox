@@ -5,14 +5,14 @@ import { LabController, metricsOf } from '../../src/lab/controller.ts';
 import { cameraState, eyeOf, fitCamera, NO_INSETS, row, sceneBounds, shift, underBoxes, type Box, type Rect } from '../../src/lab/framing.ts';
 import { labScene } from '../../src/lab/index.ts';
 import { buildFigure } from '../../src/lab/merge.ts';
-import { formatMetric } from '../../src/lab/metrics.ts';
+import { formatMetric, sharedUnit } from '../../src/lab/metrics.ts';
 import { pickBody } from '../../src/lab/pick.ts';
-import type { FigureDef } from '../../src/lab/types.ts';
+import type { FigureDef, VariantDef } from '../../src/lab/types.ts';
 import * as v3 from '../../src/math/vec.ts';
 import { cameraFrame, transformPoint } from '../../src/render/math.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
 import type { CameraDesc, Vec3 } from '../../src/scene/types.ts';
-import { chainScene, crowdedFigure, LINKS, testFigure } from './lab-figure.ts';
+import { chainScene, crowdedFigure, LINKS, stackedFigure, testFigure } from './lab-figure.ts';
 
 const open = async (change: Partial<FigureDef> = {}): Promise<LabController> => {
   const def = testFigure(change), built = buildFigure(def);
@@ -66,17 +66,37 @@ describe('the course of a figure', () => {
   });
 
   it('plots one metric and quotes the peak of another', async () => {
-    const lab = await open();
+    const lab = await open(), seen = new Set([lab.version]);
     let peak = 0;
     for (let i = 0; i < 60; i++) {
       lab.beat();
+      seen.add(lab.version);
       peak = Math.max(peak, lab.model.plot!.series[0]!.y[i]!);
     }
-    expect(lab.version).toBe(60);
+    seen.add((await open()).version);
+    expect(seen.size).toBe(62);
     expect(peak).toBeGreaterThan(0.001);
     // The figure plots the sum over the chain's joints, and quotes the same in percent of the chain's length.
     expect(lab.quotes()[0]).toBe(formatMetric({ kind: 'stretch', of: 'chain' }, (100 * peak) / (LINKS * 0.2)));
     expect(lab.summary()).toMatch(/^Stretch: AVBD 10 at .+ %, VBD 10 at .+ %, VBD 2 at .+ %$/);
+  });
+
+  it('gives numbers that are to be compared one unit, unless one is far out of range', () => {
+    const texts = (v: number[]): string[] => v.map((x) => formatMetric({ kind: 'penetration' }, x, sharedUnit(v)));
+    expect(texts([0.44, 0.57, 1.13, 2.2, 11])).toEqual(['0.44 m', '0.57 m', '1.13 m', '2.2 m', '11 m']);
+    expect(texts([0.0952, 0.0108, 0.000664])).toEqual(['95.2 mm', '10.8 mm', '0.664 mm']);
+    expect(texts([16.1, 0.0167, 0.0172, 0.0346])).toEqual(['16.1 m', '16.7 mm', '17.2 mm', '34.6 mm']);
+    expect(texts([NaN, NaN])).toEqual(['\u2013', '\u2013']);
+  });
+
+  it('plots a drop downwards, in the unit of the plot', async () => {
+    const lab = await open({ plot: { metric: { kind: 'drop', of: 'ball' }, title: 'Height', yLabel: 'mm from the start', yScale: 'linear', yFactor: -1000, yRange: [-900, 100] } });
+    beats(lab, 20);
+    const { series, yRange } = lab.model.plot!, start = chainScene({ color: [1, 1, 1] }).scene.bodies[2]!.pos[1];
+    expect(yRange).toEqual([-900, 100]);
+    expect(series[0]!.y[19]!).toBeLessThan(-100);
+    // Free fall along a circle is slower than straight down.
+    expect(series[0]!.y[19]!).toBeGreaterThan(-1000 * Math.min(start, 0.5 * 9.81 * (20 / 60) ** 2 + 0.02));
   });
 
   it('names what sets the variants apart, so that the sliders leave it alone', async () => {
@@ -136,12 +156,14 @@ describe('framing', () => {
       { port: { width: 1280, height: 800 }, panels: [{ left: 20, top: 0, right: 370, bottom: 200 }, { left: 20, top: 340, right: 392, bottom: 780 }, { left: 391, top: 728, right: 888, bottom: 780 }, { left: 916, top: 20, right: 1260, bottom: 720 }] },
       { port: { width: 390, height: 844 }, panels: [{ left: 0, top: 0, right: 390, bottom: 120 }, { left: 0, top: 740, right: 390, bottom: 844 }] },
     ];
-    for (const { port, panels } of cases) for (const def of [testFigure(), crowdedFigure()]) {
+    for (const { port, panels } of cases) for (const def of [testFigure(), crowdedFigure(), stackedFigure(), testFigure({ captions: 'row' })]) {
       const lab = await open(def), variants = buildFigure(def).variants.map((v) => v.bounds);
       const camera = lab.frame(port, panels), seen = onScreen(variants, camera, port);
       const anchors = lab.anchors(cameraState(camera), port);
       expect(eyeOf(camera)[1]).toBeGreaterThan(0.1);
-      const parts = [seen, ...anchors.map((a) => ({ left: a.x - 40, right: a.x + 40, top: a.y, bottom: a.y + 48 }))];
+      // Letters and their widths as in the interface: "(a) AVBD, 10 iterations", about 7 pixels each, and only "(a)" on a phone.
+      const half = def.variants.map((v) => (port.width < 720 ? 40 : 13 + 3.5 * v.label.length));
+      const parts = [seen, ...anchors.map((a, i) => ({ left: a.x - half[i]!, right: a.x + half[i]!, top: a.y, bottom: a.y + 48 }))];
       for (const part of parts) {
         expect(part.left).toBeGreaterThanOrEqual(0);
         expect(part.right).toBeLessThanOrEqual(port.width);
@@ -176,6 +198,23 @@ describe('framing', () => {
     expect(new Set([ys[0], ys[2], ys[4], ys[6]].map((y) => y!.toFixed(0))).size).toBe(1);
     expect(ys[1]! - ys[0]!).toBeGreaterThan(40);
     expect(ys[1]).toBeLessThan(port.height - 48);
+  });
+
+  it('puts sub-captions beside variants that stand on top of each other', async () => {
+    const lab = await open(stackedFigure()), port = { width: 1280, height: 800 }, camera = lab.frame(port, []);
+    const anchors = lab.anchors(cameraState(camera), port), left = onScreen(buildFigure(stackedFigure()).variants.map((v) => v.bounds), camera, port).left;
+    for (const a of anchors) expect(a.x).toBeLessThan(left - 70);
+    expect(anchors[1]!.y - anchors[0]!.y).toBeGreaterThan(54);
+  });
+
+  it('sets sub-captions in a row below variants that share one place', async () => {
+    const three = testFigure().variants.map((v): VariantDef => ({ ...v, offset: [0, 0, 0] }));
+    const lab = await open({ variants: three, captions: 'row' }), port = { width: 1280, height: 800 };
+    const [a, b, c] = lab.anchors(cameraState(lab.frame(port, [])), port);
+    expect(b!.x).toBeCloseTo(640, 0);
+    expect(b!.x - a!.x).toBeGreaterThan(150);
+    expect(c!.x - b!.x).toBeCloseTo(b!.x - a!.x);
+    expect(new Set([a!.y, b!.y, c!.y]).size).toBe(1);
   });
 
   it('measures the extent of a scene without its ground', () => {

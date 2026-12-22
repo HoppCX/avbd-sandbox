@@ -44,14 +44,14 @@ async function start(): Promise<void> {
   const theme = text('theme', 'day') as ThemeName;
   document.body.style.background = THEMES[theme].background;
 
-  const frame = (time: number): FrameInput => {
+  const frame = (time: number, still: boolean): FrameInput => {
     const { target, distance, yaw, pitch } = cam;
     const camera: CameraState = {
       target, up: [0, 1, 0], fov: demo.camera.fov ?? 0.8,
       eye: [target[0] + distance * Math.sin(yaw) * Math.cos(pitch), target[1] + distance * Math.sin(pitch), target[2] + distance * Math.cos(yaw) * Math.cos(pitch)],
     };
     return {
-      camera, alpha: 1, time, highlight: number('highlight', -1),
+      camera, alpha: 1, time, still, highlight: number('highlight', -1),
       view: {
         ...DEFAULT_VIEW, theme, lighting, colorMode: text('mode', 'material') as ColorMode, shadows: on('shadows'), ambientOcclusion: on('ao'), bloom: on('bloom'),
         antialias: on('aa'), renderScale: number('scale', 1), exposure: number('exposure', 1),
@@ -61,9 +61,9 @@ async function start(): Promise<void> {
       spheres: gizmos ? [{ center: [-1.2, 0.8, -0.8], radius: 1.4, color: [0.82, 0.33, 0.23], alpha: 0.8 }] : [],
     };
   };
-  const draw = (time: number): void => {
+  const draw = (time: number, still = false): void => {
     renderer.resize(canvas.clientWidth * devicePixelRatio, canvas.clientHeight * devicePixelRatio);
-    renderer.render(frame(time));
+    renderer.render(frame(time, still));
   };
 
   window.shoot = async () => {
@@ -71,7 +71,7 @@ async function start(): Promise<void> {
     for (let i = 0; i < frames; i++) {
       const now = query.get('move') === '1' ? time + i / 60 : time;
       if (demo.animate && query.has('move')) { demo.animate(now); world.updatePoses(); }
-      draw(now);
+      draw(now, i > 0 && query.get('move') !== '1');
       // The software rasteriser takes seconds per frame. Queueing hundreds would look like a hang to the browser.
       if (i % 4 === 3) await gpu.device.queue.onSubmittedWorkDone();
     }

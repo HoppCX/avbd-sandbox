@@ -4,6 +4,7 @@
 #import "spring"
 #import "tet"
 #import "masses"
+#import "exclusions"
 // Algorithm 1, lines 26-35, for joints, springs and tets. Dispatched per constraint type.
 
 /// True in the pipeline used for the last iteration of a step, which also tests for breakage and records loads.
@@ -15,6 +16,7 @@ override LAST: bool = false;
 @group(0) @binding(3) var<storage, read_write> joints: array<Joint>;
 @group(0) @binding(4) var<storage, read_write> springs: array<Spring>;
 @group(0) @binding(5) var<storage, read_write> tets: array<Tet>;
+@group(0) @binding(6) var<storage, read_write> adjacency: array<atomic<u32>>;
 
 @compute @workgroup_size(64)
 fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
@@ -44,7 +46,7 @@ fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
         j.kAng[i] = select(min(j.stiffAng, grown), grown, hardAng);
       }
     }
-    if (locked) {   // one stiffness across the load, whichever way the two rows happen to lie
+    if (locked && row.freeLin.y) {   // one stiffness across the load, whichever way the two rows happen to lie
       let across = rampHard(before, j.massScale, length(row.cLin.yz));
       j.kLin.y = across;
       j.kLin.z = across;
@@ -52,9 +54,11 @@ fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
     if (row.freeAng.w) { j.kAng.w = rampHard(j.kAng.w, j.angScale, row.cAng.w); }
   }
   if (LAST) {
-    // The motor's torque acts through the shaft, along the free axis, and does not strain the joint.
-    j.peak = max(length(j.lamLin.xyz) / j.breakForce, length(j.lamAng.xyz) / j.breakTorque);
-    if (j.peak > 1.0) { j.flags |= JF_BROKEN; }
+    j.peak = row.strain;
+    if (j.peak > 1.0) {
+      j.flags |= JF_BROKEN;
+      endExclusion(j);
+    }
   }
   joints[gid.x] = j;
 }
@@ -64,6 +68,8 @@ fn dualSprings(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= params.springCount) { return; }
   var s = springs[gid.x];
   if ((s.flags & SF_BROKEN) != 0u) { return; }
+  // Nothing changes for a spring at its full stiffness before the last update.
+  if (!LAST && (s.flags & 255u) == SF_SPRING && s.k >= s.stiffness) { return; }
   let a = poses[s.bodyA];
   let b = poses[s.bodyB];
   let f = springForce(s, a.p.xyz, a.q, b.p.xyz, b.q, linkAlpha(), Motion(), Motion());
@@ -77,7 +83,7 @@ fn dualSprings(@builtin(global_invocation_id) gid: vec3u) {
   }
   if (LAST) {
     s.load = s.lambda;
-    if (abs(s.lambda) > s.breakForce) { s.flags |= SF_BROKEN; s.load = 0.0; }
+    if (f.strain > 1.0) { s.flags |= SF_BROKEN; s.load = 0.0; }
   }
   springs[gid.x] = s;
 }

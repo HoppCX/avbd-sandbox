@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { THEMES } from '../../src/render/theme.ts';
-import { PLOT_INKS, SERIES_COLORS } from '../../src/ui/palette.ts';
+import { ACCENTS, PLOT_INKS, SERIES_COLORS } from '../../src/ui/palette.ts';
 
 const css = readFileSync(new URL('../../src/ui/styles/tokens.css', import.meta.url), 'utf8');
 /** Custom properties of the first rule with this selector. */
@@ -31,7 +31,13 @@ describe.each([['day', ':root'], ['night', ":root[data-theme='night']"]] as cons
   it('keeps plot lines visible', () => {
     for (const color of SERIES_COLORS) expect(contrast(color, t['--slip']!), color).toBeGreaterThanOrEqual(3);
   });
-  it('has the background of the 3D view', () => expect(t['--page']).toBe(THEMES[theme].background));
+  it('draws the lines of controls strongly enough to be found', () => {
+    for (const surface of ['--page', '--slip']) expect(contrast(t['--control']!, t[surface]!), surface).toBeGreaterThanOrEqual(3);
+  });
+  it('gives the tools in the scene the accent of the page', () => {
+    expect(ACCENTS[theme].map((v) => Math.round(v * 255))).toEqual([1, 3, 5].map((i) => parseInt(t['--accent']!.slice(i, i + 2), 16)));
+  });
+  it('has the background and the accent of the 3D view', () => expect([t['--page'], t['--accent']]).toEqual([THEMES[theme].background, THEMES[theme].accent]));
   it('gives canvases the same inks as the stylesheet', () => {
     expect(PLOT_INKS[theme]).toEqual({ surface: t['--slip'], ink: t['--ink'], muted: t['--ink-2'], rule: t['--rule'] });
   });

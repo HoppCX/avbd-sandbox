@@ -36,6 +36,7 @@ const art = {
   camera: <><path d="M3.6 7.8h4l1.6-2.4h5.6l1.6 2.4h4v11H3.6z" /><circle cx="12" cy="13" r="3.4" /></>,
   record: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.2" class="dot" /></>,
   stop: <><circle cx="12" cy="12" r="8" /><path d="M9.2 9.2h5.6v5.6H9.2z" class="dot" /></>,
+  home: <><path d="M4 8.4V4.6h3.8M20 8.4V4.6h-3.8M4 15.6v3.8h3.8M20 15.6v3.8h-3.8" /><circle cx="12" cy="12" r="3" /></>,
   help: <><path d="M8.8 9.2c0-4.3 6.6-4.1 6.6-.2 0 2.6-3.3 2.7-3.3 5.4" /><circle cx="12.1" cy="18" r="1.1" class="dot" /></>,
   search: <><circle cx="10.6" cy="10.6" r="5.8" /><path d="m15 15 5 5" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,

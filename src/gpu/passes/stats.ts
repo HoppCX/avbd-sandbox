@@ -3,7 +3,8 @@ import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, createKernel } from '../kernel.ts';
 import { CNT, IA, PARAMS, POSE_WORDS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
-import { argOffset, type ManifoldSlot } from './adjacency.ts';
+import type { ManifoldSlot } from './adjacency.ts';
+import { dispatchCounted, mostManifolds } from './dispatch.ts';
 
 const RECORD_BYTES = 32;
 /** The result, the counters, and the position of one body. */
@@ -75,7 +76,7 @@ export class StatsPass {
     const pass = enc.beginComputePass({ label: 'stats' });
     pass.setBindGroup(0, this.groups[slot]);
     pass.setPipeline(this.kernels.ofManifolds);
-    pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.MANIFOLDS));
+    dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     for (const [kernel, items] of [
       [this.kernels.ofBodies, u[PARAMS.bodyCount]!], [this.kernels.ofJoints, u[PARAMS.jointCount]!], [this.kernels.ofSprings, u[PARAMS.springCount]!],
     ] as const) {

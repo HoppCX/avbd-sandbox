@@ -15,7 +15,7 @@ const WIDTH = 4;
 export const ragdolls: SceneDef = {
   id: 'ragdolls',
   title: 'Stairs',
-  category: 'soft',
+  category: 'machines',
   caption: 'Figures of eleven bodies, with joints limited like elbows, knees and necks, falling down a staircase.',
   hint: 'Pick one up by a hand. Elbows and knees only bend one way.',
   options: [DOLLS],

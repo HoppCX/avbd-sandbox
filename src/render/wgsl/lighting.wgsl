@@ -55,7 +55,8 @@ fn haze(color: vec3f, pos: vec3f) -> vec3f {
 fn ambientFrom(n: vec3f) -> vec3f {
   let up = n.y;
   let below = mix(frame.side.rgb, frame.bounce.rgb, saturate(-up));
-  return mix(below, frame.sky.rgb, smoothstep(-0.35, 1.0, up));
+  let toCounter = 0.5 + 0.5 * dot(n, normalize(vec3f(-frame.sun.x, 0.15, -frame.sun.z)));
+  return mix(below, frame.sky.rgb, smoothstep(-0.35, 1.0, up)) + frame.sky.rgb * (frame.side.w * toCounter * toCounter * toCounter);
 }
 
 /// What a glossy surface sees: the ambient studio plus a long overhead softbox opposite the key, blurred by roughness.

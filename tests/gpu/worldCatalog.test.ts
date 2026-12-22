@@ -29,4 +29,20 @@ describe('catalogue', () => {
     expect(fastest).toBeLessThan(60);
     expect(lowest).toBeGreaterThan(-1);
   });
+
+  it('the wall of Fig. 1 has room for its contacts from the start', async () => {
+    // The densest scene, and large enough that the room for spawned bodies does not hide a plan that is too small.
+    const def = SCENES.find((s) => s.id === 'pile')!;
+    const scene = def.build({ ...smallest(def), count: 12_000 });
+    const world = await makeWorld(scene);
+    let most = 0;
+    for (let i = 0; i < 6; i++) {
+      await run(world, 2);
+      const stats = await settledStats(world);
+      expect(stats.overflow).toBe(false);
+      most = Math.max(most, stats.manifolds);
+    }
+    console.log(`pile: ${most} manifolds for ${scene.colliders.length} colliders`);
+    expect(most).toBeGreaterThan(5 * scene.colliders.length);
+  });
 });

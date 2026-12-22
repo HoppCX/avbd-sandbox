@@ -2,13 +2,11 @@ import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, createKernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
+import { dispatchCounted, mostManifolds } from './dispatch.ts';
 import type { Scan, ScanJob } from './scan.ts';
 
 /** Which of the two manifold buffers the narrowphase filled this substep. */
 export type ManifoldSlot = 0 | 1;
-
-/** Offset of an indirect argument slot in bytes. */
-export const argOffset = (slot: number): number => slot * 16;
 
 /** CSR lists of contact manifolds per dynamic body, rebuilt every substep. */
 export class AdjacencyPass {
@@ -41,11 +39,11 @@ export class AdjacencyPass {
     pass.setPipeline(this.kernels.clear);
     pass.dispatchWorkgroups(Math.ceil(words / 256));
     pass.setPipeline(this.kernels.count);
-    pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.MANIFOLDS));
+    dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     this.scan.encode(pass, words);
     pass.setBindGroup(0, this.groups[slot]);
     pass.setPipeline(this.kernels.fill);
-    pass.dispatchWorkgroupsIndirect(this.buffers.indirect, argOffset(IA.MANIFOLDS));
+    dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
   }
 
   destroy(): void {

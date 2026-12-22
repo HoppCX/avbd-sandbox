@@ -88,6 +88,25 @@ instead of 3, the shoulders of a ragdoll by 12 instead of 3 as it lands. Both cl
 ball off that bridge, 3.5 m up, at 8 substeps of 3 iterations. Swung from horizontal with 5 iterations, the chain of Fig. 7 stretches 4.0%
 instead of 1.9%, and no longer gains 0.08 m g L.
 
+## Breaking
+
+A link that breaks must not hold against anything for the rest of the step. An earlier version compared the multiplier with the strength after the
+solve and left it unbounded until then. An impact is over within a few steps, so the intact wall took nearly the whole momentum of a ball (its
+speed fell from 30 to 7 to 2 m/s), and every weld loaded beyond its strength on the way to the supports snapped at once. It was not a lack of
+convergence: with more iterations more welds broke. Now the strength bounds the multiplier (ARCHITECTURE.md, "Breaking"). A wall of 40 x 20 bricks
+with 2,390 welds of 40 kN that is hit by three balls of 1.2 t at 30 m/s, CPU solver, 20 iterations, after one second:
+
+| | welds broken | bricks displaced |
+| --- | --- | --- |
+| tested after the solve | 652 | 112, the upper courses come down |
+| **strength as a bound** | 345 | 40, three separate holes |
+
+In the step in which it breaks, a single joint, rope, rod or spring now passes on its strength times h. Breaking links after every iteration
+instead of after the last one was tried and changed little.
+
+The rest is up to the scene. The same wall with balls of twice the density loses 648 welds and its upper two thirds come down, and with 25 kN per
+weld 676. A smaller wall hit by the same balls comes down as well.
+
 ## alpha = 0.99 for contacts
 
 Joints do not rock and pay for 0.99 with a stretch that takes seconds to disappear, so they use 0.95. In A's axes that was not
@@ -108,6 +127,12 @@ offsets of 0.1 mm. Largest speed in the 20th second (m/s), single precision:
 
 The price: penetration is repaired by 1% per step, a time constant of 1.7 s. `postStabilize` repairs it within a few steps instead, but
 leaves a residual speed of about 3 mm/s in a stack of ten.
+
+At rest even the lowest contact of Fig. 10 is no deeper than 9 mm, so what lies beyond 10 mm (`deepPenetration`) is taken for what an impact has
+left. It is repaired with alpha = 0.95, by at most 0.15 m/s more (`repairSpeed`; without that limit a box spawned 20 cm deep in the ground came
+out too fast). Contacts per tick that are deeper than 30 mm, 10 iterations, before and after: hopper with 1,000 blocks 6.8 and 2.4, drum 0.19 and
+0.05, wrecking ball 0.67 and 0.07. The deepest contact of all is as deep as before. The energy that 20 random drops gain is unchanged, whether
+with 1 substep of 10 iterations, 5 of 5 or 8 of 3.
 
 ## Friction
 
@@ -173,6 +198,10 @@ constraints are evaluated from x - x^t, never from world positions, and all stif
 - **5 iterations are few for 50 links.** Nothing is gained, but the ball lags the true swing by up to 40% of the length within 2 s, as in the
   paper's Fig. 7b, and with 5 or 10 iterations a hanging chain keeps bouncing by 3 to 6 cm. With 20 it comes to rest.
 - **Loads that arrive through contacts** open the joints below them for a moment, see "Loaded chains".
+- **Light bodies penetrate by 5 to 10 cm for a moment when they are hit hard.** More iterations do not help. Contacts are found once per step, at most four
+  per pair, and linearised, but a 1 kg block in a hopper is turned by 0.3 to 0.5 rad within the step of such an impact and arrives on a corner that was not
+  among the four. Substeps do help: in the hopper with 1,000 blocks 2 substeps of 5 iterations leave 0.05 contacts per tick deeper than 30 mm, 1 of 10
+  leaves 2.4, at the same cost for the solver.
 - **Fig. 10 stands when aligned.** Give each box an offset of 2% of the smallest half width and it topples within 20 s. The lowest box
   carries 4,000 or more times its weight there, and the equilibrium is barely stable.
 - **Many substeps with very few iterations can still feed energy into a collapse.** Of 20 drops of 16 mixed bodies, the energy rose by more than 5% in 3

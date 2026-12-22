@@ -14,7 +14,7 @@ import './styles/pages.css';
 import { effect } from '@preact/signals';
 import { render, type JSX } from 'preact';
 import type { AppActions, AppState } from '../app/state.ts';
-import { Colophon } from './Colophon.tsx';
+import { Colophon, ReturnView } from './Colophon.tsx';
 import { UiProvider, useUi } from './context.ts';
 import { DrivePad } from './DrivePad.tsx';
 import { Inspector } from './Inspector.tsx';
@@ -25,8 +25,9 @@ import { coarsePointer, narrow } from './media.ts';
 import { PlateIndex } from './PlateIndex.tsx';
 import { AboutSheet, HelpSheet } from './Sheets.tsx';
 import { installShortcuts } from './shortcuts.ts';
-import { Transport } from './Transport.tsx';
+import { TOOLS, Transport } from './Transport.tsx';
 import { Failed, Unsupported } from './Unsupported.tsx';
+import { endWelcome, isFirstVisit, Welcome } from './Welcome.tsx';
 
 function App(): JSX.Element {
   const { state, actions } = useUi();
@@ -35,6 +36,8 @@ function App(): JSX.Element {
   if (status.kind === 'failed') return <Failed reason={status.reason} onRestart={() => actions.restart()} />;
   const overlay = state.ui.overlay.value;
   const running = status.kind === 'running';
+  /** On a small screen, a panel leaves no room for anything else that floats. */
+  const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
   return (
     <>
       <div class={`plate${state.ui.visible.value ? '' : ' is-bare'}`}>
@@ -48,11 +51,13 @@ function App(): JSX.Element {
                 <Inspector />
                 <Transport />
                 {!narrow.value && <Colophon />}
-                {state.sceneKeys.value.length > 0 && coarsePointer.value && <DrivePad />}
+                {narrow.value && !sheet && <ReturnView named />}
+                {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}
               </>
             )}
           </>
         )}
+        <Aim />
       </div>
       <NoticeLine />
       {overlay === 'plates' && <PlateIndex />}
@@ -64,7 +69,15 @@ function App(): JSX.Element {
 
 function NoticeLine(): JSX.Element {
   const notice = useUi().state.notice.value;
-  return <div class="notice" role="status">{notice && <p key={notice.text} class={`slip is-${notice.tone}`}>{notice.text}</p>}</div>;
+  return <div class="notice" role="status">{notice ? <p key={notice.text} class={`slip is-${notice.tone}`}>{notice.text}</p> : <Welcome />}</div>;
+}
+
+/** The cross at which the Enter key uses the tool, while the keyboard has the canvas. */
+function Aim(): JSX.Element | null {
+  const { aim, tool } = useUi().state;
+  const at = aim.value;
+  if (!at) return null;
+  return <div class="aim" style={{ left: `${at.x}px`, top: `${at.y}px` }} aria-hidden="true"><i /><span><kbd>Enter</kbd> {TOOLS.find((t) => t.id === tool.value)?.name}</span></div>;
 }
 
 /** Mounts the interface over the canvas. Returns the function that takes it down again. */
@@ -111,9 +124,13 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   };
   root.addEventListener('mousedown', keepFocus);
 
-  // Working in the scene puts the tool's options away.
+  ui.welcome.value = isFirstVisit();
+  let strokes = 0;
+  // Working in the scene puts the tool's options away. By the third stroke nobody needs to be told how it goes.
   const closeSlip = (e: PointerEvent) => {
-    if (e.target instanceof Node && !root.contains(e.target)) ui.toolOptionsOpen.value = false;
+    if (!(e.target instanceof Node) || root.contains(e.target)) return;
+    ui.toolOptionsOpen.value = false;
+    if (++strokes === 3) endWelcome(ui);
   };
   window.addEventListener('pointerdown', closeSlip);
 

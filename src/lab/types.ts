@@ -22,7 +22,7 @@ export interface VariantScene {
   scene: SceneDesc;
   /**
    * Names for the things that metrics refer to. A mark is a list of indices into this scene: bodies for `position`, `travel` and
-   * `separation`, joints for `stretch`. A single number stands for a list of one.
+   * `drop`, joints for `stretch`, a spring for `extension`. A single number stands for a list of one.
    */
   marks?: Readonly<Record<string, number | readonly number[]>>;
 }
@@ -43,6 +43,8 @@ export interface VariantDef {
   ours?: boolean;
   /** Builds this variant's scene. Default: FigureDef.build. */
   build?(look: VariantLook): VariantScene;
+  /** Default: FigureDef.bounds. */
+  bounds?: { min: Vec3; max: Vec3 };
 }
 
 /**
@@ -56,19 +58,23 @@ export type MetricDef =
   | { kind: 'stretch'; of: string }
   /** Deepest contact penetration in the latest step. */
   | { kind: 'penetration' }
-  /** Coordinate of a body in the variant's own frame. */
+  /** Coordinate of a body in the variant's own frame. With several bodies: the smallest. */
   | { kind: 'position'; of: string; axis: 'x' | 'y' | 'z' }
+  /** How far a body is below where it started. Negative when it is above. */
+  | { kind: 'drop'; of: string }
   /** Horizontal distance from where the body started. With several bodies: the mean. */
   | { kind: 'travel'; of: string }
-  /** Distance between the centres of the first two bodies of the mark. */
-  | { kind: 'separation'; of: string };
+  /** How much longer a spring is than at rest. */
+  | { kind: 'extension'; of: string };
 
 export interface FigurePlot {
   metric: MetricDef;
   title: string;
   yLabel: string;
   yScale: 'linear' | 'log';
-  /** Fixed y axis. For figures in which one variant blows up and would press the other curves flat. Default: follows the data. */
+  /** From the metric to the unit of the plot: 1000 for millimetres, -1000 for a drop that is to point down. Default: 1. */
+  yFactor?: number;
+  /** Fixed y axis, in the unit of the plot. For figures in which one variant blows up and would press the other curves flat. Default: follows the data. */
   yRange?: readonly [number, number];
 }
 
@@ -105,6 +111,11 @@ export interface FigureDef {
    * Default: everything but the ground, where it starts.
    */
   bounds?: { min: Vec3; max: Vec3 };
+  /**
+   * Where the sub-captions go. 'under' each variant; 'beside', at the left of variants on top of each other; or in a 'row' under the whole
+   * figure, for variants that share one place. Default: 'under'.
+   */
+  captions?: 'under' | 'beside' | 'row';
   plot: FigurePlot | null;
   quote?: FigureQuote;
   /** Seconds of simulated time. Also the length of the plot's time axis. */

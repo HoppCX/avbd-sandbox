@@ -85,7 +85,7 @@ export const RAMPS: Readonly<Record<'speed' | 'load' | 'error', Ramp>> = {
     ticks: [0, 1, 3, 10, 30, 100].map((v) => ({ at: loadAt(v), label: String(v) })),
   },
   error: {
-    label: 'Constraint error (m)',
+    label: 'Constraint error',
     stops: ['#e6ece4', '#b9d3d2', '#8fb0c9', '#7d84bd', '#7e4f9d', '#6b1a5e'],
     ticks: [1e-5, 1e-4, 1e-3, 1e-2, 1e-1].map((v) => ({ at: errorAt(v), label: v >= 0.001 ? `${v * 1000} mm` : `${v * 1e6} µm` })),
   },

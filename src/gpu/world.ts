@@ -1,7 +1,7 @@
 import { solidProperties } from '../scene/builder.ts';
 import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
-import type { FieldEvent, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
+import type { FieldEvent, GpuPhase, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
 import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
@@ -20,8 +20,11 @@ const SPARE_MATERIALS = 128;
 /** Ticks between measurements, and between those that also time the phases. */
 const STATS_EVERY = 2;
 const TIMING_EVERY = 16;
-/** Colours encoded beyond the latest count, so that a few new contacts do not push bodies into the Jacobi bucket. */
-const COLOR_SLACK = 3;
+/** Colours recorded beyond the largest of the latest counts, so that a few new contacts do not push bodies into the Jacobi bucket. */
+const COLOR_SLACK = 2;
+const COLOR_MEMORY = 8;
+/** Browsers round timestamps to 0.1 ms, longer than one sweep over a small scene. The mean over this many timed ticks is right all the same. */
+const TIMING_MEMORY = 12;
 const GRAB_FREQUENCY = 5; // Hz
 
 type LinkEnds = Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>;
@@ -74,12 +77,16 @@ export class GpuWorld implements SimWorld {
   private readonly freeJoints: number[] = [];
   private readonly freeSprings: number[] = [];
   private readonly motorSpeeds = new Map<number, number>();
+  /** Something has been cut or torn, so that cloths may consist of several pieces. */
+  private torn = false;
   private readonly worldBody: number;
   private readonly pool: SpawnPool;
   private liveBodies: number;
 
   private solverParams: SolverParams;
   private paramsDirty = false;
+  private readonly recentColors: number[] = [];
+  private timings = 0;
   private tick = 0;
   private latest: SimStats;
   private growing = false;
@@ -155,6 +162,7 @@ export class GpuWorld implements SimWorld {
 
   setParams(patch: Partial<SolverParams>): void {
     this.solverParams = { ...this.solverParams, ...patch };
+    this.timings = 0;
     packParams(this.engine.buffers.paramWords, this.solverParams);
     this.paramsDirty = true;
   }
@@ -183,7 +191,7 @@ export class GpuWorld implements SimWorld {
     timed?.resolve(enc);
     device.queue.submit([enc.finish()]);
 
-    void timed?.collect().then((gpu) => { if (gpu) this.latest = { ...this.latest, gpu }; });
+    void timed?.collect().then((gpu) => { if (gpu) this.latest = { ...this.latest, gpu: this.averaged(gpu) }; });
     void engine.stats.collect().then((m) => { if (m && this.engine === engine) this.receive(m); });
   }
 
@@ -196,17 +204,28 @@ export class GpuWorld implements SimWorld {
       maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
     };
     if (this.scene.follow !== undefined) this.followed = m.position;
-    // Leftover bodies mean the limit is already too low, by an unknown amount.
-    this.setLimit(c[CNT.JACOBI]! > 0 ? 31 : Math.min(31, c[CNT.COLORS]! + COLOR_SLACK));
+    this.setLimit(c[CNT.COLORS]!);
+    if (m.brokenJoints > 0) this.torn = true;
     void this.masses.follow(m.brokenJoints, this.engine.links);
     if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);
   }
 
-  /** Every colour up to the limit costs a dispatch per iteration, used or not. */
-  private setLimit(limit: number): void {
-    const { u } = this.engine.buffers.paramWords;
-    // Fall slowly: colour counts fluctuate, and a limit that is too low costs convergence, one that is too high only a little time.
-    const next = Math.max(limit, u[PARAMS.colorLimit]! - 1);
+  private averaged(gpu: NonNullable<SimStats['gpu']>): SimStats['gpu'] {
+    const weight = 1 / Math.min(++this.timings, TIMING_MEMORY), before = this.latest.gpu;
+    if (!before || weight === 1) return gpu;
+    return Object.fromEntries(Object.entries(gpu).map(([phase, ms]) => [phase, ms * weight + (before[phase as GpuPhase] ?? ms) * (1 - weight)]));
+  }
+
+  /**
+   * Every colour up to the limit costs a dispatch per iteration, used or not; bodies above it are solved Jacobi style. `colors` is what the scene
+   * asks for whatever the limit. Bodies that are left over for another reason, because a clash was not repaired in time, do not need more of it.
+   */
+  private setLimit(colors: number): void {
+    const recent = this.recentColors, { u } = this.engine.buffers.paramWords;
+    recent.push(colors);
+    if (recent.length < 2) return; // the contacts are still forming: all colours for a start, and then more room for change
+    if (recent.length > COLOR_MEMORY) recent.shift();
+    const next = Math.min(31, Math.max(...recent) + (recent.length < COLOR_MEMORY ? 2 : 1) * COLOR_SLACK);
     if (next === u[PARAMS.colorLimit]) return;
     u[PARAMS.colorLimit] = next;
     this.paramsDirty = true;
@@ -241,6 +260,7 @@ export class GpuWorld implements SimWorld {
     engine.buffers.uploadParams();
     engine.buffers.uploadStaticAdjacency(this.joints, this.springs);
     engine.adopt(old);
+    engine.links.settleExclusions();
     this.engine = engine;
     this.generation++;
     old.destroy();
@@ -366,25 +386,39 @@ export class GpuWorld implements SimWorld {
     return slot;
   }
 
-  /** Takes a body out of the world. A vertex of a cloth or soft body takes the whole piece with it. Planes stay. */
+  /**
+   * Takes a body out of the world. A vertex of a cloth or soft body takes with it the piece it belongs to. Where something is torn only the GPU
+   * knows the pieces, and the removal follows a few frames later. Planes stay.
+   */
   remove(body: number): void {
     const desc = this.bodies[body];
     if (!desc || body === this.worldBody || this.removed.has(body)) return;
     if (this.scene.colliders.some((c) => c.body === body && c.shape.type === 'plane')) return;
-    const gone = isParticle(desc) ? this.softPiece(body) : [body];
-    for (const i of gone) this.bury(i);
-    this.engine.links.reap();
-    this.engine.links.weigh(this.masses.find());
-    this.eraseTriangles(new Set(gone));
-    const { pool } = this;
-    const slot = body - pool.firstBody;
-    if (slot >= 0) {
-      pool.order.splice(pool.order.indexOf(slot), 1);
-      pool.free.push(slot);
+    if (!isParticle(desc)) this.takeOut([body]);
+    else if (!this.torn) this.takeOut(this.softPiece(body));
+    else {
+      void this.engine.links.readBroken(0, this.springs.length).then((broken) => {
+        if (broken && !this.destroyed && !this.removed.has(body)) this.takeOut(this.softPiece(body, new Set(broken.springs)));
+      });
     }
   }
 
+  private takeOut(bodies: readonly number[]): void {
+    const { pool } = this;
+    for (const i of bodies) {
+      this.bury(i);
+      const slot = i - pool.firstBody;
+      if (slot < 0) continue;
+      pool.order.splice(pool.order.indexOf(slot), 1);
+      pool.free.push(slot);
+    }
+    this.engine.links.reap();
+    this.engine.links.weigh(this.masses.find());
+    this.eraseTriangles(new Set(bodies));
+  }
+
   cut(a: Vec3, b: Vec3, c: Vec3): void {
+    this.torn = true;
     this.flushParams();
     this.engine.links.cut(a, b, c);
   }
@@ -443,6 +477,7 @@ export class GpuWorld implements SimWorld {
     this.paramsDirty = true;
     buffers.uploadStaticAdjacency(this.joints, this.springs);
     this.flushParams();
+    links.settleExclusions();
     links.weigh(masses);
     return index;
   }
@@ -535,10 +570,12 @@ export class GpuWorld implements SimWorld {
   /** All dynamic bodies connected to this one through joints, springs and tetrahedra. */
   private assembly(body: number): number[] { return this.connected(body, () => true); }
 
-  /** The cloth or soft body a vertex belongs to. */
-  private softPiece(body: number): number[] { return this.connected(body, (i, tag) => tag !== ADJ.JOINT && isParticle(this.bodies[i]!)); }
+  /** The cloth or soft body a vertex belongs to, as far as it still hangs together without the `torn` springs. */
+  private softPiece(body: number, torn?: ReadonlySet<number>): number[] {
+    return this.connected(body, (i, tag) => tag !== ADJ.JOINT && isParticle(this.bodies[i]!), torn);
+  }
 
-  private connected(start: number, follow: (body: number, tag: number) => boolean): number[] {
+  private connected(start: number, follow: (body: number, tag: number) => boolean, torn?: ReadonlySet<number>): number[] {
     const { liveTets } = this.engine.buffers.packed;
     const { offsets, entries } = buildStaticAdjacency(this.bodies.length, this.joints, this.springs, liveTets);
     const seen = new Set([start]);
@@ -546,6 +583,7 @@ export class GpuWorld implements SimWorld {
     for (const i of list) {
       for (let e = offsets[i]!; e < offsets[i + 1]!; e++) {
         const tag = entries[e]! >>> ADJ.TAG_SHIFT, index = entries[e]! & ADJ.INDEX_MASK;
+        if (tag !== ADJ.TET && (this.masses.isGone(tag === ADJ.JOINT ? 'joints' : 'springs', index) || (tag === ADJ.SPRING && torn?.has(index)))) continue;
         const link = tag === ADJ.JOINT ? this.joints[index]! : tag === ADJ.SPRING ? this.springs[index]! : null;
         for (const other of link ? [link.bodyA, link.bodyB] : liveTets[index]!.bodies) {
           if (seen.has(other) || !this.isDynamic(other) || !follow(other, tag)) continue;
@@ -600,7 +638,10 @@ function destroySurface(s: RenderSurface): void {
   s.uvs?.destroy();
 }
 
-/** Runs an engine factory, which allocates its buffers before its first await. Null when the device is out of memory. */
+/**
+ * Runs an engine factory. Null when the device is out of memory for the buffers of the scene, which are allocated before the first await. What
+ * the passes and the renderer add later is a few percent of that and goes unchecked: a scope left open meanwhile could mix with another one.
+ */
 async function allocate(device: GPUDevice, create: () => Promise<Engine>): Promise<Engine | null> {
   device.pushErrorScope('out-of-memory');
   const pending = create();
