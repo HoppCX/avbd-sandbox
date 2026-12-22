@@ -171,9 +171,10 @@ export class LabController {
 
   // --------------------------------------------------------------------------------------------------------------- view
 
-  /** Camera that shows every variant with its sub-caption, clear of the panels (rectangles in CSS pixels). */
-  frame(port: Viewport, panels: readonly Rect[]): CameraDesc {
+  /** Camera that shows every variant with its sub-caption, clear of the panels (rectangles in CSS pixels). Without captions it can come closer. */
+  frame(port: Viewport, panels: readonly Rect[], captions = true): CameraDesc {
     const boxes = this.figure.variants.map((v) => v.bounds);
+    if (!captions) return fitFigure(boxes, this.figure.def.camera, port, panels, { left: 24, right: 24, top: 24, bottom: 24 }, this.figure.groundY);
     for (let lines = 1; ; lines++) {
       const camera = fitFigure(boxes, this.figure.def.camera, port, panels, { left: 48, right: 48, top: 20, bottom: LABEL_GAP + lines * LABEL_LINE + 12 }, this.figure.groundY);
       if (lines === MAX_LINES || this.linesFor(underBoxes(boxes, cameraState(camera), port, BASELINE_REACH)) <= lines) return camera;

@@ -273,4 +273,7 @@ The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on
 
 - `npm test`: Node. Maths, collision, CPU solvers against analytic results, scene validity.
 - `npm run test:gpu`: each pass in a real WebGPU device, compared with a brute-force or CPU reference; whole-engine scenes against the CPU solver.
+- `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device. With a directory and
+  `"scene=wall@60,200"` it takes pictures instead. `node tools/plates.mjs [id ...]` renews the thumbnails in `public/plates`.
+- `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.
 - Statistical, not bitwise, agreement between GPU and CPU: atomics make constraint order vary between runs.

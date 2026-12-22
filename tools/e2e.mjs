@@ -177,7 +177,7 @@ async function walkThrough(open) {
     const film = await saved(async () => {
       window.__avbd.state.playing.value = true;
       window.__avbd.actions.toggleRecording();
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise((r) => setTimeout(r, 10_000)); // a slow computer needs a while to encode the first picture
       window.__avbd.actions.toggleRecording();
       window.__avbd.state.playing.value = false;
     });

@@ -34,6 +34,9 @@ export class FieldPass {
     if (event.radius > 0 && event.strength !== 0) this.queue.push(event);
   }
 
+  /** Takes over events that have not been applied yet. */
+  adopt(from: FieldPass): void { this.queue.push(...from.queue.splice(0)); }
+
   /** Records the events collected since the last call. At most one call per submit. */
   encode(pass: GPUComputePassEncoder): void {
     const bodies = this.buffers.paramWords.u[PARAMS.bodyCount]!;

@@ -279,7 +279,7 @@ export class App {
     const { lab } = this;
     if (!lab) return;
     const panels = [...document.querySelectorAll(LAB_PANELS)].map((el) => el.getBoundingClientRect());
-    this.camera.frame(lab.lab.frame({ width: this.canvas.clientWidth, height: this.canvas.clientHeight }, panels), true);
+    this.camera.frame(lab.lab.frame({ width: this.canvas.clientWidth, height: this.canvas.clientHeight }, panels, this.state.ui.visible.value), true);
   }
 
   private runtime(world: SimWorld, dt: number): SceneRuntime {
@@ -432,7 +432,12 @@ export class App {
           return;
         }
         const name = fileName(state.scene.value?.id ?? 'view', new Date());
-        if (this.recorder.start(this.canvas, (video, extension) => { download(video, `${name}.${extension}`); say('Video saved.'); })) state.recording.value = 0;
+        const started = this.recorder.start(this.canvas, (video, extension) => {
+          if (!video) return say('The recording was too short to hold a picture.', 'warning');
+          download(video, `${name}.${extension}`);
+          say('Video saved.');
+        });
+        if (started) state.recording.value = 0;
         else say('This browser cannot record the canvas.', 'warning');
       },
       drive: (x, y, action) => this.input.setPad(x, y, action),

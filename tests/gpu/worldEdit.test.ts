@@ -173,6 +173,20 @@ describe('editing', () => {
     tight.destroy();
   });
 
+  it('keeps a field that was asked for while the buffers were being replaced', async () => {
+    const b = new SceneBuilder();
+    b.ground();
+    for (let i = 0; i < 125; i++) b.box([0.1, 0.1, 0.1], { at: [(i % 5) * 0.202, 0.101 + Math.floor(i / 25) * 0.202, (Math.floor(i / 5) % 5) * 0.202] });
+    const world = await GpuWorld.create(await testGpu(), b.build(), {}, { manifolds: 40, pairs: 60 });
+    const { generation } = world.render;
+    for (let i = 0; i < 2; i++) world.step(); // the second is measured, and the measurement starts the growth
+    world.field({ kind: 'wind', center: [0.4, 0.5, 0.4], radius: 50, strength: 3, direction: [0, 0, 1] });
+    await expect.poll(() => world.render.generation, { timeout: 30_000 }).toBeGreaterThan(generation);
+    await run(world, 1);
+    expect((await snapshot(world)).vel(125)[2]).toBeGreaterThan(2);
+    world.destroy();
+  });
+
   it('survives destruction with work in flight', async () => {
     const world = await makeWorld(twoBoxes());
     for (let i = 0; i < 10; i++) world.step();

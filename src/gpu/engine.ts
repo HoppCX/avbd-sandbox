@@ -103,6 +103,7 @@ export class Engine {
     copy(old.manifolds[from.slot], now.manifolds[from.slot]);
     copy(from.solver.bodyInfo, this.solver.bodyInfo);
     this.device.queue.submit([enc.finish()]);
+    this.fields.adopt(from.fields);
     this.slot = from.slot;
   }
 

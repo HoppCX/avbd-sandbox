@@ -25,8 +25,8 @@ export class Recorder {
   /** Seconds since start, or null when idle. */
   get seconds(): number | null { return this.recorder ? (performance.now() - this.startedAt) / 1000 : null; }
 
-  /** Returns false when the browser cannot record a canvas. `done` receives the finished video and its file extension. */
-  start(canvas: HTMLCanvasElement, done: (video: Blob, extension: string) => void): boolean {
+  /** Returns false when the browser cannot record a canvas. `done` receives the finished video, or null if it has no pictures, and its file extension. */
+  start(canvas: HTMLCanvasElement, done: (video: Blob | null, extension: string) => void): boolean {
     if (this.recorder) return true;
     const mimeType = typeof MediaRecorder === 'undefined' ? undefined : FORMATS.find((f) => MediaRecorder.isTypeSupported(f));
     if (!mimeType) return false;
@@ -36,7 +36,7 @@ export class Recorder {
     recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
     recorder.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
-      if (chunks.length > 0) done(new Blob(chunks, { type: mimeType }), mimeType.startsWith('video/mp4') ? 'mp4' : 'webm');
+      done(chunks.length > 0 ? new Blob(chunks, { type: mimeType }) : null, mimeType.startsWith('video/mp4') ? 'mp4' : 'webm');
     };
     recorder.start(1000);
     this.recorder = recorder;

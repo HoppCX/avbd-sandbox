@@ -19,7 +19,9 @@ test('a 50,000 : 1 chain stays finite, short and calm in f32', async () => {
   const joints = bodies.slice(1).map((_, i) => joint(i, i + 1, {
     anchorA: i === 0 ? [0, 0, 0] : [0, -half, 0], anchorB: i === links ? [0, 1, 0] : [0, half, 0],
   }));
-  const rig = await Rig.create({ bodies, joints });
+  // At the default 10 iterations such a chain gains energy (docs/NUMERICS.md, Fig. 7): the f64 reference then swings out to 2.10 m
+  // instead of 1.56 m.
+  const rig = await Rig.create({ bodies, joints, params: { iterations: 20 } });
   const length = 2 * half * links + 1;
   let furthest = 0;
   for (let k = 0; k < 24; k++) {
