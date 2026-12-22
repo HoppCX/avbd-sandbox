@@ -1,9 +1,10 @@
-# Checks every push. A push to main that passes is published to GitHub Pages
+# Checks every pull request and every push to main. A push to main that passes is published to GitHub Pages
 # (repository settings: Pages -> Build and deployment -> Source: GitHub Actions).
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
