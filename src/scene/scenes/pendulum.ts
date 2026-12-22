@@ -19,7 +19,7 @@ export const pendulum: SceneDef = {
   category: 'paper',
   figure: 'Fig. 7',
   caption: 'Fifty light links joined by ball sockets carry a ball 50,000 times heavier than one link. The chain should not visibly stretch.',
-  hint: 'Set the start angle to 0 to hang it still, as in the figure. Compare 5 and 20 iterations.',
+  hint: 'Set the start angle to 0 to hang it still, as in the figure. Compare 5 and 30 iterations.',
   options: [ANGLE],
   build(options) {
     const angle = (read(options, ANGLE) * Math.PI) / 180;
@@ -37,8 +37,7 @@ export const pendulum: SceneDef = {
     b.chain(points, { radius: 0.022, linkMass: LINK_MASS, material: link, from: b.anchorBody(), to: ball });
     b.visual(b.anchorBody(), { type: 'box', half: [0.35, 0.05, 0.12] }, { pos: v3.add(pivot, [0, 0.06, 0]), material: post });
 
-    // With the default alpha of 0.99 the chain creeps back from its first stretch for minutes.
-    b.params({ iterations: 20, alpha: 0.95 });
+    b.params({ iterations: 30 });
     b.camera({ target: [0, pivot[1] * 0.5, 0], distance: 13, yaw: 0.15, pitch: 0.05 });
     return b.build();
   },

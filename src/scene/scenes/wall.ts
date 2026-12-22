@@ -9,7 +9,7 @@ import { floor, integerOption, paint, paints, read } from './common.ts';
 
 const WIDTH = integerOption('width', 'Bricks across', 8, 80, 26);
 const HEIGHT = integerOption('height', 'Courses', 4, 40, 12);
-const STRENGTH = { id: 'strength', label: 'Weld strength (kN)', min: 2, max: 80, step: 1, value: 16 };
+const STRENGTH = { id: 'strength', label: 'Weld strength (kN)', min: 2, max: 80, step: 1, value: 8 };
 
 const LENGTH = 0.4;
 const COURSE = 0.2;
@@ -20,7 +20,7 @@ export const wall: SceneDef = {
   title: 'Breakable wall',
   category: 'paper',
   figure: 'Fig. 13',
-  caption: 'Every brick is welded to its neighbours by hard joints that snap above a set force. Three stone balls tear a breach and leave the sides standing.',
+  caption: 'Every brick is welded to its neighbours by hard joints that snap above a set force. Three stone balls crack it, the middle comes down and the ends stay up.',
   hint: 'Lower the weld strength for rubble, raise it until the wall shrugs the balls off.',
   options: [WIDTH, HEIGHT, STRENGTH],
   build(options) {

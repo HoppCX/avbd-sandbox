@@ -296,6 +296,7 @@ export class SceneBuilder {
   private readonly scripts: ((rt: SceneRuntime) => void)[] = [];
   private cameraDesc: CameraDesc = { target: [0, 1, 0], distance: 10, yaw: 0.6, pitch: 0.35 };
   private overrides: Partial<SolverParams> = {};
+  private followed: number | undefined;
   private headroomSlots: number | undefined;
   private families = 0;
   private worldAnchor = -1;
@@ -315,6 +316,11 @@ export class SceneBuilder {
 
   camera(desc: CameraDesc): void {
     this.cameraDesc = desc;
+  }
+
+  /** Lets the camera travel with a body. */
+  follow(body: number): void {
+    this.followed = body;
   }
 
   params(patch: Partial<SolverParams>): void {
@@ -846,6 +852,7 @@ export class SceneBuilder {
       params: this.overrides,
     };
     if (scripts.length > 0) scene.update = (rt) => scripts.forEach((run) => run(rt));
+    if (this.followed !== undefined) scene.follow = this.followed;
     if (this.headroomSlots !== undefined) scene.spawnHeadroom = this.headroomSlots;
     validateScene(scene);
     return scene;

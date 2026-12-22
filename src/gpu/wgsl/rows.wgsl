@@ -10,6 +10,15 @@ struct Row {
   free: bool,    // strictly inside its bounds: the stiffness may ramp
 }
 
+/// A small motion: of a body since x^t, or the step that would take it to its inertial target.
+struct Motion { p: vec3f, w: vec3f }
+
+// What happens to a one-sided row (contact, rope, limit) that is open: no force now, no multiplier. Algorithm 1 keeps its stiffness in H
+// all the same, which slows a body that is leaving. Never keeping it is worse: a body that was pushed out too far falls back through the
+// constraint, is pushed out again, and so on for ever while k grows. So an open row stays in H exactly if the way to the
+// inertial target of the body being solved would close it. The functions below take the change of C along that way as `approach`; the
+// dual step does not use k and passes 0.
+
 /// Eq. 14: the stiffness that would land exactly on the bound. Only used when the rescaling option is on.
 fn clampedStiffness(k: f32, bound: f32, lambda: f32, c: f32) -> f32 {
   if ((params.flags & PF_RESCALE) == 0u || c == 0.0) { return k; }
@@ -23,13 +32,13 @@ fn hardRow(c: f32, k: f32, lambda: f32) -> Row {
 
 /// Hard two-sided inequality lo <= x <= hi with a single signed multiplier: positive on the upper bound, negative on the
 /// lower one. `c0` is the signed violation at x^t. At most one side can be active because lo <= hi.
-fn rangeRow(x: f32, lo: f32, hi: f32, c0: f32, alpha: f32, k: f32, lambda: f32) -> Row {
+fn rangeRow(x: f32, lo: f32, hi: f32, c0: f32, alpha: f32, k: f32, lambda: f32, approach: f32) -> Row {
   let up = x - hi - alpha * max(c0, 0.0);
   let down = x - lo - alpha * min(c0, 0.0);
   if (k * up + lambda > 0.0) { return Row(up, k * up + lambda, k, true); }
   if (k * down + lambda < 0.0) { return Row(down, k * down + lambda, k, true); }
-  // Released this iteration: no force, but a row that was pushing still damps the step. An idle row must not (it would glue).
-  if (lambda == 0.0) { return Row(0.0, 0.0, 0.0, false); }
+  if (lambda == 0.0) { return Row(0.0, 0.0, select(0.0, k, up + approach > 0.0 || down + approach < 0.0), false); }
+  // Released this iteration: no force, but a row that was pushing still damps the step.
   let c = select(down, up, lambda > 0.0);
   return Row(c, 0.0, clampedStiffness(k, 0.0, lambda, c), false);
 }

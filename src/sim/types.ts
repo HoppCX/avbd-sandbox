@@ -102,6 +102,8 @@ export interface SimWorld {
   /** Live dynamic bodies. */
   readonly bodyCount: number;
   readonly stats: SimStats;
+  /** Where scene.follow was when `stats` was measured. */
+  readonly followed?: Vec3 | null;
   setParams(patch: Partial<SolverParams>): void;
   /** Records and submits one tick (params.substeps substeps). */
   step(): void;

@@ -50,8 +50,15 @@ export const PARAMS: readonly ParamInfo[] = [
   {
     ...plain('alpha'), name: 'Regularisation', ref: '(18)',
     symbol: <V>α</V>,
-    explanation: 'The share of last step\u2019s error that is left alone. High values correct errors gently over many steps; at 0 they are corrected at once, which can fling things apart.',
+    explanation: 'The share of last step\u2019s error in joints and ropes that is left alone. High values correct errors gently over many steps; at 0 they are corrected at once, which can fling things apart.',
     equation: <Row><Cj /><O>=</O><CjStar /><O>−</O><V>α</V><CjStar at="t" /></Row>,
+    scale: linearScale(0, 1, 0.01),
+  },
+  {
+    ...plain('contactAlpha'), name: 'For contacts', ref: '(18)',
+    symbol: <Sub><V>α</V><V>n</V></Sub>,
+    explanation: 'The same share for contacts, which need more of it. Light things under heavy ones slowly rock themselves apart at 0.95.',
+    equation: <Row><Sub><V>C</V><V>n</V></Sub><O>=</O><SubSup><V>C</V><V>n</V><O>*</O></SubSup><O>−</O><Sub><V>α</V><V>n</V></Sub><SubSup><V>C</V><V>n</V><O>*</O></SubSup><Pt><SubSup><B v="x" /><W></W><V>t</V></SubSup></Pt></Row>,
     scale: linearScale(0, 1, 0.01),
   },
   {

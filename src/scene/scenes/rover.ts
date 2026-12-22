@@ -114,6 +114,7 @@ export const rover: SceneDef = {
       }
     }
 
+    b.follow(chassis);
     b.camera({ target: [0, 0.4, -2], distance: 11, yaw: 0.45, pitch: 0.55 });
     return b.build();
   },

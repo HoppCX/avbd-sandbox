@@ -57,7 +57,7 @@ export class Tools {
   /** Resolves to false when there is nothing here for the tool to work on, so that the gesture can turn the camera instead. */
   async begin(x: number, y: number): Promise<boolean> {
     const world = this.world();
-    if (!world) return false;
+    if (!world || this.state.lab.value?.tools?.includes(this.state.tool.value) === false) return false;
     const ray = this.camera.ray(x, y);
     const stroke: Stroke = {
       tool: this.state.tool.value, x, y, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false,

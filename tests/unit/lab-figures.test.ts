@@ -47,6 +47,8 @@ function measured(id: string, what: string, pick: (r: Result) => number): () => 
   return () => values;
 }
 
+const mean = (values: ArrayLike<number>): number => Array.from(values).reduce((sum, v) => sum + v, 0) / values.length;
+
 const ascending = (values: Record<string, number>, names: string[]): void => {
   for (let i = 1; i < names.length; i++) expect(values[names[i]!]!, `${names[i - 1]} < ${names[i]}`).toBeGreaterThan(values[names[i - 1]!]!);
 };
@@ -137,7 +139,8 @@ describe('Fig. 15, parameters', () => {
     });
   });
   describe('gamma', () => {
-    const height = measured('lab-fig15-gamma', 'final ball height (m)', (r) => last(r.quote));
+    // The chain keeps quivering by about 2 cm, more than the last two values differ, so a single frame proves nothing.
+    const height = measured('lab-fig15-gamma', 'mean ball height at the end (m)', (r) => mean(r.quote.slice(-Math.ceil(r.quote.length / 4))));
     it('holds the ball higher the more is carried over', () => ascending(height(), ['gamma 0', 'gamma 0.25', 'gamma 0.75', 'gamma 0.99']));
   });
   describe('iterations', () => {

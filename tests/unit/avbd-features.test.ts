@@ -275,6 +275,23 @@ describe('joints', () => {
     const w = run(new CpuWorld(s, { iterations: 20 }), 900);
     expect(pos(w, 1)[1]).toBeCloseTo((-3 * 9.81) / 2000, 3);
   });
+  it('bends a pole of sprung hinges as far as statics says', () => {
+    const SEGMENTS = 8, LENGTH = 0.3, MASS = 0.5, STIFFNESS = 1500;
+    const s = emptyScene();
+    addBox(s, [-LENGTH / 2, 0, 0], [LENGTH / 2, 0.05, 0.05], 1, { motion: 'static' });
+    for (let i = 0; i < SEGMENTS; i++) {
+      const id = addBox(s, [(i + 0.5) * LENGTH, 0, 0], [LENGTH / 2, 0.05, 0.05], MASS);
+      addJoint(s, id - 1, id, [LENGTH / 2, 0, 0], [-LENGTH / 2, 0, 0], { angular: { type: 'fixed' }, angularStiffness: STIFFNESS });
+    }
+    let sag = 0;
+    for (let hinge = 0; hinge < SEGMENTS; hinge++) {
+      let moment = 0;
+      for (let i = hinge; i < SEGMENTS; i++) moment += MASS * 9.81 * (i + 0.5 - hinge) * LENGTH;
+      sag += (moment / STIFFNESS) * (SEGMENTS - 0.5 - hinge) * LENGTH;
+    }
+    const w = run(new CpuWorld(s, { iterations: 30 }), 1200);
+    expect(-pos(w, SEGMENTS)[1] / sag).toBeCloseTo(1, 1);
+  });
   it('breaks above its force limit, not below, and lets the pieces collide', () => {
     for (const [limit, breaks] of [[20, true], [60, false]] as const) {
       const s = emptyScene();

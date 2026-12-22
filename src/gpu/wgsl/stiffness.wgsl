@@ -16,9 +16,10 @@ fn vbdMode() -> bool { return (params.flags & PF_VBD) != 0u; }
 fn loadUnit(load: f32, acceleration: f32) -> f32 { return abs(load) * params.invDt * params.invDt / acceleration; }
 
 /// Eq. 19 for a hard row. `unit` is its base unit S raised by the load it carried in the previous step.
-fn warmHard(k: f32, unit: f32, cap: f32) -> f32 {
+/// `limit` bounds what is carried over.
+fn warmHard(k: f32, unit: f32, limit: f32) -> f32 {
   if (vbdMode()) { return params.vbdStiffness; }
-  return min(params.kMax, max(params.kStart * unit, min(params.gamma * k, cap * unit)));
+  return min(params.kMax, max(params.kStart * unit, min(params.gamma * k, limit)));
 }
 
 /// Eq. 19 for a row of finite stiffness k*.
@@ -36,14 +37,13 @@ fn rampHard(k: f32, unit: f32, c: f32) -> f32 {
 fn rampSoft(k: f32, unit: f32, c: f32, kStar: f32) -> f32 { return min(kStar, rampHard(k, unit, c)); }
 
 /// Eq. 19: alpha is applied too, so the push that repairs old error is not carried into the next step.
-fn warmLambda() -> f32 {
-  if (vbdMode()) { return 0.0; }
-  return stepAlpha() * params.gamma;
-}
+fn warmLambda(alpha: f32) -> f32 { return alpha * params.gamma; }
 
 /// Eq. 18. With post-stabilisation the main solve only prevents new error (Section 6). Plain VBD has no multiplier that would
 /// hold what regularisation ignores, so it always sees the full error.
-fn stepAlpha() -> f32 {
+fn alphaInEffect(alpha: f32) -> f32 {
   if (vbdMode()) { return 0.0; }
-  return select(params.alpha, 1.0, (params.flags & PF_POST_STABILIZE) != 0u);
+  return select(alpha, 1.0, (params.flags & PF_POST_STABILIZE) != 0u);
 }
+fn linkAlpha() -> f32 { return alphaInEffect(params.alpha); }
+fn contactAlpha() -> f32 { return alphaInEffect(params.contactAlpha); }

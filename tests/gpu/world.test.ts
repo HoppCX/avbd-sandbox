@@ -72,10 +72,14 @@ describe('stability', () => {
     const { brokenJoints } = await settledStats(world);
     console.log(`wall: ${brokenJoints} of ${scene.joints.length} welds broken`);
     expect(brokenJoints).toBeGreaterThan(20);
-    expect(brokenJoints).toBeLessThan(0.8 * scene.joints.length);
     const s = await snapshot(world);
-    const still = dynamic(scene).filter((i) => distance(s.pos(i), scene.bodies[i]!.pos) < 0.05);
-    expect(still.length).toBeGreaterThan(10);
+    const bricks = dynamic(scene).filter((i) => scene.bodies[i]!.pos[2] === 0);
+    const fallen = (from: number, to: number): number => {
+      const part = bricks.filter((i) => Math.abs(scene.bodies[i]!.pos[0]) >= from && Math.abs(scene.bodies[i]!.pos[0]) < to);
+      return part.filter((i) => distance(s.pos(i), scene.bodies[i]!.pos) > 0.3).length / part.length;
+    };
+    expect(fallen(0, 1)).toBeGreaterThan(0.2);
+    expect(fallen(2.6, 4)).toBeLessThan(0.2);
   });
 });
 
@@ -115,23 +119,21 @@ describe('agreement with the reference', () => {
     }
   });
 
-  it('on sliding friction, which obeys Coulomb once the box has settled', async () => {
+  it('on sliding friction, and both with Coulomb', async () => {
     const b = new SceneBuilder();
     b.ground({ friction: 0.5 });
+    const speed = 5;
     const frictions = [0.1, 0.3, 0.6];
-    const boxes = frictions.map((friction, i) => b.box([0.25, 0.1, 0.25], { at: [0, 0.1, 2 * i], vel: [5, 0, 0], friction }));
+    const boxes = frictions.map((friction, i) => b.box([0.25, 0.1, 0.25], { at: [0, 0.1, 2 * i], vel: [speed, 0, 0], friction }));
     const { cpu, gpu } = await both(b.build());
     for (let i = 0; i < 300; i++) cpu.step();
-    await run(gpu, 15);
-    const early = await snapshot(gpu);
-    await run(gpu, 15);
-    const later = await snapshot(gpu);
-    await run(gpu, 270);
+    await run(gpu, 300);
     const s = await snapshot(gpu);
     boxes.forEach((id, i) => {
-      const deceleration = (early.vel(id)[0] - later.vel(id)[0]) * 4;
-      expect(deceleration / (9.81 * Math.sqrt(0.5 * frictions[i]!))).toBeCloseTo(1, 1);
-      expect(s.pos(id)[0] / cpu.bodies.position(id)[0]).toBeCloseTo(1, 1);
+      const slid = s.pos(id)[0];
+      expect(Math.abs(slid - cpu.bodies.position(id)[0])).toBeLessThan(0.02);
+      // v^2 / (2 mu g), and implicit Euler stops half a step's travel short of it.
+      expect(slid / (speed ** 2 / (2 * 9.81 * Math.sqrt(0.5 * frictions[i]!)))).toBeCloseTo(1, 1);
     });
   });
 

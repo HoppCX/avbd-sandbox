@@ -7,7 +7,10 @@ import { C0, CONTACT_STRIDE, ContactSystem, ERR, KN, KT, LAMBDA, RA, RB, STICK, 
 import { gyroscopicStep } from './gyro.ts';
 import { realArray, solveLdlt, type Precision, type RealArray } from './linalg.ts';
 
-/** Seven rows per joint: 0..2 linear along the axes of A's frame, 3..5 angular, 6 the hinge motor. */
+/**
+ * Seven rows per joint: 0..2 linear, 3..5 angular, 6 the hinge motor. The linear rows lie along the axes of A's frame, except in a joint
+ * that locks all three: its error pA - pB needs no frame, so row 0 follows the load and none of them turns with a body.
+ */
 const JOINT_ROWS = 7;
 const MOTOR_ROW = 6;
 /** Bounds the Jacobian of the swing rows where the axes of a cone joint are nearly opposite. */
@@ -20,6 +23,10 @@ class JointState {
   readonly angular: AngularMode;
   /** |anchorA| + |anchorB|: the arms on which the joint's tension acts as a geometric stiffness. */
   readonly armLength: number;
+  /** All three linear rows are hard: they use `basis` instead of the axes of A's frame. */
+  readonly locked: boolean;
+  /** World directions of the linear rows of a locked joint, fixed during a step. The first one is that of the load. */
+  readonly basis: RealArray;
   broken = false;
   /** S for linear and angular rows: effective mass / h^2 and effective inertia / h^2. */
   massScale = 0;
@@ -44,6 +51,9 @@ class JointState {
     this.b = desc.bodyB;
     this.angular = desc.angular;
     this.armLength = Math.max(1e-6, length(desc.anchorA) + length(desc.anchorB));
+    this.locked = desc.linear.every(Boolean) && desc.linearStiffness === Infinity;
+    this.basis = realArray(precision, 9);
+    loadBasis(1, 0, 0, this.basis);
     if (desc.angular.type === 'hinge' && desc.angular.motor) this.motorSpeed = desc.angular.motor.speed;
     this.offset = realArray(precision, JOINT_ROWS);
     this.lo = realArray(precision, JOINT_ROWS);
@@ -191,8 +201,9 @@ export class CpuWorld {
 
   private grabbed: Grab | null = null;
   private h = 1 / 60;
-  /** alpha in effect: params.alpha, or 1 and 0 for the two solves of post-stabilisation. */
+  /** alpha in effect for links and for contacts: the parameters, or 1 and 0 for the two solves of post-stabilisation. */
   private alpha = 0;
+  private contactAlpha = 0;
 
   constructor(scene: SceneDesc, params: Partial<SolverParams> = {}, options: CpuWorldOptions = {}) {
     this.scene = scene;
@@ -318,6 +329,7 @@ export class CpuWorld {
     if (this.colored) this.colorBodies();
 
     this.alpha = p.postStabilize ? 1 : p.alpha;
+    this.contactAlpha = p.postStabilize ? 1 : p.contactAlpha;
     this.bodies.xt.set(this.bodies.x);
     this.bodies.qt.set(this.bodies.q);
     this.beginConstraints();
@@ -329,7 +341,7 @@ export class CpuWorld {
     this.finishVelocities();
     if (p.postStabilize) {
       // Section 6: remove the remaining error by moving the bodies only. The velocity is already final.
-      this.alpha = 0;
+      this.alpha = this.contactAlpha = 0;
       this.sweep();
       this.dual(false, true);
     }
@@ -430,23 +442,48 @@ export class CpuWorld {
    * Warm-started stiffness of a hard row (Eq. 19). `unit` is the natural stiffness of the row, S plus a share of the load
    * it carried in the last step. The result stays within [kStart, cap] units. See docs/NUMERICS.md.
    */
-  private warmHard(k: number, unit: number, cap: number): number {
+  private warmHard(k: number, unit: number, limit: number): number {
     const p = this.params;
     if (p.method === 'vbd') return p.vbdStiffness;
-    return Math.min(p.kMax, Math.max(p.kStart * unit, Math.min(p.gamma * k, cap * unit)));
+    return Math.min(p.kMax, Math.max(p.kStart * unit, Math.min(p.gamma * k, limit)));
   }
 
-  /** The same for a soft row, which starts from S and never exceeds its real stiffness (Sec. 3.4). */
+  /** The same for a spring or a tetrahedron, which starts from S and never exceeds its real stiffness (Sec. 3.4). */
   private warmSoft(k: number, scale: number, target: number): number {
     const p = this.params;
     if (p.method === 'vbd') return target;
     return Math.min(target, Math.max(p.kStart * scale, p.gamma * k));
   }
 
+  /**
+   * Turns row 0 of a locked joint to the force it carried in the last step. Both that force and the stiffness, a tensor, stay what they
+   * are in the world: each row takes over the old stiffness along its new direction.
+   */
+  private followLoad(j: JointState): void {
+    const { basis: e, lambda: l, k } = j;
+    const fx = l[0] * e[0] + l[1] * e[3] + l[2] * e[6];
+    const fy = l[0] * e[1] + l[1] * e[4] + l[2] * e[7];
+    const fz = l[0] * e[2] + l[1] * e[5] + l[2] * e[8];
+    const size = Math.sqrt(fx * fx + fy * fy + fz * fz);
+    if (!(size > 0)) return;
+    const nx = fx / size;
+    const ny = fy / size;
+    const nz = fz / size;
+    // The two rows across the load share one stiffness, so K = across I + (along - across) e0 e0^T.
+    const turn = (nx * e[0] + ny * e[1] + nz * e[2]) ** 2;
+    const along = k[1] + (k[0] - k[1]) * turn;
+    k[1] = k[2] = (k[0] + 2 * k[1] - along) / 2;
+    k[0] = along;
+    loadBasis(nx, ny, nz, e);
+    l[0] = size;
+    l[1] = l[2] = 0;
+  }
+
   /** Warm start (Eq. 19) and C*(x^t) for every constraint. Runs while the bodies are still at x^t. */
   private beginConstraints(): void {
     const { params: p, bodies, h } = this;
     const fade = this.alpha * p.gamma;
+    const contactFade = this.contactAlpha * p.gamma;
     const { invMass, meanInertia } = bodies;
     // Stiffness at which a load F gives an error of refAcceleration * h^2.
     const perLoad = 1 / (NUMERICS.refAcceleration * h * h);
@@ -458,11 +495,11 @@ export class CpuWorld {
       for (let k = 0; k < m.count; k++) {
         const o = k * CONTACT_STRIDE;
         const unit = m.massScale + c[o + LAMBDA] * perContactLoad;
-        c[o + LAMBDA] *= fade;
-        c[o + LAMBDA + 1] *= fade;
-        c[o + LAMBDA + 2] *= fade;
-        c[o + KN] = this.warmHard(c[o + KN], unit, NUMERICS.contactWarmCap);
-        c[o + KT] = this.warmHard(c[o + KT], unit, NUMERICS.contactWarmCap);
+        c[o + LAMBDA] *= contactFade;
+        c[o + LAMBDA + 1] *= contactFade;
+        c[o + LAMBDA + 2] *= contactFade;
+        c[o + KN] = this.warmHard(c[o + KN], unit, NUMERICS.contactWarmCap * unit);
+        c[o + KT] = this.warmHard(c[o + KT], unit, NUMERICS.contactWarmCap * unit);
       }
     }
 
@@ -472,6 +509,7 @@ export class CpuWorld {
       const invInertia = (meanInertia[j.a] > 0 ? 1 / meanInertia[j.a] : 0) + (meanInertia[j.b] > 0 ? 1 / meanInertia[j.b] : 0);
       j.angScale = invInertia > 0 ? 1 / (invInertia * h * h) : 0;
       j.offset.fill(0);
+      if (j.locked) this.followLoad(j);
       this.evalJoint(j);
       j.phi0 = this.jointAngle;
       this.jointBounds(j);
@@ -484,6 +522,9 @@ export class CpuWorld {
       }
       const l = j.lambda;
       const turning = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) / j.armLength;
+      // Across its load a locked joint stays softer by a fixed factor. As stiff as along it, a few iterations could not swing the load.
+      const load0 = Math.abs(l[0]) * perLoad;
+      const across = Math.abs(l[0]) * perContactLoad;
       // Radius that turns a torque into a comparable force.
       const gyration = Math.sqrt(j.angScale / j.massScale);
       const swingLoad = Math.hypot(l[4], l[5]);
@@ -494,11 +535,18 @@ export class CpuWorld {
         if (stiffness === Infinity) {
           // Both swing rows share one stiffness, hence one load.
           const load = (j.angular.type === 'cone' && (r === 4 || r === 5) ? swingLoad : Math.abs(l[r])) * perLoad;
-          const unit = r < 3 ? scale + load + turning : scale + load * gyration;
-          j.k[r] = this.warmHard(j.k[r], unit, NUMERICS.jointWarmCap);
+          let unit = r < 3 ? scale + load + turning : scale + load * gyration;
+          let limit = NUMERICS.jointWarmCap * unit;
+          if (r < 3 && j.locked) {
+            limit = NUMERICS.jointWarmCap * (scale + load0 + turning);
+            unit = scale + turning + (r === 0 ? load0 + across : across);
+          }
+          j.k[r] = this.warmHard(j.k[r], unit, limit);
           l[r] = clamp(l[r] * fade, j.lo[r], j.hi[r]);
         } else {
-          j.k[r] = this.warmSoft(j.k[r], scale, stiffness);
+          // At its real stiffness from the start, unlike springs: a hinge in a long pole feels the whole lever arm, for which
+          // angScale is far too small. A ramp from there never outruns the decay, and the pole falls over.
+          j.k[r] = stiffness;
         }
       }
     }
@@ -509,7 +557,7 @@ export class CpuWorld {
       s.c0 = this.evalSpring(s);
       if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, s.massScale, s.desc.stiffness);
       else {
-        s.k = this.warmHard(s.k, s.massScale + Math.abs(s.lambda) * perLoad, NUMERICS.jointWarmCap);
+        s.k = this.warmHard(s.k, s.massScale + Math.abs(s.lambda) * perLoad, NUMERICS.jointWarmCap * (s.massScale + Math.abs(s.lambda) * perLoad));
         s.lambda *= fade;
       }
     }
@@ -717,7 +765,7 @@ export class CpuWorld {
     const C = this.contactC;
     for (let k = 0; k < m.count; k++) {
       const o = k * CONTACT_STRIDE;
-      this.evalContact(m, o, avbd ? this.alpha : 0);
+      this.evalContact(m, o, avbd ? this.contactAlpha : 0);
       const ln = avbd ? c[o + LAMBDA] : 0;
       const plus = Math.min(c[o + KN] * C[0] + ln, NUMERICS.lambdaMax);
       const rx = c[o + arm] * side;
@@ -919,7 +967,7 @@ export class CpuWorld {
     H[7] += g * Math.sqrt(Math.max(0, 1 - ny * ny));
     H[14] += g * Math.sqrt(Math.max(0, 1 - nz * nz));
     if (rigid) {
-      // The same term seen through the arm, bounded by its trace, plus the turning of the arm itself.
+      // The same term seen through the arm, plus the turning of the arm itself. Its diagonal, which can be 0.68 of the column norm of Sec. 3.5.
       const [rx, ry, rz] = arm;
       H[21] += g * (ry * ry + rz * rz);
       H[28] += g * (rx * rx + rz * rz);
@@ -1061,7 +1109,7 @@ export class CpuWorld {
         c[o + ERR + 1] = C[1];
         c[o + ERR + 2] = C[2];
         if (avbd && !update) continue;
-        if (avbd) this.evalContact(m, o, this.alpha);
+        if (avbd) this.evalContact(m, o, this.contactAlpha);
         const raw = c[o + KN] * C[0] + (avbd ? c[o + LAMBDA] : 0);
         const normal = clamp(raw, 0, NUMERICS.lambdaMax);
         c[o + LAMBDA] = normal;
@@ -1104,6 +1152,7 @@ export class CpuWorld {
           if (avbd && this.swing.share > 0) j.k[4] = j.k[5] = this.ramp(j.k[4], j.angScale, this.swing.error, rowStiffness(j, 4));
         }
       }
+      let across = 0;
       for (let r = 0; r < JOINT_ROWS; r++) {
         if (!this.rowOn[r] || (cone && (r === 4 || r === 5))) continue;
         const value = this.rowC[r];
@@ -1117,7 +1166,10 @@ export class CpuWorld {
         j.lambda[r] = force;
         if (!avbd) continue;
         // A row at one of its bounds keeps its stiffness.
-        if (force === raw) j.k[r] = this.ramp(j.k[r], r < 3 ? j.massScale : j.angScale, C, stiffness);
+        if (j.locked && (r === 1 || r === 2)) {
+          if (r === 2) j.k[1] = j.k[2] = this.ramp(j.k[2], j.massScale, Math.sqrt(across * across + C * C));
+          else across = C;
+        } else if (force === raw) j.k[r] = this.ramp(j.k[r], r < 3 ? j.massScale : j.angScale, C, stiffness);
       }
     }
 
@@ -1218,20 +1270,22 @@ export class CpuWorld {
     axes[7] = 2 * (ay * az - aw * ax);
     axes[8] = 1 - 2 * (ax * ax + ay * ay);
 
+    const lines = j.locked ? j.basis : axes;
+    // Axes that turn with A add -d to its lever arm.
+    const ahead = j.locked ? 0 : 1;
+    const px = rA[0] - ahead * d0;
+    const py = rA[1] - ahead * d1;
+    const pz = rA[2] - ahead * d2;
     for (let r = 0; r < 3; r++) {
       if (!desc.linear[r] && (r !== 0 || !desc.sliderLimit)) continue;
-      const nx = axes[3 * r];
-      const ny = axes[3 * r + 1];
-      const nz = axes[3 * r + 2];
+      const nx = lines[3 * r];
+      const ny = lines[3 * r + 1];
+      const nz = lines[3 * r + 2];
       rowOn[r] = 1;
       rowC[r] = nx * d0 + ny * d1 + nz * d2 - j.offset[r];
       rowLin[3 * r] = nx;
       rowLin[3 * r + 1] = ny;
       rowLin[3 * r + 2] = nz;
-      // The axes turn with A, which adds -d to its lever arm.
-      const px = rA[0] - d0;
-      const py = rA[1] - d1;
-      const pz = rA[2] - d2;
       rowAngA[3 * r] = py * nz - pz * ny;
       rowAngA[3 * r + 1] = pz * nx - px * nz;
       rowAngA[3 * r + 2] = px * ny - py * nx;
@@ -1439,11 +1493,12 @@ export class CpuWorld {
       info.index = i;
       info.bodyA = j.a;
       info.bodyB = j.b;
+      if (j.locked) this.evalJoint(j); // sets `axes`
       for (let r = 0; r < JOINT_ROWS; r++) {
         if (!hasRow(j, r)) continue;
         info.row = r;
-        info.error = j.err[r];
-        info.lambda = j.lambda[r];
+        info.error = j.locked && r < 3 ? alongAxis(r, j.basis, j.err) : j.err[r];
+        info.lambda = j.locked && r < 3 ? alongAxis(r, j.basis, j.lambda) : j.lambda[r];
         info.k = j.k[r];
         visit(info);
       }
@@ -1552,6 +1607,32 @@ export class CpuWorld {
 const frameA = new Float64Array(4);
 const frameB = new Float64Array(4);
 const axes = new Float64Array(9);
+
+/** Orthonormal directions (n, t, n x t), as math.wgsl builds them. */
+function loadBasis(nx: number, ny: number, nz: number, out: RealArray): void {
+  const s = ny >= 0 ? 1 : -1;
+  const a = -1 / (s + ny);
+  const b = nx * nz * a;
+  const tx = 1 + s * nx * nx * a;
+  const ty = -s * nx;
+  const tz = s * b;
+  out[0] = nx;
+  out[1] = ny;
+  out[2] = nz;
+  out[3] = tx;
+  out[4] = ty;
+  out[5] = tz;
+  out[6] = ny * tz - nz * ty;
+  out[7] = nz * tx - nx * tz;
+  out[8] = nx * ty - ny * tx;
+}
+
+/** Component along axis r of A's frame (in `axes`) of a vector given by its components in `basis`. */
+function alongAxis(r: number, basis: RealArray, v: RealArray): number {
+  let sum = 0;
+  for (let k = 0; k < 3; k++) sum += axes[3 * r + k] * (v[0] * basis[k] + v[1] * basis[3 + k] + v[2] * basis[6 + k]);
+  return sum;
+}
 
 const samePair = (p: JointState, q: JointState): boolean => (p.a === q.a && p.b === q.b) || (p.a === q.b && p.b === q.a);
 

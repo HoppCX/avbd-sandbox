@@ -47,6 +47,7 @@ interface SpawnPool {
 export class GpuWorld implements SimWorld {
   readonly scene: SceneDesc;
   readonly render: RenderWorld;
+  followed: Vec3 | null = null;
   private readonly device: GPUDevice;
   private readonly timer: PhaseTimer | null;
   private readonly posesPrev: GPUBuffer;
@@ -175,7 +176,7 @@ export class GpuWorld implements SimWorld {
     const timed = timer?.ready && tick % TIMING_EVERY === 0 ? timer : null;
     engine.encodeTick(enc, this.solverParams, timed);
     enc.copyBufferToBuffer(buffers.poses, 0, this.posesCurr, 0, bytes);
-    if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick);
+    if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick, this.scene.follow);
     timed?.resolve(enc);
     device.queue.submit([enc.finish()]);
 
@@ -191,6 +192,7 @@ export class GpuWorld implements SimWorld {
       colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds > 0, maxPenetration: m.maxPenetration,
       maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
     };
+    if (this.scene.follow !== undefined) this.followed = m.position;
     // Leftover bodies mean the limit is already too low, by an unknown amount.
     this.setLimit(c[CNT.JACOBI]! > 0 ? 31 : Math.min(31, c[CNT.COLORS]! + COLOR_SLACK));
     if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);

@@ -48,6 +48,7 @@ struct Params {
   adjExcludeOffsets: u32,  // N + 1 words: CSR of bodies this body must not collide with (jointed partners)
   grabTarget: vec3f,       // world
   adjExcludeEntries: u32,
+  contactAlpha: f32,       // alpha of contacts; `alpha` is that of joints, ropes and rods
 }
 
 const PF_VBD: u32 = 1u;
@@ -148,6 +149,7 @@ const JF_MOTOR: u32 = 128u;
 const JF_LIN_HARD: u32 = 256u;
 const JF_ANG_HARD: u32 = 512u;
 const JF_BROKEN: u32 = 1024u;
+const JF_LOCKED: u32 = JF_LIN_X | JF_LIN_Y | JF_LIN_Z | JF_LIN_HARD;   // all of them: the anchors coincide
 
 /// Linear rows live in A's joint frame. Angular rows: see docs/ARCHITECTURE.md, "Joints".
 struct Joint {
@@ -170,6 +172,7 @@ struct Joint {
   stiffAng: f32,
   angScale: f32,           // effective inertia / dt^2
   peak: f32,               // latest |force| / breakForce style load, for display
+  // A joint with JF_LOCKED keeps lamLin in world axes. The w of lamLin, kLin and c0Lin is then the direction of its load (joint.wgsl).
   lamLin: vec4f,           // xyz rows
   lamAng: vec4f,           // xyz rows, w = motor
   kLin: vec4f,

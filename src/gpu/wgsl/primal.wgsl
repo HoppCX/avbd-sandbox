@@ -40,8 +40,9 @@ fn addPoint(r: vec3f, f: vec3f, k: mat3x3f) {
   hAA += mat3x3f(cross(r, la[0]), cross(r, la[1]), cross(r, la[2]));
 }
 
+/// The step that would take the body being solved to its inertial target.
+var<private> toTarget: Motion;
 /// Displacement since x^t of a body, in the form of Eq. 20.
-struct Motion { p: vec3f, w: vec3f }
 fn motionOf(i: u32, pose: Pose) -> Motion {
   return Motion(pose.p.xyz - bodies[i].x0p.xyz, qlog(pose.q, bodies[i].x0q));
 }
@@ -65,7 +66,7 @@ fn addManifold(index: u32, i: u32, own: Motion, alpha: f32) {
     let slide = side * (own.p + cross(own.w, r) - other.p - cross(other.w, rOther));
     let force = contactForce(contact.c0, slide * basis, vec3f(contact.lambdaN, contact.lambdaT, contact.lambdaB),
       vec3f(contact.kN, contact.kT, contact.kB), friction, (contact.feature & CONTACT_STICK) != 0u, alpha,
-      select(contact.lambdaN, -1.0, vbdMode()));
+      select(contact.lambdaN, -1.0, vbdMode()), side * dot(n, toTarget.p + cross(toTarget.w, r)));
     if (force.k.x == 0.0 && force.lambda.x == 0.0) { continue; }
     let scaled = mat3x3f(n * force.k.x, basis[1] * force.k.y, basis[2] * force.k.z);
     addPoint(r, -side * (basis * force.lambda), scaled * transpose(basis));
@@ -83,17 +84,21 @@ fn addJoint(index: u32, i: u32, pose: Pose, alpha: f32) {
   } else {
     frame = jointFrame(j, other.p.xyz, other.q, pose.p.xyz, pose.q);
   }
-  let row = jointForce(j, frame, alpha);
   let side = select(-1.0, 1.0, isA);
-
-  let pull = frame.axes * row.lamLin;
-  let lever = select(frame.rB, frame.rA - frame.d, isA);
-  let scaled = mat3x3f(frame.axes[0] * row.kLin.x, frame.axes[1] * row.kLin.y, frame.axes[2] * row.kLin.z);
-  addPoint(lever, -side * pull, scaled * transpose(frame.axes));
-
+  // Axes that turn with A add -d to its lever arm.
+  let armA = select(frame.rA - frame.d, frame.rA, isLocked(j));
+  let lever = select(frame.rB, armA, isA);
   let axes = jointAxes(j, frame);
+  let row = jointForce(j, frame, alpha, side * dot(frame.axes[0], toTarget.p + cross(toTarget.w, lever)), side * (toTarget.w * axes).xyz);
+
+  let lines = frame.lines;
+  let pull = lines * row.lamLin;
+  let scaled = mat3x3f(lines[0] * row.kLin.x, lines[1] * row.kLin.y, lines[2] * row.kLin.z);
+  addPoint(lever, -side * pull, scaled * transpose(lines));
+
   forceA -= side * (axes * row.lamAng);
-  hAA += mat4x3f(axes[0] * row.kAng.x, axes[1] * row.kAng.y, axes[2] * row.kAng.z, axes[3] * row.kAng.w) * transpose(axes);
+  hAA += mat4x3f(axes[0] * row.kAng.x, axes[1] * row.kAng.y + axes[2] * row.kSwing, axes[2] * row.kAng.z + axes[1] * row.kSwing,
+    axes[3] * row.kAng.w) * transpose(axes);
   hAA += diagonal(leverStiffness(pull, select(frame.rB, frame.rA, isA)) + jointAngularStiffness(j, frame, row.lamAng));
 }
 
@@ -104,9 +109,9 @@ fn addSpring(index: u32, i: u32, pose: Pose, alpha: f32) {
   let other = poses[select(s.bodyA, s.bodyB, isA)];
   var f: SpringForce;
   if (isA) {
-    f = springForce(s, pose.p.xyz, pose.q, other.p.xyz, other.q, alpha);
+    f = springForce(s, pose.p.xyz, pose.q, other.p.xyz, other.q, alpha, toTarget, Motion());
   } else {
-    f = springForce(s, other.p.xyz, other.q, pose.p.xyz, pose.q, alpha);
+    f = springForce(s, other.p.xyz, other.q, pose.p.xyz, pose.q, alpha, Motion(), toTarget);
   }
   let side = select(-1.0, 1.0, isA);
   let r = select(f.rB, f.rA, isA);
@@ -161,21 +166,24 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let pose = poses[i];
   let inertial = body.x0p.w * params.invDt * params.invDt;
   let particle = (body.flags & BF_PARTICLE) != 0u;
-  let alpha = select(stepAlpha(), 0.0, slot.stabilize != 0u);
+  let alpha = select(linkAlpha(), 0.0, slot.stabilize != 0u);
+  let alphaOfContacts = select(contactAlpha(), 0.0, slot.stabilize != 0u);
 
-  forceL = -inertial * (pose.p.xyz - body.yp.xyz);
+  toTarget = Motion(body.yp.xyz - pose.p.xyz, vec3f(0.0));
+  forceL = inertial * toTarget.p;
   hLL = diagonal(vec3f(inertial));
   if (!particle) {
     let axes = qmat(pose.q);
     let moments = body.inertia.xyz * (params.invDt * params.invDt);
     hAA = mat3x3f(axes[0] * moments.x, axes[1] * moments.y, axes[2] * moments.z) * transpose(axes);
-    forceA = -(hAA * qlog(pose.q, body.yq));
+    toTarget.w = -qlog(pose.q, body.yq);
+    forceA = hAA * toTarget.w;
   }
 
   let own = motionOf(i, pose);
   let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
   for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
-    addManifold(adjacency[params.adjContactEntries + e], i, own, alpha);
+    addManifold(adjacency[params.adjContactEntries + e], i, own, alphaOfContacts);
   }
   let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
   for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {

@@ -24,6 +24,7 @@ export class OrbitCamera {
   private goal = copy(this.home);
   private now = copy(this.home);
   private fov = DEFAULT_FOV;
+  private exact = false;
   private fling = { yaw: 0, pitch: 0 };
   /** Canvas size in CSS pixels. */
   private width = 1;
@@ -39,8 +40,9 @@ export class OrbitCamera {
     this.height = Math.max(1, height);
   }
 
-  /** Jumps to a scene's opening view. */
-  frame(desc: CameraDesc): void {
+  /** Jumps to a scene's opening view. `exact`: the view has been fitted to this window already. */
+  frame(desc: CameraDesc, exact = false): void {
+    this.exact = exact;
     const { target, distance, yaw, pitch } = desc;
     this.home = { target: [...target], distance, yaw, pitch };
     this.fov = desc.fov ?? DEFAULT_FOV;
@@ -109,12 +111,16 @@ export class OrbitCamera {
     this.goal.distance = Math.min(this.goal.distance, Math.max(1.5, this.goal.distance * 0.55));
   }
 
+  /** Travels along with something that moved. */
+  carry(by: Vec3): void { this.goal.target = v3.add(this.goal.target, by); }
+
   update(dt: number): void {
     const decay = Math.exp(-FLING_DECAY * dt);
     this.goal.yaw += this.fling.yaw * dt;
     this.goal.pitch = clampPitch(this.goal.pitch + this.fling.pitch * dt);
     this.fling.yaw *= decay;
     this.fling.pitch *= decay;
+    if (Math.abs(this.fling.yaw) + Math.abs(this.fling.pitch) < 5e-3) this.fling = { yaw: 0, pitch: 0 };
     const t = 1 - Math.exp(-FOLLOW * dt);
     this.inset.now += (this.inset.goal - this.inset.now) * (1 - Math.exp(-8 * dt));
     if (Math.abs(this.inset.goal - this.inset.now) < 0.5) this.inset.now = this.inset.goal;
@@ -123,6 +129,10 @@ export class OrbitCamera {
       target: v3.lerp(this.now.target, this.goal.target, t), distance: Math.exp(mix(Math.log(this.now.distance), Math.log(this.goal.distance))),
       yaw: mix(this.now.yaw, this.goal.yaw), pitch: mix(this.now.pitch, this.goal.pitch),
     };
+    // Arrive rather than creep: a view that stands still does not have to be drawn again.
+    const { now, goal } = this;
+    const left = Math.max(v3.distance(now.target, goal.target) / goal.distance, Math.abs(now.distance / goal.distance - 1), Math.abs(now.yaw - goal.yaw), Math.abs(now.pitch - goal.pitch));
+    if (left < 2e-4) this.now = copy(goal);
   }
 
   state(): CameraState {
@@ -155,7 +165,10 @@ export class OrbitCamera {
 
   get focusDistance(): number { return this.now.distance * this.stepBack(); }
 
-  private stepBack(): number { return Math.max(1, (DESIGN_ASPECT * this.height) / Math.max(200, this.width - this.inset.now)); }
+  private stepBack(): number {
+    if (this.exact) return 1;
+    return Math.max(1, (DESIGN_ASPECT * this.height) / Math.max(200, this.width - this.inset.now));
+  }
 }
 
 const clampPitch = (p: number): number => Math.min(MAX_PITCH, Math.max(MIN_PITCH, p));

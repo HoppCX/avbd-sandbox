@@ -9,17 +9,26 @@ const ANG_CONE: u32 = 3u;
 /// Geometry of a joint for one pair of poses.
 struct JointFrame {
   axes: mat3x3f,     // columns a_x, a_y, a_z of A's joint frame
+  lines: mat3x3f,    // directions of the linear rows: the axes, or for a locked joint its load and two directions across it
   xB: vec3f,         // B's hinge / twist axis
   rA: vec3f,
   rB: vec3f,
   d: vec3f,          // pA - pB
-  swingAxis: vec3f,  // rotating B about it opens the cone
-  linear: vec3f,     // a_i . d
-  angular: vec3f,    // slot values: rotation error, or (twist, hinge y, hinge z), or (twist, swing, -)
+  swingY: vec3f,     // gradients of the two tilt components of a cone with respect to a rotation of B
+  swingZ: vec3f,
+  linear: vec3f,     // d along the lines
+  angular: vec3f,    // slot values: rotation error, or (twist, hinge y, hinge z), or (twist, tilt y, tilt z)
 }
 
 const TWO_PI: f32 = 6.28318530718;
+/// Bounds the Jacobian of the tilt where the axes of a cone are nearly opposite.
+const MAX_STRETCH: f32 = 5.0;
 fn wrapAngle(a: f32) -> f32 { return a - TWO_PI * round(a / TWO_PI); }
+
+/// A joint that locks all three linear rows: its error pA - pB needs no frame, so its rows follow the load and turn with neither body.
+fn isLocked(j: Joint) -> bool { return (j.flags & JF_LOCKED) == JF_LOCKED; }
+/// Direction of the load a locked joint carried in the last step, fixed during a step; zero until there is one.
+fn loadAxis(j: Joint) -> vec3f { return vec3f(j.lamLin.w, j.kLin.w, j.c0Lin.w); }
 
 fn jointFrame(j: Joint, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f) -> JointFrame {
   var f: JointFrame;
@@ -30,7 +39,14 @@ fn jointFrame(j: Joint, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f) -> JointFram
   f.rB = qrot(qB, j.rB);
   // Centres first: their difference is small and exact, the anchors are small already.
   f.d = (pA - pB) + (f.rA - f.rB);
-  f.linear = f.d * f.axes;
+  f.lines = f.axes;
+  if (isLocked(j)) {
+    let load = loadAxis(j);
+    let n = select(vec3f(1.0, 0.0, 0.0), load, dot(load, load) > 0.5);
+    let t = tangentOf(n);
+    f.lines = mat3x3f(n, t, cross(n, t));
+  }
+  f.linear = f.d * f.lines;
   f.xB = qrot(fB, vec3f(1.0, 0.0, 0.0));
   let mode = (j.flags >> JF_ANG_SHIFT) & 3u;
   if (mode == ANG_FIXED) {
@@ -45,10 +61,26 @@ fn jointFrame(j: Joint, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f) -> JointFram
       let e = cross(f.xB, xA) * f.axes;
       f.angular = vec3f(twist, e.y, e.z);
     } else {
+      // The tilt is the rotation vector that takes x_A to x_B: angle * u with u = x_A x x_B / |x_A x x_B|.
       let s = cross(xA, f.xB);
       let sine = length(s);
-      f.swingAxis = select(f.axes[1], s / max(sine, 1e-9), sine > 1e-6);
-      f.angular = vec3f(twist, atan2(sine, dot(xA, f.xB)), 0.0);
+      let cosine = dot(xA, f.xB);
+      f.swingY = f.axes[1];
+      f.swingZ = f.axes[2];
+      if (sine > 1e-4) {
+        let swing = atan2(sine, cosine);
+        let u = s / sine;
+        let along = u * f.axes;
+        // Turning about u changes the angle; turning about x_B x u moves u around the cone, by angle / sin(angle) per radian.
+        let around = min(swing / sine, MAX_STRETCH) * cross(f.xB, u);
+        f.swingY = along.y * u - along.z * around;
+        f.swingZ = along.z * u + along.y * around;
+        f.angular = vec3f(twist, swing * along.yz);
+      } else if (cosine < 0.0) {
+        f.angular = vec3f(twist, 0.5 * TWO_PI, 0.0);   // exactly opposite: any way back is as good as another
+      } else {
+        f.angular = vec3f(twist, (s * f.axes).yz);
+      }
     }
   }
   return f;
@@ -69,7 +101,10 @@ fn jointError(j: Joint, f: JointFrame) -> JointError {
       angular = f.angular;
       angular.x = select(0.0, violation(f.angular.x, j.limits.x, j.limits.y), (j.flags & JF_HINGE_LIMIT) != 0u);
     }
-    case ANG_CONE: { angular = vec3f(violation(f.angular.x, j.limits.x, j.limits.y), max(f.angular.y - j.swing, 0.0), 0.0); }
+    case ANG_CONE: {
+      let tilt = length(f.angular.yz);
+      angular = vec3f(violation(f.angular.x, j.limits.x, j.limits.y), f.angular.yz * (max(tilt - j.swing, 0.0) / max(tilt, 1e-9)));
+    }
     default: {}
   }
   return JointError(linear, vec4f(angular, f.angular.x));
@@ -79,6 +114,7 @@ fn jointError(j: Joint, f: JointFrame) -> JointError {
 struct JointForce {
   cLin: vec3f, lamLin: vec3f, kLin: vec3f, freeLin: vec3<bool>,
   cAng: vec4f, lamAng: vec4f, kAng: vec4f, freeAng: vec4<bool>,
+  kSwing: f32,   // couples the two swing rows of a cone in the Hessian
 }
 
 fn setLinear(out: ptr<function, JointForce>, i: u32, r: Row) {
@@ -88,13 +124,14 @@ fn setAngular(out: ptr<function, JointForce>, i: u32, r: Row) {
   (*out).cAng[i] = r.c; (*out).lamAng[i] = r.lambda; (*out).kAng[i] = r.k; (*out).freeAng[i] = r.free;
 }
 
-fn jointForce(j: Joint, f: JointFrame, alpha: f32) -> JointForce {
+/// `approachLin` and `approachAng`: see rows.wgsl, for the slider limit and the angular slots.
+fn jointForce(j: Joint, f: JointFrame, alpha: f32, approachLin: f32, approachAng: vec3f) -> JointForce {
   var out: JointForce;
   // Rows of finite stiffness have neither a multiplier nor regularisation (Eq. 7, 16); zeroing both turns the hard row
   // functions into f = k C.
   let hardLin = select(0.0, 1.0, (j.flags & JF_LIN_HARD) != 0u);
   let hardAng = select(0.0, 1.0, (j.flags & JF_ANG_HARD) != 0u);
-  let lamLin = hardLin * j.lamLin.xyz;
+  let lamLin = select(hardLin * j.lamLin.xyz, j.lamLin.xyz * f.lines, isLocked(j));
   let lamAng = hardAng * j.lamAng.xyz;
   let c0Lin = hardLin * j.c0Lin.xyz;
   let c0Ang = hardAng * j.c0Ang.xyz;
@@ -106,7 +143,7 @@ fn jointForce(j: Joint, f: JointFrame, alpha: f32) -> JointForce {
   }
   if ((j.flags & (JF_LIN_X | JF_SLIDER_LIMIT)) == JF_SLIDER_LIMIT) {
     // Travel is the position of B along A's x axis, the negative of a_x . (pA - pB).
-    setLinear(&out, 0u, rangeRow(f.linear.x, -j.limits.w, -j.limits.z, c0Lin.x, alpha, j.kLin.x, lamLin.x));
+    setLinear(&out, 0u, rangeRow(f.linear.x, -j.limits.w, -j.limits.z, c0Lin.x, alpha, j.kLin.x, lamLin.x, approachLin));
   }
 
   let mode = (j.flags >> JF_ANG_SHIFT) & 3u;
@@ -116,11 +153,37 @@ fn jointForce(j: Joint, f: JointFrame, alpha: f32) -> JointForce {
     }
   }
   if (mode == ANG_CONE || (mode == ANG_HINGE && (j.flags & JF_HINGE_LIMIT) != 0u)) {
-    setAngular(&out, 0u, rangeRow(f.angular.x, j.limits.x, j.limits.y, c0Ang.x, alpha, j.kAng.x, lamAng.x));
+    setAngular(&out, 0u, rangeRow(f.angular.x, j.limits.x, j.limits.y, c0Ang.x, alpha, j.kAng.x, lamAng.x, approachAng.x));
   }
   if (mode == ANG_CONE) {
-    // The swing angle is never negative, so its lower bound can never act.
-    setAngular(&out, 1u, rangeRow(f.angular.y, -1.0, j.swing, c0Ang.y, alpha, j.kAng.y, lamAng.y));
+    // |t| <= swing for the tilt vector t. The multiplier is a vector as well and Eq. 13 becomes the projection
+    //     raw = k t + lambda,    lambda+ = raw max(0, 1 - k swing / |raw|),
+    // which is k (|t| - swing) + |lambda| along t once lambda is aligned with it. A scalar multiplier along t / |t| fails: that
+    // direction flips where the axes align, and since |t| - swing >= -swing, the force left over from an impact is released ever
+    // more slowly the tighter the cone, throwing the limb from side to side.
+    let tilt = f.angular.yz - alpha * c0Ang.yz;
+    let k = j.kAng.y;
+    let raw = k * tilt + lamAng.yz;
+    let size = length(raw);
+    let share = max(0.0, 1.0 - k * j.swing / max(size, 1e-30));
+    let force = share * raw;
+    let c = length(tilt) - j.swing;
+    out.cAng = vec4f(out.cAng.x, c, c, out.cAng.w);
+    out.lamAng = vec4f(out.lamAng.x, force, out.lamAng.w);
+    out.freeAng.y = share > 0.0;
+    out.freeAng.z = share > 0.0;
+    let open = share == 0.0 && all(lamAng.yz == vec2f(0.0));
+    let ahead = tilt + approachAng.yz;
+    if (!open || length(ahead) > j.swing) {
+      // The derivative of the projection: k along raw, k share across it. The latter is the geometric stiffness lambda / |t|.
+      let way = select(raw, ahead, open);
+      let dir = way / max(length(way), 1e-30);
+      let along = select(clampedStiffness(k, 0.0, length(lamAng.yz), c), k, open || share > 0.0);
+      let across = k * share;
+      out.kAng.y = along * dir.x * dir.x + across * dir.y * dir.y;
+      out.kAng.z = along * dir.y * dir.y + across * dir.x * dir.x;
+      out.kSwing = (along - across) * dir.x * dir.y;
+    }
   }
   if (mode == ANG_HINGE && (j.flags & JF_MOTOR) != 0u) {
     let c = wrapAngle(f.angular.x - j.c0Ang.w) - j.motorSpeed * params.dt;
@@ -141,24 +204,19 @@ fn jointAxes(j: Joint, f: JointFrame) -> mat4x3f {
     case ANG_CONE: {
       // Exact gradient of the twist angle. It equals a_x without swing and leans towards x_B as the cone opens.
       let g = (xA + f.xB) / max(1.0 + dot(xA, f.xB), 0.1);
-      return mat4x3f(-g, -f.swingAxis, vec3f(0.0), vec3f(0.0));
+      return mat4x3f(-g, -f.swingY, -f.swingZ, vec3f(0.0));
     }
     default: { return mat4x3f(vec3f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0)); }
   }
 }
 
-/// Diagonal rotational stiffness from the second derivative of the angular rows. Fixed rows have none at C = 0.
+/// Diagonal rotational stiffness from the second derivative of the angular rows. Fixed rows have none at C = 0, and the projection of
+/// the cone brings its own.
 fn jointAngularStiffness(j: Joint, f: JointFrame, lambda: vec4f) -> vec3f {
   let mode = (j.flags >> JF_ANG_SHIFT) & 3u;
   if (mode == ANG_HINGE) {
     // lambda_y a_y.(x_B x x_A) + lambda_z a_z.(x_B x x_A) = x_B . (lambda_y a_z - lambda_z a_y): one vector fixed to each body.
     return leverStiffness(lambda.y * f.axes[2] - lambda.z * f.axes[1], f.xB);
-  }
-  if (mode == ANG_CONE) {
-    // Tilting sideways by s changes the swing angle by cot(angle) s^2 / 2.
-    let side = cross(f.swingAxis, f.xB);
-    let cotangent = min(abs(dot(f.axes[0], f.xB)) / max(length(cross(f.axes[0], f.xB)), 1e-3), 10.0);
-    return abs(lambda.y) * cotangent * abs(side);
   }
   return vec3f(0.0);
 }

@@ -24,11 +24,14 @@ fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
   let a = poses[j.bodyA];
   let b = poses[j.bodyB];
   let frame = jointFrame(j, a.p.xyz, a.q, b.p.xyz, b.q);
-  let row = jointForce(j, frame, stepAlpha());
+  let row = jointForce(j, frame, linkAlpha(), 0.0, vec3f(0.0));
   // Soft rows ignore lambda when they are evaluated; storing their force here is for display and breakage only.
-  j.lamLin = vec4f(clamp(row.lamLin, vec3f(-LAMBDA_MAX), vec3f(LAMBDA_MAX)), 0.0);
+  let locked = isLocked(j);
+  let force = select(row.lamLin, frame.lines * row.lamLin, locked);
+  j.lamLin = vec4f(clamp(force, vec3f(-LAMBDA_MAX), vec3f(LAMBDA_MAX)), j.lamLin.w);
   j.lamAng = clamp(row.lamAng, vec4f(-LAMBDA_MAX), vec4f(LAMBDA_MAX));
   if (!vbdMode()) {
+    let before = j.kLin.y;
     let hardLin = (j.flags & JF_LIN_HARD) != 0u;
     let hardAng = (j.flags & JF_ANG_HARD) != 0u;
     for (var i = 0u; i < 3u; i++) {
@@ -40,6 +43,11 @@ fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
         let grown = rampHard(j.kAng[i], j.angScale, row.cAng[i]);
         j.kAng[i] = select(min(j.stiffAng, grown), grown, hardAng);
       }
+    }
+    if (locked) {   // one stiffness across the load, whichever way the two rows happen to lie
+      let across = rampHard(before, j.massScale, length(row.cLin.yz));
+      j.kLin.y = across;
+      j.kLin.z = across;
     }
     if (row.freeAng.w) { j.kAng.w = rampHard(j.kAng.w, j.angScale, row.cAng.w); }
   }
@@ -58,7 +66,7 @@ fn dualSprings(@builtin(global_invocation_id) gid: vec3u) {
   if ((s.flags & SF_BROKEN) != 0u) { return; }
   let a = poses[s.bodyA];
   let b = poses[s.bodyB];
-  let f = springForce(s, a.p.xyz, a.q, b.p.xyz, b.q, stepAlpha());
+  let f = springForce(s, a.p.xyz, a.q, b.p.xyz, b.q, linkAlpha(), Motion(), Motion());
   s.lambda = clamp(f.lambda, -LAMBDA_MAX, LAMBDA_MAX);
   if (!vbdMode() && f.free) {
     if ((s.flags & 255u) == SF_SPRING) {

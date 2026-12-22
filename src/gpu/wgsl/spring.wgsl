@@ -12,7 +12,8 @@ struct SpringForce {
   free: bool,
 }
 
-fn springForce(s: Spring, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f, alpha: f32) -> SpringForce {
+/// `aheadA` and `aheadB` are the steps of the bodies to their inertial targets, zero for the one that is not being solved (rows.wgsl).
+fn springForce(s: Spring, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f, alpha: f32, aheadA: Motion, aheadB: Motion) -> SpringForce {
   var f: SpringForce;
   f.rA = qrot(qA, s.rA);
   f.rB = qrot(qB, s.rB);
@@ -32,7 +33,8 @@ fn springForce(s: Spring, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f, alpha: f32
   } else {
     var r: Row;
     if (mode == SF_ROPE) {
-      r = rangeRow(error, -3e38, 0.0, s.c0, alpha, s.k, s.lambda);
+      let approach = dot(f.n, (aheadA.p + cross(aheadA.w, f.rA)) - (aheadB.p + cross(aheadB.w, f.rB)));
+      r = rangeRow(error, -3e38, 0.0, s.c0, alpha, s.k, s.lambda, approach);
     } else {
       r = hardRow(error - alpha * s.c0, s.k, s.lambda);
     }

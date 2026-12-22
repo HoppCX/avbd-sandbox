@@ -167,8 +167,10 @@ export interface SolverParams {
   substeps: number;
   iterations: number;
   gravity: Vec3;
-  /** Eq. 18. Share of the previous step's constraint error that is ignored. */
+  /** Eq. 18. Share of the previous step's constraint error that is ignored, for joints, ropes and rods. */
   alpha: number;
+  /** The same for contacts. */
+  contactAlpha: number;
   /** Eq. 12. Stiffness ramp rate, in the normalised units described in docs/ARCHITECTURE.md. */
   beta: number;
   /** Eq. 19. Warm-start decay. */
@@ -233,6 +235,8 @@ export interface SceneDesc {
   tets: TetDesc[];
   surfaces: SurfaceDesc[];
   camera: CameraDesc;
+  /** A body the camera travels with, for scenes with a vehicle. */
+  follow?: number;
   /** Overrides on DEFAULT_PARAMS. */
   params: Partial<SolverParams>;
   /** Runs once per tick, before the step. */

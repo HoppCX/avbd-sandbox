@@ -1,0 +1,184 @@
+// Uses the application the way a person would, in a real browser, and fails on the first thing that goes wrong.
+//   node tools/e2e.mjs                    the walk-through
+//   node tools/e2e.mjs <dir> <hash>@<ticks>[,<ticks>...] ...    pictures of any scene, e.g. "scene=cards&o.levels=5@0,120"
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { advance, settled, withApp } from './browser.mjs';
+
+const [dir, ...pictures] = process.argv.slice(2);
+const [width, height] = (process.env.SIZE ?? '1200x750').split('x').map(Number);
+const renderScale = Number(process.env.SCALE ?? 0.6);
+
+const stats = (page) => page.evaluate(() => ({ ...window.__avbd.app.world.stats, live: window.__avbd.app.world.bodyCount }));
+
+async function photograph(open) {
+  await mkdir(dir, { recursive: true });
+  for (const picture of pictures) {
+    const [hash, ticks = '0'] = picture.split('@');
+    const page = await open(hash);
+    const name = hash.replace(/^scene=/, '').replace(/[^\w.-]+/g, '-');
+    let done = 0;
+    for (const tick of ticks.split(',').map(Number)) {
+      await advance(page, tick - done);
+      done = tick;
+      await settled(page);
+      await page.screenshot({ path: join(dir, `${name}-${tick}.png`) });
+      console.log(name, tick, JSON.stringify(await stats(page)));
+    }
+    for (const p of page.problems) console.log(`  ${p}`);
+    await page.close();
+  }
+}
+
+/** The canvas position under which the ray of the first pick hits a dynamic body. */
+const findBody = (page) => page.evaluate(async () => {
+  const { app } = window.__avbd;
+  const { clientWidth: w, clientHeight: h } = document.querySelector('#view');
+  for (let i = 0; i < 400; i++) {
+    // Outwards from the middle of the part that no panel covers.
+    const r = 0.012 * i, x = w * 0.36 + Math.cos(i * 2.4) * r * w * 0.1, y = h * 0.5 + Math.sin(i * 2.4) * r * h * 0.1;
+    const { origin, direction } = app.camera.ray(x, y);
+    const hit = await app.world.pick(origin, direction);
+    if (hit?.dynamic) return { x, y, body: hit.body };
+  }
+  return null;
+});
+
+async function walkThrough(open) {
+  const step = async (name, run) => {
+    const start = Date.now();
+    await run();
+    assert.deepEqual(page.problems, [], name);
+    assert.deepEqual(await page.evaluate(() => window.__avbd.errors), [], name);
+    console.log(`ok  ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
+  };
+  const page = await open('scene=jenga&o.layers=6&p.iterations=8');
+  const press = (key) => page.keyboard.press(key);
+  const world = (read) => page.evaluate(read);
+
+  await step('a link sets scene, options and parameters', async () => {
+    assert.equal(await world(() => window.__avbd.state.scene.value.id), 'jenga');
+    assert.equal(await world(() => window.__avbd.app.world.params.iterations), 8);
+    assert.equal((await stats(page)).live, 18);
+    assert.match(await page.title(), /AVBD Sandbox/);
+  });
+  await step('time runs, pauses and steps', async () => {
+    const tick = () => world(() => window.__avbd.app.world.tick);
+    await press('k');
+    await page.waitForFunction(() => window.__avbd.state.stats.value.tick > 4, undefined, { timeout: 120_000 });
+    await press('k');
+    const before = await tick();
+    await press('.');
+    assert.equal(await tick(), before + 1);
+    await settled(page);
+    assert.equal(await tick(), before + 1);
+  });
+  await step('grab pulls a body', async () => {
+    const at = await findBody(page);
+    assert.ok(at, 'no body in view');
+    const height = () => page.evaluate(async (b) => (await window.__avbd.app.world.readState()).poses[8 * b + 1], at.body);
+    const before = await height();
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.__avbd.app.tools.holding, undefined, { timeout: 60_000 });
+    await page.mouse.move(at.x, at.y - 160, { steps: 4 });
+    await advance(page, 60);
+    assert.ok((await height()) > before + 0.2, 'the body did not follow the mouse');
+    await page.mouse.up();
+  });
+  await step('spawn, throw, link and remove', async () => {
+    const { live } = await stats(page);
+    await press('s');
+    await page.mouse.click(width * 0.3, height * 0.72);
+    await page.waitForFunction((n) => window.__avbd.app.world.bodyCount > n, live, { timeout: 60_000 });
+    await press('t');
+    await page.mouse.click(width * 0.36, height * 0.4);
+    await page.waitForFunction((n) => window.__avbd.app.world.bodyCount > n + 1, live, { timeout: 60_000 });
+    await advance(page, 60);
+    const full = (await stats(page)).live;
+    const at = await findBody(page);
+    await press('l');
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.__avbd.app.tools.lines.length > 0, undefined, { timeout: 60_000 });
+    await page.mouse.move(at.x + 40, 60, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForFunction(() => window.__avbd.app.world.render.joints.count === 1, undefined, { timeout: 60_000 });
+    await press('Delete');
+    await page.mouse.click(at.x, at.y);
+    await page.waitForFunction((n) => window.__avbd.app.world.bodyCount < n, full, { timeout: 60_000 });
+    await advance(page, 10);
+  });
+  await step('the camera turns, zooms and returns', async () => {
+    const eye = () => world(() => window.__avbd.app.camera.state().eye);
+    await press('g');
+    await settled(page);
+    const before = await eye();
+    await page.mouse.move(width * 0.4, height * 0.5);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(width * 0.5, height * 0.45, { steps: 5 });
+    await page.mouse.up({ button: 'right' });
+    await page.mouse.wheel(0, 400);
+    await settled(page);
+    const turned = await eye();
+    assert.ok(Math.hypot(...before.map((v, i) => v - turned[i])) > 0.5);
+    await press('c');
+    await settled(page);
+    const home = await eye();
+    assert.ok(Math.hypot(...before.map((v, i) => v - home[i])) < 0.01);
+  });
+  await step('an option rebuilds the scene and shows in the address', async () => {
+    await page.evaluate(() => window.__avbd.actions.setOption('layers', 8));
+    await page.waitForFunction(() => window.__avbd.app.world.bodyCount === 24, undefined, { timeout: 120_000 });
+    await page.waitForFunction(() => location.hash.includes('o.layers=8') && location.hash.includes('p.iterations=8'));
+  });
+  await step('the solver can be switched and the scene reset', async () => {
+    await press('v');
+    assert.equal(await world(() => window.__avbd.app.world.params.method), 'vbd');
+    await advance(page, 20);
+    await page.evaluate(() => window.__avbd.actions.resetParams());
+    assert.equal(await world(() => window.__avbd.app.world.params.method), 'avbd');
+  });
+  await step('every view setting draws', async () => {
+    for (const [key, values] of Object.entries({
+      colorMode: ['solver-color', 'speed', 'load', 'error', 'material'], theme: ['night', 'day'], lighting: ['traced', 'raster'],
+      overlayContacts: [true, false], overlayBvh: [true, false], overlayJoints: [true, false], antialias: [false, true], bloom: [false, true],
+    })) {
+      for (const value of values) {
+        await page.evaluate(([k, v]) => window.__avbd.actions.setView(k, v), [key, value]);
+        await settled(page);
+      }
+    }
+  });
+  await step('a cloth can be cut', async () => {
+    await page.evaluate(async () => { window.__avbd.actions.loadScene('curtain'); await new Promise((r) => setTimeout(r, 200)); await window.__avbd.ready(); window.__avbd.state.playing.value = false; });
+    await press('x');
+    await page.mouse.move(width * 0.2, height * 0.42);
+    await page.mouse.down();
+    await page.mouse.move(width * 0.6, height * 0.42, { steps: 6 });
+    await page.mouse.up();
+    await advance(page, 8);
+    assert.ok((await stats(page)).brokenJoints > 10);
+  });
+  await step('a figure of the lab runs', async () => {
+    await page.evaluate(async () => { window.__avbd.actions.loadScene('lab-fig7'); await new Promise((r) => setTimeout(r, 200)); await window.__avbd.ready(); });
+    await page.waitForFunction(() => window.__avbd.app.world.stats.tick > 20, undefined, { timeout: 120_000 });
+    assert.ok(await world(() => window.__avbd.state.labAnchors.value.length > 1));
+    await press('r');
+  });
+  await step('a lost device is replaced', async () => {
+    await page.evaluate(async () => {
+      const { app } = window.__avbd;
+      app.actions.loadScene('jenga');
+      await window.__avbd.ready();
+      await app.recover('simulated');
+      await window.__avbd.ready();
+    });
+    assert.match(page.problems.shift(), /device lost: simulated/);
+    await advance(page, 5);
+    assert.equal(await world(() => window.__avbd.state.status.value.kind), 'running');
+  });
+}
+
+await withApp({ width, height, renderScale }, dir ? photograph : walkThrough);

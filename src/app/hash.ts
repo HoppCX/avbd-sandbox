@@ -9,7 +9,7 @@ export interface HashState {
 }
 
 const NUMBERS = [
-  'dt', 'substeps', 'iterations', 'alpha', 'beta', 'gamma', 'kStart', 'kMax', 'vbdStiffness', 'frictionScale', 'linearDamping', 'angularDamping', 'contactSlop',
+  'dt', 'substeps', 'iterations', 'alpha', 'contactAlpha', 'beta', 'gamma', 'kStart', 'kMax', 'vbdStiffness', 'frictionScale', 'linearDamping', 'angularDamping', 'contactSlop',
 ] as const satisfies readonly (keyof SolverParams)[];
 const FLAGS = ['stiffnessRescaling', 'postStabilize'] as const satisfies readonly (keyof SolverParams)[];
 /** Hand-edited links must not be able to hang the browser. */

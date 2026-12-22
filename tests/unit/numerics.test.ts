@@ -110,16 +110,16 @@ describe('rest', () => {
       expect(w.maxPenetration()).toBeLessThan(0.004);
     });
   }
-  it('alpha = 0.95 rocks a stack under a heavy load ever harder, the default does not', () => {
-    const late = (alpha: number): number => {
+  it('contacts with alpha = 0.95 rock a stack under a heavy load ever harder, the default does not', () => {
+    const late = (contactAlpha: number): number => {
       const scene = stack(5);
       addBox(scene, [0, 5.5, 0], [0.5, 0.5, 0.5], 100);
-      const w = run(new CpuWorld(shaken(scene), { alpha }, { order: 'color' }), 1140);
+      const w = run(new CpuWorld(shaken(scene), { contactAlpha }, { order: 'color' }), 1140);
       let fastest = 0;
       run(w, 60, () => (fastest = Math.max(fastest, speed(w))));
       return fastest;
     };
-    expect(late(DEFAULT_PARAMS.alpha)).toBeLessThan(1e-3);
+    expect(late(DEFAULT_PARAMS.contactAlpha)).toBeLessThan(1e-3);
     expect(late(0.95)).toBeGreaterThan(0.1);
   });
   it('masses do not matter: the same stack in grams and in tonnes', () => {

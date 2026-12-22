@@ -1,10 +1,14 @@
+import type { Vec3 } from '../../scene/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, createKernel } from '../kernel.ts';
-import { CNT, IA, PARAMS } from '../layout.ts';
+import { CNT, IA, PARAMS, POSE_WORDS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { argOffset, type ManifoldSlot } from './adjacency.ts';
 
 const RECORD_BYTES = 32;
+/** The result, the counters, and the position of one body. */
+const POSITION_AT = RECORD_BYTES + CNT.COUNT * 4;
+const SAMPLE_BYTES = POSITION_AT + 16;
 /** Readbacks in flight. When the GPU is further behind than this, samples are skipped rather than queued. */
 const RING = 4;
 
@@ -19,6 +23,8 @@ export interface Measurement {
   maxSpeed: number;
   /** The counter block, indexed by CNT. */
   counters: Uint32Array;
+  /** Position of the body given to encode(). */
+  position: Vec3;
 }
 
 /** Reduces the state of the scene to a handful of numbers on the GPU and hands them to the CPU without waiting for them. */
@@ -62,7 +68,7 @@ export class StatsPass {
   }
 
   /** Records a measurement of the substep whose contacts are in `slot`, unless every staging buffer is still in flight. */
-  encode(enc: GPUCommandEncoder, slot: ManifoldSlot, tick: number): void {
+  encode(enc: GPUCommandEncoder, slot: ManifoldSlot, tick: number, follow = 0): void {
     const buffer = this.free.pop() ?? (this.staging.length < RING ? this.addStaging() : undefined);
     if (!buffer) return;
     const u = this.buffers.paramWords.u;
@@ -82,6 +88,7 @@ export class StatsPass {
     pass.end();
     enc.copyBufferToBuffer(this.records, 0, buffer, 0, RECORD_BYTES);
     enc.copyBufferToBuffer(this.buffers.counters, 0, buffer, RECORD_BYTES, CNT.COUNT * 4);
+    enc.copyBufferToBuffer(this.buffers.poses, follow * POSE_WORDS * 4, buffer, POSITION_AT, 16);
     this.pending = { buffer, tick };
   }
 
@@ -104,6 +111,7 @@ export class StatsPass {
     return {
       tick, maxPenetration: r[0]!, maxJointError: r[1]!, meanJointError: r[3]! > 0 ? r[2]! / r[3]! : 0, kineticEnergy: r[4]!, brokenJoints: r[5]!,
       maxSpeed: r[6]!, counters: new Uint32Array(bytes, RECORD_BYTES, CNT.COUNT),
+      position: [...new Float32Array(bytes, POSITION_AT, 3)] as Vec3,
     };
   }
 
@@ -113,7 +121,7 @@ export class StatsPass {
   }
 
   private addStaging(): GPUBuffer {
-    const buffer = this.device.createBuffer({ label: 'stats.staging', size: RECORD_BYTES + CNT.COUNT * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const buffer = this.device.createBuffer({ label: 'stats.staging', size: SAMPLE_BYTES, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     this.staging.push(buffer);
     return buffer;
   }

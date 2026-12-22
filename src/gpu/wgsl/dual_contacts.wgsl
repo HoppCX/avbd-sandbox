@@ -34,7 +34,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let slide = (pA - pB) + (cross(wA, contact.rA) - cross(wB, contact.rB));
     let sticking = (contact.feature & CONTACT_STICK) != 0u;
     let force = contactForce(contact.c0, slide * basis, vec3f(contact.lambdaN, contact.lambdaT, contact.lambdaB),
-      vec3f(contact.kN, contact.kT, contact.kB), friction, sticking, stepAlpha(), -1.0);
+      vec3f(contact.kN, contact.kT, contact.kB), friction, sticking, contactAlpha(), -1.0, 0.0);
     contact.lambdaN = force.lambda.x;
     contact.lambdaT = force.lambda.y;
     contact.lambdaB = force.lambda.z;

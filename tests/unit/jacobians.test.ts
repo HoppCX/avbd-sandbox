@@ -338,7 +338,7 @@ describe('geometric stiffness', () => {
       const j = w.joints[0]!;
       // Closed joint: B's anchor on A's.
       const { anchorA, anchorB } = w.scene.joints[0]!;
-      const q = (i: number): Quat => [...w.bodies.q.slice(4 * i, 4 * i + 4)] as Quat;
+      const q = (i: number): Quat => Array.from(w.bodies.q.slice(4 * i, 4 * i + 4)) as Quat;
       w.bodies.x.set(V.sub(V.add(w.bodies.position(0), Q.rotate(q(0), anchorA)), Q.rotate(q(1), anchorB)), 3);
       const lambda = vec(10);
       j.k.fill(0);

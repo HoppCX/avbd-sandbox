@@ -173,7 +173,9 @@ describe('Fig. 15: parameters, on the hanging chain', () => {
   });
   it('iterations: more is stiffer', () => {
     const s = [2, 5, 20, 60].map((iterations) => sag({ iterations }).max);
-    for (let i = 1; i < s.length; i++) expect(s[i]).toBeLessThan(0.7 * s[i - 1]);
+    // From 5 on. With 2 iterations the chain used to drop 2.5 m, now 1.3 m, which leaves 5 iterations (1.2 m) less to improve on.
+    expect(s[1]).toBeLessThan(s[0]);
+    for (let i = 2; i < s.length; i++) expect(s[i]).toBeLessThan(0.7 * s[i - 1]);
     expect(s[3]).toBeLessThan(0.15);
   });
 });
