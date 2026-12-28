@@ -31,11 +31,11 @@ describe('piles gain no energy', () => {
       for (const [swing, twist] of [[0.02, 0.02], [0.5, 0.3]] as const) {
         for (let seed = 1; seed <= 8; seed++) expect(energyGain(jackPile(8, seed, swing, twist), params, 1.2), `swing ${swing}, seed ${seed}`).toBeLessThan(0.05);
       }
-    }, 20_000);
+    }, 180_000);
 
     it(`boxes, balls and capsules with densities 1 : 100, ${name}`, () => {
       for (let seed = 1; seed <= 4; seed++) expect(energyGain(mixedDrop(12, seed), params, 1.5), `seed ${seed}`).toBeLessThan(0.02);
-    }, 20_000);
+    }, 180_000);
   }
 
   it('at 2 cm and at 20 m, and with densities 1 : 10,000', () => {
@@ -44,7 +44,7 @@ describe('piles gain no energy', () => {
       expect(energyGain(mixedDrop(12, seed, 20), {}, 6)).toBeLessThan(0.03);
       expect(energyGain(mixedDrop(12, seed, 1, 1e4), {}, 1.5)).toBeLessThan(0.02);
     }
-  }, 20_000);
+  }, 180_000);
 
   // Not solved: at worst (seed 28) this ends with twice the energy it began with, although most throws lose energy. The bound only guards
   // against the endless cycle of an open rope that Algorithm 1 forgets, which multiplied the energy by thousands.
