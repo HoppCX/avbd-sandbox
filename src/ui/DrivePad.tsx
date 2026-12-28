@@ -34,7 +34,7 @@ export function DrivePad(): JSX.Element {
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); track(e); }}
         onPointerMove={track} onLostPointerCapture={() => report(0, 0)}
       >
-        <i style={{ transform: `translate(${at.value.x * 38}px, ${-at.value.y * 38}px)` }} />
+        <i style={{ transform: `translate(${at.value.x * 105}%, ${-at.value.y * 105}%)` }} />
       </div>}
       {keys.includes(' ') && <button type="button" class="drive-action" aria-label="Action" onPointerDown={() => press(true)} onPointerUp={() => press(false)} onPointerCancel={() => press(false)}>Act</button>}
     </div>
