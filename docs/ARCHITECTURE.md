@@ -300,6 +300,13 @@ The internal picture has the resolution of the canvas times `renderScale`, but a
 `src/render/math.ts`). With 4x antialiasing it takes about 90 bytes per pixel, or 155 with traced lighting, plus 50 MB for the shadow cascades that traced
 lighting does without. If the memory does not suffice, the renderer goes on with half the pixels and calls `Renderer.onShortage`.
 
+### Arrival of a scene
+
+`FrameInput.reveal` is the time since a world was first shown. Until `REVEAL_SECONDS` (`src/render/reveal.ts`) its pieces come down to their places in a wave
+from the ground up, while the grid is drawn and the light comes up. `wgsl/reveal.wgsl` moves the instances, springs and skin vertices as they are resolved
+for the frame, so shadows, occlusion and rays follow by themselves, no pass is added, and the bodies themselves never move. `Renderer.setWorld` takes the
+extent of the scene, which sets the order of arrival.
+
 ### Traced lighting
 
 `ViewSettings.lighting = 'traced'` replaces shadow maps and screen-space occlusion by rays (`src/render/traced.ts`, `trace-scene.ts`,

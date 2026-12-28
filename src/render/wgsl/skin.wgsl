@@ -2,6 +2,7 @@
 // Normals are accumulated in fixed point, because WGSL has no float atomics: each triangle adds its unit normal weighted by
 // the corner angle, which is independent of how the mesh was cut into triangles.
 #import "render/common"
+#import "render/reveal"
 
 struct SurfaceInfo { triangleCount: u32, hasTears: u32, _p0: u32, _p1: u32 }
 
@@ -23,7 +24,14 @@ const FIXED: f32 = 1048576.0;
 fn place(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= arrayLength(&positions)) { return; }
-  positions[i] = vec4f(mix(posesPrev[i].p.xyz, posesCurr[i].p.xyz, frame.alpha), 1.0);
+  var p = mix(posesPrev[i].p.xyz, posesCurr[i].p.xyz, frame.alpha);
+  var size = 1.0;
+  if (revealing()) {
+    let a = arrivalAt(p, 0.5);
+    p = liftedBy(p, a);
+    size = a.size;
+  }
+  positions[i] = vec4f(p, size);   // w = 0: not there yet
   for (var k = 0u; k < 3u; k++) { atomicStore(&normals[i * 4u + k], 0); }
 }
 
@@ -46,6 +54,10 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= info.triangleCount) { return; }
   let v = vec3u(triangles[t], triangles[t + 1u], triangles[t + 2u]);
   if (info.hasTears != 0u && (isBroken(tears[t]) || isBroken(tears[t + 1u]) || isBroken(tears[t + 2u]))) {
+    alive[t] = NONE; alive[t + 1u] = NONE; alive[t + 2u] = NONE;
+    return;
+  }
+  if (min(positions[v.x].w, min(positions[v.y].w, positions[v.z].w)) <= 0.0) {
     alive[t] = NONE; alive[t + 1u] = NONE; alive[t + 2u] = NONE;
     return;
   }

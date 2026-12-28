@@ -47,7 +47,7 @@ function rig(): Promise<Rig> {
 }
 
 const input = (camera: CameraState, view: Partial<ViewSettings> = {}, rest: Partial<FrameInput> = {}): FrameInput =>
-  ({ camera, alpha: 1, time: 0, view: { ...DEFAULT_VIEW, lighting: 'traced', bloom: false, ...view }, highlight: -1, lines: [], spheres: [], ...rest });
+  ({ camera, alpha: 1, time: 0, view: { ...DEFAULT_VIEW, lighting: 'traced', bloom: false, ...view }, reveal: Infinity, highlight: -1, lines: [], spheres: [], ...rest });
 
 const half = (x: number): number => {
   const e = (x >> 10) & 31, m = (x & 1023) / 1024;

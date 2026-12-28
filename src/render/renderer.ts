@@ -24,6 +24,7 @@ import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
 import { FrameTimer } from './timer.ts';
 import { TracedLighting } from './traced.ts';
+import type { Extent } from './reveal.ts';
 import { FULL_QUALITY, type FrameInput } from './types.ts';
 import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
@@ -32,6 +33,7 @@ const SHADOW_RESOLUTION = 2048;
 const MOST_PIXELS = 16_000_000;
 /** Below this, a shortage of memory has other reasons than the picture. */
 const FEWEST_PIXELS = 200_000;
+const NOWHERE: Extent = { origin: [0, 0, 0], length: 1 };
 
 interface Stages {
   instances: InstanceStage;
@@ -71,6 +73,7 @@ export class Renderer {
   /** Shadow cascades. Traced lighting has no use for their 50 MB. */
   private shadows: { map: GPUTexture; cascades: readonly GPUTextureView[] } | null = null;
   private world: RenderWorld | null = null;
+  private extent = NOWHERE;
   /** Buffers the current bind groups refer to, to notice replacements. */
   private bound: { generation: number; buffers: readonly unknown[] } | null = null;
   private last: FrameInput | null = null;
@@ -152,8 +155,10 @@ export class Renderer {
     return this.compiling;
   }
 
-  setWorld(world: RenderWorld | null): void {
+  /** `extent` (reveal.ts) sets the order in which the pieces of the scene arrive. */
+  setWorld(world: RenderWorld | null, extent: Extent = NOWHERE): void {
     this.world = world;
+    this.extent = extent;
     this.bound = null;
     if (!world) for (const stage of [this.stages.instances, this.stages.surfaces, this.stages.overlay]) stage.setWorld(null);
   }
@@ -184,7 +189,7 @@ export class Renderer {
     const groundY = this.world && this.world.groundY !== null && camera.eye[1] > this.world.groundY ? this.world.groundY : null;
     writeFrame(this.frame, input, {
       camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
-      shadowRes, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null,
+      shadowRes, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
     });
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({

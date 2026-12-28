@@ -14,6 +14,7 @@
 @group(0) @binding(8) var<storage, read_write> insts: array<Inst>;
 
 #import "render/palette"
+#import "render/reveal"
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -23,21 +24,34 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let flags = bodies[v.body].flags;
   if (v.shape == NONE || (flags & BF_DEAD) != 0u) { insts[i].bound = -1.0; return; }
 
-  let pose = blendPose(posesPrev[v.body], posesCurr[v.body], frame.alpha);
+  var pose = blendPose(posesPrev[v.body], posesCurr[v.body], frame.alpha);
   let m = materials[v.material];
   let seed = hash11(v.body * 31u + i);
+  var at = v.lp.xyz;
+  var size = 1.0;
+  if (revealing() && v.shape != SHAPE_PLANE) {
+    // Pieces of a fixed frame each come to their own place, the parts of a body together.
+    let fixed_ = (flags & BF_DYNAMIC) == 0u;
+    let home = select(pose.p.xyz, pose.p.xyz + qrot(pose.q, at), fixed_);
+    let a = arrivalAt(home, hash11(v.body * 13u + 3u));
+    if (a.size <= 0.0) { insts[i].bound = -1.0; return; }
+    if (fixed_) { pose.p = vec4f(home, 0.0); at = vec3f(0.0); }
+    pose = Pose(vec4f(liftedBy(pose.p.xyz, a), 0.0), qmul(vec4f(0.0, sin(0.5 * a.turn), 0.0, cos(0.5 * a.turn)), pose.q));
+    size = a.size;
+  }
+  let dims = v.dims.xyz * size;
   var out: Inst;
   out.q = qmul(pose.q, v.lq);
-  out.p = pose.p.xyz + qrot(pose.q, v.lp.xyz);
-  out.dims = vec4f(v.dims.xyz, seed);
+  out.p = pose.p.xyz + qrot(pose.q, at * size);
+  out.dims = vec4f(dims, seed);
   out.body = v.body;
   var shape = v.shape;
   switch v.shape {
-    case SHAPE_BOX: { out.bound = length(v.dims.xyz); }
-    case SHAPE_SPHERE: { out.bound = v.dims.x; }
-    case SHAPE_CAPSULE: { out.bound = v.dims.x + v.dims.y; }
-    case MESH_CYLINDER: { out.bound = length(v.dims.xy); }
-    case MESH_TORUS: { out.bound = v.dims.x + v.dims.y; }
+    case SHAPE_BOX: { out.bound = length(dims); }
+    case SHAPE_SPHERE: { out.bound = dims.x; }
+    case SHAPE_CAPSULE: { out.bound = dims.x + dims.y; }
+    case MESH_CYLINDER: { out.bound = length(dims.xy); }
+    case MESH_TORUS: { out.bound = dims.x + dims.y; }
     default: {
       // A plane. The level ground is drawn by ground.wgsl; any other plane becomes a thin, wide slab just below its surface.
       let n = qrot(out.q, vec3f(0.0, 1.0, 0.0));

@@ -2,6 +2,7 @@
 
 import { hexToLinear, type Rgb } from './color.ts';
 import { CASCADES, type CameraFrame, type Cascade } from './math.ts';
+import { arrivalAt, type Extent } from './reveal.ts';
 import { THEMES, voidRadiance } from './theme.ts';
 import { FULL_QUALITY, type ColorMode, type FrameInput } from './types.ts';
 import { UniformStruct } from './uniforms.ts';
@@ -30,7 +31,10 @@ export function createFrameStruct() {
     right: 'vec4f', // w = pixels per metre at one metre
     up: 'vec4f',
     forward: 'vec4f', // w = focus distance
-    focusPoint: 'vec4f',
+    focusPoint: 'vec4f', // w = metres from there that the grid reaches
+    /** Arrival of the scene, see reveal.ts. */
+    wave: 'vec4f',
+    clock: 'vec4f',
     /** Internal resolution and its inverse, then the canvas'. */
     viewport: 'vec4f',
     canvas: 'vec4f',
@@ -77,6 +81,8 @@ export interface FrameState {
   springCount: number;
   groundY: number | null;
   bvhLeaves: number;
+  /** How far the scene reaches, for its arrival. */
+  extent: Extent;
   /** Shadows come from rays this frame, so nothing needs to be drawn into the shadow maps. */
   traced?: boolean;
 }
@@ -84,6 +90,7 @@ export interface FrameState {
 export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): void {
   const { camera: cam, cascades } = s;
   const theme = THEMES[input.view.theme], light = theme.lighting, bg = voidRadiance(theme);
+  const arrival = arrivalAt(input.reveal, s.extent, cam.focus);
   const [w, h] = s.size, [cw, ch] = s.canvas;
   for (const view of [VIEW_CAMERA, VIEW_HIGHLIGHT]) {
     out.set('views', cam.viewProj, view * 16);
@@ -99,13 +106,15 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('right', [...cam.right.map((x) => x * cam.tanX), h / (2 * cam.tanY)]);
   out.set('up', [...cam.up.map((x) => x * cam.tanY), 0]);
   out.set('forward', [...cam.forward, cam.focus]);
-  out.set('focusPoint', [...input.camera.target, 0]);
+  out.set('focusPoint', [...input.camera.target, arrival.grid]);
+  out.set('wave', arrival.wave);
+  out.set('clock', arrival.clock);
   out.set('viewport', [w, h, 1 / w, 1 / h]);
   out.set('canvas', [cw, ch, 1 / cw, 1 / ch]);
   // Sample 0 of the standard 4x pattern. Assuming the pixel centre instead tilts every reconstructed point off its surface.
   out.set('depthSample', s.samples === 4 ? [0.375, 0.125] : [0.5, 0.5]);
   out.set('sun', [...light.sun, light.sunTan]);
-  out.set('sunColor', [...light.sunColor, 0]);
+  out.set('sunColor', [...light.sunColor.map((c) => c * arrival.light), 0]);
   // Data colours have to be told apart in the shade too, so the diagnostic modes get a brighter, greyer fill.
   const fill = (c: Rgb, w = 0): number[] => {
     if (input.view.colorMode === 'material') return [...c, w];

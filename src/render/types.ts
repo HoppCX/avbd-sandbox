@@ -63,6 +63,8 @@ export interface FrameInput {
   time: number;
   /** Nothing in the picture has changed since the previous frame. Traced lighting then finishes it sooner. */
   still?: boolean;
+  /** Seconds since this world was first shown. Until REVEAL_SECONDS (reveal.ts) its scene is arriving; Infinity when it is all there. */
+  reveal: number;
   view: ViewSettings;
   /** Everything at its best where absent. */
   quality?: Readonly<Quality>;

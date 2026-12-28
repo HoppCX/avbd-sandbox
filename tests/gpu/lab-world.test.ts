@@ -82,7 +82,7 @@ describe('LabWorld', () => {
     renderer.setWorld(world.render);
     renderer.resize(width, height);
     const camera = cameraState(world.lab.frame({ width, height }, []));
-    renderer.render({ camera, alpha: 1, time: 0, view: { ...DEFAULT_VIEW, renderScale: 1 }, highlight: -1, lines: [], spheres: [] });
+    renderer.render({ camera, alpha: 1, time: 0, view: { ...DEFAULT_VIEW, renderScale: 1 }, reveal: Infinity, highlight: -1, lines: [], spheres: [] });
     const pixel = await read();
     const poses = new Float32Array(await readBuffer(device, world.render.posesCurr)), per = world.scene.bodies.length / 3;
     const { viewProj } = cameraFrame(camera, width / height);

@@ -34,7 +34,9 @@ const CONTACT: f32 = 0.75;
 fn gridLines(p: vec2f, cell: f32, px: vec2f) -> f32 {
   let w = max(px, vec2f(1e-6));
   let d = abs(fract(p / cell - 0.5) - 0.5) * cell;
-  let line = saturate(1.15 - d / w) * min(vec2f(1.0), 0.0035 * cell / w + 0.55);
+  // The pen starts at the middle and draws every line outwards.
+  let drawn = saturate((frame.focusPoint.w - abs(p.x - frame.focusPoint.x) - abs(p.y - frame.focusPoint.z)) / w + 0.5);
+  let line = drawn * saturate(1.15 - d / w) * min(vec2f(1.0), 0.0035 * cell / w + 0.55);
   // Dissolve before neighbouring lines run together. Both directions at once: at grazing angles one alone would leave hatched patches.
   let keep = 1.0 - smoothstep(0.06, 0.22, max(w.x, w.y) / cell);
   return max(line.x, line.y) * keep;

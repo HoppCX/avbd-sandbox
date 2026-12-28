@@ -51,7 +51,7 @@ async function start(): Promise<void> {
       eye: [target[0] + distance * Math.sin(yaw) * Math.cos(pitch), target[1] + distance * Math.sin(pitch), target[2] + distance * Math.cos(yaw) * Math.cos(pitch)],
     };
     return {
-      camera, alpha: 1, time, still, highlight: number('highlight', -1),
+      camera, alpha: 1, time, still, reveal: number('reveal', Infinity), highlight: number('highlight', -1),
       view: {
         ...DEFAULT_VIEW, theme, lighting, colorMode: text('mode', 'material') as ColorMode, shadows: on('shadows'), ambientOcclusion: on('ao'), bloom: on('bloom'),
         antialias: on('aa'), renderScale: number('scale', 1), exposure: number('exposure', 1),

@@ -1,6 +1,7 @@
 // Springs, ropes and rods become instances too, stored after the visuals: capsules between the two anchors, or a helix for
 // soft springs whose proportions suit one. They then share culling, shadows and shading with everything else.
 #import "render/common"
+#import "render/reveal"
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> springs: array<Spring>;
@@ -18,6 +19,14 @@ fn fromUp(d: vec3f) -> vec4f {
   return normalize(vec4f(d.z, 0.0, -d.x, 1.0 + d.y));
 }
 
+/// An end follows its body while that arrives. On a fixed body, which may be thin air, it comes by itself. w = size.
+fn anchorAt(body: u32, centre: vec3f, arm: vec3f) -> vec4f {
+  let fixed_ = (bodies[body].flags & BF_DYNAMIC) == 0u;
+  let home = select(centre, centre + arm, fixed_);
+  let a = arrivalAt(home, hash11(body * 13u + 3u));
+  return vec4f(liftedBy(home, a) + select(arm * a.size, vec3f(0.0), fixed_), a.size);
+}
+
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= frame.springCount) { return; }
@@ -27,8 +36,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (hidden) { insts[at].bound = -1.0; return; }
   let a = blendPose(posesPrev[s.bodyA], posesCurr[s.bodyA], frame.alpha);
   let b = blendPose(posesPrev[s.bodyB], posesCurr[s.bodyB], frame.alpha);
-  let pa = a.p.xyz + qrot(a.q, s.rA);
-  let pb = b.p.xyz + qrot(b.q, s.rB);
+  let ra = qrot(a.q, s.rA);
+  let rb = qrot(b.q, s.rB);
+  var pa = a.p.xyz + ra;
+  var pb = b.p.xyz + rb;
+  var size = 1.0;
+  if (revealing()) {
+    let endA = anchorAt(s.bodyA, a.p.xyz, ra);
+    let endB = anchorAt(s.bodyB, b.p.xyz, rb);
+    pa = endA.xyz;
+    pb = endB.xyz;
+    size = min(endA.w, endB.w);
+    if (size <= 0.0) { insts[at].bound = -1.0; return; }
+  }
+  let radius = s.radius * size;
   let d = pb - pa;
   let len = max(length(d), 1e-6);
   let pitch = s.rest / COIL_TURNS;
@@ -37,8 +58,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var out: Inst;
   out.p = 0.5 * (pa + pb);
   out.q = fromUp(d / len);
-  out.dims = vec4f(s.radius, 0.5 * len, select(0.0, 3.2 * s.radius, coil), hash11(id.x));
-  out.bound = 0.5 * len + select(1.0, 4.2, coil) * s.radius;
+  out.dims = vec4f(radius, 0.5 * len, select(0.0, 3.2 * radius, coil), hash11(id.x));
+  out.bound = 0.5 * len + select(1.0, 4.2, coil) * radius;
   let m = materials[s.material];
   out.rg = pack2x16float(m.color.rg);
   out.be = pack2x16float(vec2f(m.color.b, m.emissive));

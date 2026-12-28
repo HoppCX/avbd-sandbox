@@ -17,7 +17,7 @@ import { deviceErrors, testCanvas, testDevice } from './helpers.ts';
 
 const CAMERA = { eye: [0, 4, 8] as Vec3, target: [0, 0.5, 0] as Vec3, up: [0, 1, 0] as Vec3, fov: 0.7 };
 const input = (view: Partial<ViewSettings> = {}, rest: Partial<FrameInput> = {}): FrameInput =>
-  ({ camera: CAMERA, alpha: 1, time: 0, view: { ...DEFAULT_VIEW, ...view }, highlight: -1, lines: [], spheres: [], ...rest });
+  ({ camera: CAMERA, alpha: 1, time: 0, view: { ...DEFAULT_VIEW, ...view }, reveal: Infinity, highlight: -1, lines: [], spheres: [], ...rest });
 
 afterEach(() => { expect(deviceErrors).toEqual([]); });
 
@@ -35,7 +35,7 @@ async function cull(source: SyntheticWorld, frameInput: FrameInput) {
   const cascades = fitCascades(camera, THEMES.day.lighting.sun, 2048);
   writeFrame(frame, frameInput, {
     camera, cascades, size: [1600, 1000], canvas: [1600, 1000], samples: 4, shadowRes: 2048,
-    visualCount: world.visualCount, springCount: world.springCount, groundY: world.groundY, bvhLeaves: 1,
+    visualCount: world.visualCount, springCount: world.springCount, groundY: world.groundY, bvhLeaves: 1, extent: { origin: [0, 0, 0], length: 1 },
   });
   const stage = await InstanceStage.create(device, uniform(frame.f), uniform(packPalette()));
   stage.setWorld(world);

@@ -5,7 +5,7 @@ import { GpuWorld } from '../gpu/world.ts';
 import { FIGURES } from '../lab/figures.ts';
 import { LAB_PANELS, LabWorld, labScene } from '../lab/index.ts';
 import * as v3 from '../math/vec.ts';
-import { Renderer } from '../render/index.ts';
+import { Renderer, extentOf } from '../render/index.ts';
 import { SCENES, defaultOptions } from '../scene/catalog.ts';
 import type { CameraState } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
@@ -247,7 +247,7 @@ export class App {
     this.tools.clear();
     const old = this.world;
     this.world = world;
-    this.renderer?.setWorld(world.render);
+    this.renderer?.setWorld(world.render, extentOf(world.scene));
     // The same moment from the same angle, but of another world.
     this.shown = '';
     old?.destroy();
@@ -349,7 +349,7 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, still: this.repeats > 0 });
+    renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, still: this.repeats > 0, reveal: Infinity });
     return true;
   }
 
