@@ -39,6 +39,9 @@ jobs:
           - { name: walk-through, run: npx vite build && node tools/e2e.mjs }
           - { name: every plate 1, run: npx vite build && node tools/tour.mjs 1/2 }
           - { name: every plate 2, run: npx vite build && node tools/tour.mjs 2/2 }
+          # Another seed in every run. It is in the log, and "node tools/monkey.mjs <seed>" repeats it.
+          - { name: monkey 1, run: "npx vite build && node tools/monkey.mjs ${{ github.run_number }}1 300 pictures" }
+          - { name: monkey 2, run: "npx vite build && node tools/monkey.mjs ${{ github.run_number }}2 300 pictures" }
     env:
       BUILT: 1
     steps:
@@ -56,3 +59,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - run: npx playwright install --only-shell chromium
       - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ${{ matrix.name }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 7
