@@ -542,7 +542,7 @@ export class App {
     // The window has moved to another screen, or the page was zoomed.
     if (window.devicePixelRatio !== this.density) this.resize();
     this.input.update(dt);
-    if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, dt));
+    if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
     this.camera.setInsets(this.insets());
     this.camera.update(dt);
     this.tools.update(dt);

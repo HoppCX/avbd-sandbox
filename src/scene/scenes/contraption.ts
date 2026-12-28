@@ -5,7 +5,7 @@ import type { SceneDef, SceneRuntime, Vec3 } from '../types.ts';
 import { FRONT, PLINTH, bellCrank, bigWheel, dominoes, jellyGate, lift, marbleRun, palette, tower, trampoline, trebuchet } from './contraption-stages.ts';
 import { countOption, floor, onAction, read } from './common.ts';
 
-const BALLS = countOption('count', 'Balls in the tower', 60, 2000, 240);
+const BALLS = countOption('count', 'Balls in the tower', 60, 3000, 400);
 
 /** The tick of the push. */
 const PUSH = 90;
@@ -49,7 +49,7 @@ export const contraption: SceneDef = {
 
     b.params({ substeps: 4, iterations: 5 });
     b.camera({ target: [0.4, 2.6, 0], distance: 17, yaw: 0.35, pitch: 0.18 });
-    b.shot({ cue: { body: marble, moved: 0.1 }, camera: { target: [-5.6, 4.5, 0], distance: 5.5, yaw: 0.25, pitch: 0.3 } });
+    b.shot({ cue: { body: marble, moved: 0.1 }, camera: { target: [-5.6, 4.5, 0], distance: 4.8, yaw: 0.25, pitch: 0.3 } });
     b.shot({ cue: { body: crank, moved: 0.05 }, camera: { target: [-2.6, 3.7, FRONT], distance: 6, yaw: -0.35, pitch: 0.2 } });
     b.shot({ cue: { body: iron, moved: 0.1 }, camera: { target: [0.5, 3.3, FRONT], distance: 8, yaw: 0.35, pitch: 0.12 } });
     b.shot({ cue: { body: passenger, moved: 2.2 }, camera: { target: [0.6, -0.1, 0], distance: 5, yaw: 0.2, pitch: 0.12 }, follow: passenger });

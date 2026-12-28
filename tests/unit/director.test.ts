@@ -20,9 +20,9 @@ function story(): SceneDesc {
 }
 const at = (first: Vec3, second: Vec3 = [5, 1, 0]): Map<number, Vec3> => new Map([[0, first], [1, second]]);
 
-function settle(director: Director, positions: Map<number, Vec3>, dt = 1 / 60): CameraDesc {
-  let view = director.update(positions, dt);
-  for (let t = 0; t < 8; t += dt) view = director.update(positions, dt);
+function settle(director: Director, positions: Map<number, Vec3>, tick = 0, dt = 1 / 60): CameraDesc {
+  let view = director.update(positions, tick, dt);
+  for (let t = 0; t < 8; t += dt) view = director.update(positions, tick, dt);
   return view;
 }
 
@@ -39,11 +39,13 @@ describe('director', () => {
 
   it('travels with a body, goes on to the next shot, and back when the scene is rewound', () => {
     const director = new Director(story());
-    const following = settle(director, at([2, 1, 0]));
+    const following = settle(director, at([2, 1, 0]), 10);
     expect(following.target).toEqual([2, 1.5, 0]);
     expect(following.distance).toBeCloseTo(close.distance);
-    expect(settle(director, at([2, 1, 0], [5, 0.5, 0])).target).toEqual(end.target);
-    expect(settle(director, at([0, 1, 0])).target).toEqual(whole.target);
+    expect(settle(director, at([2, 1, 0], [5, 0.5, 0]), 20).target).toEqual(end.target);
+    // The second body comes back to where it was, which is no reason to turn back.
+    expect(settle(director, at([2, 1, 0]), 30).target).toEqual(end.target);
+    expect(settle(director, at([0, 1, 0]), 5).target).toEqual(whole.target);
   });
 
   it('takes the same way at any frame rate and never overshoots', () => {
@@ -51,9 +53,9 @@ describe('director', () => {
     const cue = at([5, 1, 0], [5, 0.5, 0]);
     let before = 0;
     for (let i = 0; i < 60; i++) {
-      const view = slow.update(cue, 1 / 30);
-      fast.update(cue, 1 / 60);
-      expect(fast.update(cue, 1 / 60).target[0]).toBeCloseTo(view.target[0], 9);
+      const view = slow.update(cue, i, 1 / 30);
+      fast.update(cue, i, 1 / 60);
+      expect(fast.update(cue, i, 1 / 60).target[0]).toBeCloseTo(view.target[0], 9);
       expect(view.target[0]).toBeGreaterThanOrEqual(before);
       expect(view.target[0]).toBeLessThanOrEqual(5);
       before = view.target[0];

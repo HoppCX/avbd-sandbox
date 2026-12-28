@@ -369,7 +369,7 @@ export function jellyGate(b: SceneBuilder, p: Palette): { gate: number } {
 // --------------------------------------------------------------------------------------------------------------------- 6. trebuchet
 
 const SHAFT: Vec3 = [7.42, 0.98, FRONT];
-const TREBUCHET = { pivot: 2.45, long: 2.95, short: 0.95, hang: 0.5, weight: 260, stone: 14, release: 690 };
+const TREBUCHET = { pivot: 2.45, long: 2.95, short: 0.95, hang: 0.5, weight: 390, beam: 37, stone: 21, release: 1050 };
 
 /**
  * The jelly lands on a tread. It turns a shaft that runs to the back lane, where a hook has held down the arm of a trebuchet. The
@@ -377,7 +377,7 @@ const TREBUCHET = { pivot: 2.45, long: 2.95, short: 0.95, hang: 0.5, weight: 260
  */
 export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: number } {
   const world = b.anchorBody();
-  const { pivot, long, short, hang, weight: heavy, stone: load, release } = TREBUCHET;
+  const { pivot, long, short, hang, weight: heavy, beam: timber, stone: load, release } = TREBUCHET;
   const beside = 0.17, peg = 0.03, arm = 0.34;
   // The cocked angle, found from the height at which the hook ends.
   let cock = 0.6;
@@ -409,7 +409,7 @@ export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: n
   const beam = b.compound([
     plank([0, 0, 0], [half, 0.06, 0.06]),
     { ...bar([long - middle, 0, 0], [long - middle, 0, beside], peg), friction: 0 },
-  ], { at: onArm(middle), rot: aboutZ(-cock), mass: 25, friction: 0.3, material: p.latch });
+  ], { at: onArm(middle), rot: aboutZ(-cock), mass: timber, friction: 0.3, material: p.latch });
   b.hinge(world, beam, axle, [0, 0, 1]);
   const elbow = onArm(-short);
   const counterweight = b.box([0.3, 0.27, 0.2], { at: [elbow[0], elbow[1] - hang, BACK], mass: heavy, material: p.iron });
@@ -439,7 +439,7 @@ export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: n
 const TOWER = { x: -2.5, z: BACK - 0.1, storeys: 3, storey: 1.15, half: [0.66, 0.46] as const };
 const CRATE = { levels: 6, slat: 0.05, pitch: 0.15 };
 
-/** A crate full of balls on slender legs. Its slats are welded to the corner posts just firmly enough to hold the balls in. */
+/** A crate full of balls on legs so slender that a good blow topples them. Its slats are welded to the corner posts just firmly enough to hold the balls in. */
 export function tower(b: SceneBuilder, p: Palette, count: number): { post: number; balls: number[] } {
   const { x, z, storeys, storey, half: [hx, hz] } = TOWER;
   const skin = 0.0005;
@@ -447,7 +447,7 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { post: numbe
   for (let s = 0; s < storeys; s++) {
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        b.box([0.055, storey / 2, 0.055], { at: [x + sx * (hx - 0.06), y + skin + storey / 2, z + sz * (hz - 0.06)], density: 450, friction: 0.7, material: p.timber });
+        b.box([0.04, storey / 2, 0.04], { at: [x + sx * (hx - 0.05), y + skin + storey / 2, z + sz * (hz - 0.05)], density: 450, friction: 0.7, material: p.timber });
       }
     }
     y += storey + 2 * skin;
