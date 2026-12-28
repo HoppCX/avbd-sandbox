@@ -56,8 +56,10 @@ const { shaders, problems } = await withPaperGpu({}, async (open) => {
     for (const { id } of app.state.catalog.value) {
       actions.loadScene(id);
       await ready();
+      const all = thorough.includes(id);
+      if (all) app.world?.watchImpacts?.({ picture: true, report: true });
       await advance(2);
-      if (!thorough.includes(id)) continue;
+      if (!all) continue;
       for (const overlay of /** @type {const} */ (['overlayBvh', 'overlayContacts', 'overlayJoints'])) actions.setView(overlay, true);
       for (const lighting of /** @type {const} */ (['raster', 'traced'])) {
         for (const antialias of [true, false]) {
