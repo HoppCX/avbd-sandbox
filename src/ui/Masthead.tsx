@@ -27,6 +27,7 @@ export function Masthead(): JSX.Element {
         {small
           ? <MastheadTools />
           : <button type="button" class="link byline" onClick={() => void (ui.overlay.value = 'about')}>After Giles, Diaz and Yuksel, 2025</button>}
+        {!small && <a class="link byline" href="./how-it-works.html">How it works</a>}
       </div>
       {def && (
         <div class="caption" key={def.id}>

@@ -10,6 +10,7 @@ export function Unsupported({ reason }: { reason: string }): JSX.Element {
         <FallenCards />
         <p class="figure-caption"><b>Fig. 0.</b> <i>A card tower in a browser without WebGPU.</i></p>
         <p class="lead">{reason}</p>
+        <p>What does run in this browser: <a href="./how-it-works.html">How it works</a>, the method explained by ten small simulations in two dimensions, all of them yours to pull on.</p>
         <p>The simulation runs entirely on your graphics card through WebGPU, a recent web standard. There is no slower fallback, because half a million contacts are not something a processor can keep up with.</p>
         <h2>What works</h2>
         <ul>
@@ -19,7 +20,6 @@ export function Unsupported({ reason }: { reason: string }): JSX.Element {
           <li><b>Linux:</b> recent Chrome on some drivers; otherwise turn on <code>chrome://flags/#enable-unsafe-webgpu</code>.</li>
         </ul>
         <p>If your browser is on the list, check that hardware acceleration is switched on in its settings and that the graphics driver is up to date.</p>
-        <p><a href="https://graphics.cs.utah.edu/research/projects/avbd/" target="_blank" rel="noreferrer">Read about the method</a> in the meantime.</p>
       </div>
     </main>
   );

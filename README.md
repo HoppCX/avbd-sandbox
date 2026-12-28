@@ -6,7 +6,8 @@ A physics laboratory in the browser for *Augmented Vertex Block Descent*: rigid 
 with collision detection, solving and rendering on your graphics card through WebGPU. It is laid out like a plate from a journal, and most
 of its plates are the paper's own figures, running live.
 
-**[Open the sandbox](https://hoppcx.github.io/avbd-sandbox/)**
+**[Open the sandbox](https://hoppcx.github.io/avbd-sandbox/)** or read
+**[how it works](https://hoppcx.github.io/avbd-sandbox/how-it-works.html)**, ten small figures to play with, in any browser.
 
 This is an independent implementation written from the paper. It is not by the paper's authors and is not endorsed by them or their employers.
 
@@ -72,7 +73,7 @@ Not reproduced, or different on purpose:
 
 ## Browser requirements
 
-WebGPU is required; there is no fallback without it.
+WebGPU is required; there is no fallback without it. The page *How it works* does without.
 
 - Chrome or Edge 113 or later on Windows, macOS and ChromeOS; Chrome 121 or later on Android 12 and up.
 - Safari 26 or later.

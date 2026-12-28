@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Holding on: how AVBD works</title>
+    <meta name="description" content="How Augmented Vertex Block Descent keeps stacks standing and chains whole, explained with ten small simulations to play with. Runs in every browser." />
+    <meta name="theme-color" content="#f4f1ea" />
+    <meta property="og:title" content="Holding on: how Augmented Vertex Block Descent works" />
+    <meta property="og:description" content="Why stacks and chains are hard for a computer, and how a new method holds them. Ten figures to play with." />
+    <meta property="og:type" content="article" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <style>
+      /* The page colour before the stylesheet arrives, so that night readers are not flashed. */
+      html { background: #f4f1ea; color: #1c1b18; }
+      @media (prefers-color-scheme: dark) { html { background: #10172a; color: #ece7da; } }
+    </style>
+    <!-- The two faces of the first screen, asked for before the stylesheet names them. -->
+    <link rel="preload" href="/node_modules/@fontsource/libertinus-serif/files/libertinus-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource/libertinus-serif/files/libertinus-serif-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/essay/essay.css" />
+    <script type="module" src="/src/essay/main.ts"></script>
+  </head>
+  <body>
+    <header class="running-head">
+      <a href="./">AVBD Sandbox</a>
+      <button type="button" id="theme">Night</button>
+    </header>
+    <main>
+      <header class="title">
+        <h1>Holding on</h1>
+        <p>How Augmented Vertex Block Descent keeps stacks standing and chains whole, told with ten figures to play with.</p>
+      </header>
+
+      <p class="lead">A real chain does not calculate. Hang a cannonball on it and every link pulls on the next until the whole chain carries the ball. A computer that wants to show this has to find all these forces by arithmetic, and find them afresh for every picture, sixty times a second. If its time runs out first, the chain on the screen stretches like rubber, the tower sinks into the floor, or everything starts to shake and flies apart.</p>
+      <p>In 2025 Chris Giles, Elie Diaz and Cem Yuksel published a method that gets by with very little arithmetic. It is called Augmented Vertex Block Descent, AVBD for short, and this page takes it apart one idea at a time. The figures are not films. Each is a small simulation in two dimensions that your browser is calculating while you look at it, by the equations of the paper. So pull on things.</p>
+
+      <figure id="fig-opening">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="Drawing of a heavy ball on a chain beside a tower of bricks. Arrow keys pull, Enter goes to the next thing that can be pulled."></canvas></div>
+        <div class="controls">
+          <button type="button" name="again">Start over</button>
+          <button type="button" name="pause">Pause</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 1"><div><dt>Force in the top link</dt><dd><output name="force">–</output></dd></div><div><dt>Chain longer by</dt><dd><output name="stretch">–</output></dd></div></dl>
+        <figcaption><b>Figure 1.</b> <i>A ball on a chain, and a tower.</i> Every link weighs 80 grams, the ball 80 kilograms, a thousand times as much. Take hold of anything and pull.</figcaption>
+      </figure>
+
+      <h2>Everything leans on everything else</h2>
+      <p>Look at the lowest bricks of the tower. They touch only the bricks next to them, yet they carry all the others. The top link of the chain touches a single link, yet the whole ball hangs on it. What happens in one place depends on places far away, and none can be settled without the rest.</p>
+      <p>One can write all of it down as one large system of equations and solve that. The result is very accurate, but the work grows faster than the number of bodies, and large scenes become too slow to watch live. Games therefore go another way. They look at one small piece, put it right, go on to the next, and start over until the time is up. The art is to need few rounds, and that is what this page is about.</p>
+
+      <h2>One step is a search for the lowest point</h2>
+      <aside class="note"><b>Why this is Newton’s law.</b> At the lowest point the ground is level, so the slopes of the two prices cancel. One slope is mass times acceleration, the other the force at the end of the step. Force equals mass times acceleration, only found by looking downhill. Because the force is taken at the end of the step, every step swallows a little motion: let the figure run and its ball comes to rest.</aside>
+      <p>A simulation moves in small steps, usually of a sixtieth of a second. In every step the question is the same: where will the ball be at the end of it? Left alone, it would simply be carried on by its momentum and by gravity, to a place we call <math><mrow><mi>𝐲</mi></mrow></math>. But it hangs on a spring, and the spring wants to keep its length.</p>
+      <p>Now put a price on both. Being away from <math><mrow><mi>𝐲</mi></mrow></math> costs something, and more for a heavy ball than for a light one. Stretching the spring costs the energy that is then stored in it. Add the two prices up for every place where the ball could go, and you get a landscape with hills and valleys. The ball ends its step at the lowest point.</p>
+      <figure id="fig-landscape">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="Contour map of the cost of every place where the ball could go. Arrow keys move the place y to which momentum would carry it."></canvas></div>
+        <div class="controls">
+          <label class="range"><span>Spring</span><input type="range" name="spring" min="0.7" max="3.3" step="0.05" value="2" /><output name="spring"></output></label>
+          <button type="button" name="step">Take the step</button>
+          <button type="button" name="run">Run</button>
+          <button type="button" name="again">Start over</button>
+        </div>
+        <figcaption><b>Figure 2.</b> <i>The landscape of one step.</i> A ball on a spring, seen from the front. The lines join places of equal cost, like the contour lines of a hiking map. Drag the ring and the lowest point follows. A stiffer spring turns the valley into a ravine that runs in a circle. The step is a fifth of a second long here, so that there is something to see.</figcaption>
+      </figure>
+
+      <p>Written down, it is the equation on which everything else rests:</p>
+      <div class="equation"><math display="block" aria-label="The new x is the place where the squared distance from y, weighted by mass and divided by twice the time step squared, plus the energy E of x, is smallest"><mrow><msup><mi>𝐱</mi><mrow><mi>t</mi><mo>+</mo><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></msup><mo>=</mo><munder><mo movablelimits="false">argmin</mo><mi>𝐱</mi></munder><mrow><mo>(</mo><mfrac><mn>1</mn><mrow><mn>2</mn><mi mathvariant="normal">Δ</mi><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><msubsup><mrow><mo stretchy="false">‖</mo><mi>𝐱</mi><mo>−</mo><mi>𝐲</mi><mo stretchy="false">‖</mo></mrow><mi>𝐌</mi><mn>2</mn></msubsup><mo>+</mo><mi>E</mi><mrow><mo stretchy="false">(</mo><mi>𝐱</mi><mo stretchy="false">)</mo></mrow><mo>)</mo></mrow></mrow></math><span class="ref">Eq. 1</span></div>
+      <p>Of all places <math><mrow><mi>𝐱</mi></mrow></math>, take the one where two things together are smallest: the distance from <math><mrow><mi>𝐲</mi></mrow></math>, weighted by the mass <math><mrow><mi>𝐌</mi></mrow></math> and by the length <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></mrow></math> of the step, and the energy <math><mrow><mi>E</mi></mrow></math> of everything that pulls and pushes.</p>
+      <p class="see">In the sandbox: <a href="./#scene=jelly">Jelly and crates</a></p>
+
+      <h2>One body at a time</h2>
+      <p>For one ball the landscape has two directions. For two balls it has four, for a thousand it has two thousand, and to search it as a whole is the large system of equations from above. Vertex Block Descent, or VBD, the method of 2024 on which AVBD is built, does something simpler. It holds every body still except one. What remains is the small landscape of this one body, and its lowest point takes only a handful of equations: two for a ball in the plane, three for a brick that can also turn, six for a brick in space.</p>
+      <div class="equation"><math display="block" aria-label="H i times delta x i equals f i"><mrow><msub><mi>𝐇</mi><mi>i</mi></msub><mrow><mi mathvariant="normal">Δ</mi><msub><mi>𝐱</mi><mi>i</mi></msub></mrow><mo>=</mo><msub><mi>𝐟</mi><mi>i</mi></msub></mrow></math><span class="ref">Eq. 4</span></div>
+      <p>Here <math><mrow><msub><mi>𝐟</mi><mi>i</mi></msub></mrow></math> is what is left over when all forces on body <math><mrow><mi>i</mi></mrow></math> are added up, inertia included. <math><mrow><msub><mi>𝐇</mi><mi>i</mi></msub></mrow></math> says how quickly this changes when the body moves. The two together give the move <math><mrow><mrow><mi mathvariant="normal">Δ</mi><msub><mi>𝐱</mi><mi>i</mi></msub></mrow></mrow></math> after which nothing is left over.</p>
+      <p>Then it is the next body’s turn. When all have been visited once, a pass is complete and the next one begins. In Figure 3 no visit can ever raise the total cost, so this cannot get out of hand. What it can do is take a long time.</p>
+
+      <figure id="fig-relay">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="Row of beads joined by springs. Arrow keys up and down lift the left end."></canvas></div>
+        <div class="controls">
+          <fieldset><legend>Beads</legend><label class="choice"><input type="radio" name="relay-beads" value="8" /><span>8</span></label><label class="choice"><input type="radio" name="relay-beads" value="16" checked /><span>16</span></label><label class="choice"><input type="radio" name="relay-beads" value="32" /><span>32</span></label></fieldset>
+          <button type="button" name="one">One bead</button>
+          <button type="button" name="pass">One pass</button>
+          <button type="button" name="run">Run</button>
+          <button type="button" name="again">Start over</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 3"><div><dt>Passes</dt><dd><output name="passes">–</output></dd></div><div><dt>Largest error left</dt><dd><output name="error">–</output></dd></div><div><dt>Passes until 1 % is left</dt><dd><output name="need">–</output></dd></div></dl>
+        <figcaption><b>Figure 3.</b> <i>News along a chain.</i> Beads on springs, visited one after the other from left to right. Lift the ring at the left end. The dotted line is where the beads belong, the red strokes are what is still missing, and thin lines remain from passes 1, 4, 16 and 64.</figcaption>
+      </figure>
+
+      <p>The first bead goes almost half the way, because its other neighbour has not moved yet. The next goes almost half of that. News does travel along the chain, but it becomes fainter at every stop, and only many passes make it loud. Choose 32 beads instead of 16: twice the length needs nearly four times the passes.</p>
+      <p>AVBD does not abolish this limit, and the paper says so. With few passes, a force still needs several steps to get through a very long chain. What AVBD changes is what happens to the news in the meantime.</p>
+      <p class="see">In the sandbox: <a href="./#scene=bridge">Plank bridge</a>, <a href="./#scene=lab-fig4">A bridge of stiff and soft springs</a></p>
+
+      <h2>A stiff spring spoils a soft one</h2>
+      <p>Now for the case that brings VBD to its knees. Three blocks hang below each other. The upper spring is soft, the lower one a thousand times as stiff, and both are easily strong enough. Yet with five passes per step, the soft spring stretches ten times as far as it should.</p>
+
+      <figure id="fig-springs">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="Two columns of three blocks joined by a soft and a stiff spring. Arrow keys pull the lowest block."></canvas></div>
+        <div class="controls">
+          <label class="range"><span>Soft to stiff</span><input type="range" name="ratio" min="0" max="4" step="0.25" value="3" /><output name="ratio"></output></label>
+          <label class="range"><span>Passes per step</span><input type="range" name="passes" min="1" max="100" step="1" value="5" /><output name="passes"></output></label>
+          <button type="button" name="again">Let go again</button>
+        </div>
+        <figcaption><b>Figure 4.</b> <i>A stiff spring spoils a soft one.</i> The same three blocks, on the left as VBD solves them, on the right as they would really move. The top block is fixed. The red mark shows the deepest point that the middle block has reached. The paper’s Figure 2 has a ratio of 1 : 10,000; set it, and VBD drops the blocks out of the picture.</figcaption>
+      </figure>
+
+      <p>Put yourself in the place of the middle block. The soft spring asks it gently to come up. The stiff one charges dearly for every hair’s breadth, so the block stays where the lower block is. Then it is the lower block’s turn, and the same spring keeps it where the middle block is. Each holds on to the other and every move is tiny. When the passes are used up, the two have come only a small part of the way back up, and gravity takes them down again. Every single decision is right, and the sum of them is wrong.</p>
+      <p>More passes help, slowly: at a ratio of 1 : 10,000 even a hundred leave the spring far too long. And a chain or a stack is the extreme case: a link should not stretch at all, which would take a spring of infinite stiffness. If one simply enters a very large number instead, all neighbours of the link go deaf.</p>
+      <p class="see">In the sandbox: <a href="./#scene=springs">Stiff and soft springs</a>, <a href="./#scene=lab-fig2">Two springs, one stiff, one soft</a></p>
+
+      <h2>A force that is remembered</h2>
+      <p>A spring that is stretched by <math><mrow><mi>C</mi></mrow></math> pulls with the force <math><mrow><mi>k</mi><mi>C</mi></mrow></math>, its stiffness times the stretch. No stretch, no pull. A rope that is modelled as a spring can hold a weight only by giving way.</p>
+      <p>The way out comes from the mathematics of optimisation, where it is called the augmented Lagrangian. Give the rope a second number, <math><mrow><mi>λ</mi></mrow></math>, a force that it remembers. It then pulls with the sum of both, and after every pass the memory takes over what the spring had to add:</p>
+      <div class="equation"><math display="block" aria-label="The force is k C plus lambda. After the pass, lambda becomes k C plus lambda"><mrow><mrow><mi mathvariant="normal">force</mi><mo>=</mo><mi>k</mi><mi>C</mi><mo>+</mo><mi>λ</mi></mrow><mspace width="2.2em"/><mrow><mi>λ</mi><mo>←</mo><mi>k</mi><mi>C</mi><mo>+</mo><mi>λ</mi></mrow></mrow></math><span class="ref">Eqs. 9, 11</span></div>
+      <p>In the next pass the rope pulls that hard without being stretched at all, and the spring has to supply only what is still missing. From pass to pass the rope gives less, down to nothing, although <math><mrow><mi>k</mi></mrow></math> stays modest. In the end <math><mrow><mi>λ</mi></mrow></math> is exactly the force that the rope has to exert. Mathematicians call it a multiplier, and it is the force that you can read under Figure 1.</p>
+
+      <figure id="fig-hold">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="A weight on a rope, and a bar chart of the force in ten passes. Arrow keys left and right go through the passes."></canvas></div>
+        <div class="controls">
+          <fieldset><legend>The rope is</legend><label class="choice"><input type="radio" name="hold-mode" value="0" /><span>a spring</span></label><label class="choice"><input type="radio" name="hold-mode" value="1" checked /><span>a spring that remembers</span></label><label class="choice"><input type="radio" name="hold-mode" value="2" /><span>and grows stiffer</span></label></fieldset>
+          <label class="range"><span>Weight</span><input type="range" name="weight" min="20" max="180" step="5" value="100" /><output name="weight"></output></label>
+          <label class="range"><span>Stiffness</span><input type="range" name="stiffness" min="-3" max="3" step="0.25" value="0" /><output name="stiffness"></output></label>
+          <button type="button" name="again">From the first pass</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 5"><div><dt>Remembered</dt><dd><output name="remembered">–</output></dd></div><div><dt>Added by giving way</dt><dd><output name="added">–</output></dd></div></dl>
+        <figcaption><b>Figure 5.</b> <i>Who carries the weight.</i> One step in the life of a rope, pass by pass. Black is the force it remembers, red what it has to add by giving way. Slide along the bars to see the rope at each pass. How far it gives is drawn a few hundred times too large.</figcaption>
+      </figure>
+
+
+      <h2>Stiff only where it is needed</h2>
+      <p>With the multiplier, <math><mrow><mi>k</mi></mrow></math> no longer decides how far a link gives in the end, only how fast it learns. If <math><mrow><mi>k</mi></mrow></math> is small, learning takes many passes. If it is large, the neighbours go deaf again. AVBD lets every link find out for itself: as long as an error <math><mrow><mi>C</mi></mrow></math> is left, its stiffness grows in proportion.</p>
+      <div class="equation"><math display="block" aria-label="k becomes k plus beta times the size of C"><mrow><mi>k</mi><mo>←</mo><mi>k</mi><mo>+</mo><mi>β</mi><mrow><mo fence="true" stretchy="false">|</mo><mi>C</mi><mo fence="true" stretchy="false">|</mo></mrow></mrow></math><span class="ref">Eq. 12</span></div>
+      <p>A link that holds stays as it is. The number <math><mrow><mi>β</mi></mrow></math> sets the pace, and it is forgiving: the authors use 10 and report similar results for anything from 1 to 1000.</p>
+      <p>The same idea repairs the three blocks. Their stiff spring is not infinitely stiff, so it needs no multiplier. But it may start soft and grow, at most up to its true stiffness <math><mrow><msup><mi>k</mi><mo>∗</mo></msup></mrow></math>:</p>
+      <div class="equation"><math display="block" aria-label="k becomes the smaller of k star and k plus beta times the size of C"><mrow><mi>k</mi><mo>←</mo><mrow><mo lspace="0" rspace="0">min</mo><mrow><mo stretchy="false">(</mo><msup><mi>k</mi><mo>∗</mo></msup><mo>,</mo><mi>k</mi><mo>+</mo><mi>β</mi><mrow><mo fence="true" stretchy="false">|</mo><mi>C</mi><mo fence="true" stretchy="false">|</mo></mrow><mo stretchy="false">)</mo></mrow></mrow></mrow></math><span class="ref">Eq. 16</span></div>
+      <p>In the first passes both springs are now heard equally well, and news gets through.</p>
+
+      <figure id="fig-growing">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="Three columns of three blocks joined by a soft and a stiff spring. Arrow keys pull the lowest block."></canvas></div>
+        <div class="controls">
+          <label class="range"><span>Soft to stiff</span><input type="range" name="ratio" min="0" max="4" step="0.25" value="3" /><output name="ratio"></output></label>
+          <label class="range"><span>Passes per step</span><input type="range" name="passes" min="1" max="100" step="1" value="5" /><output name="passes"></output></label>
+          <button type="button" name="again">Let go again</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 6"><div><dt>Stiffness used by AVBD</dt><dd><output name="used">–</output></dd></div><div><dt>True stiffness</dt><dd><output name="true">–</output></dd></div></dl>
+        <figcaption><b>Figure 6.</b> <i>The three blocks again.</i> VBD, AVBD and the exact solution, with the same number of passes for the first two. The curve shows how stiff AVBD makes the stiff spring as time goes on.</figcaption>
+      </figure>
+
+      <p>The curve holds a small surprise. The stiff spring never gets near its true stiffness, because it does not have to: long before, it is stiff enough that nobody could see it stretch.</p>
+      <p class="see">In the sandbox: <a href="./#scene=flag">Flag on a bending pole</a>, <a href="./#scene=lab-fig15-beta">Parameter test: β</a></p>
+
+      <h2>Nothing is forgotten overnight</h2>
+      <aside class="note"><b>The other factor,</b> <math><mrow><mi>α</mi></mrow></math> in Eq. 19, is 0.95 in the paper. Where a step begins with an error left over from the last one, only a twentieth of it is corrected at once. The whole correction in a single step would be a blow, and the energy of many such blows is what makes simulations explode.</aside>
+      <p>In a sixtieth of a second little changes. The forces that held the chain in the last picture are nearly those that will hold it in the next. AVBD therefore starts every step with almost everything it learned in the last one:</p>
+      <div class="equation"><math display="block" aria-label="At the start of a step, lambda becomes alpha gamma lambda, and k becomes the larger of k start and gamma k"><mrow><mrow><mi>λ</mi><mo>←</mo><mi>α</mi><mi>γ</mi><mi>λ</mi></mrow><mspace width="2.2em"/><mrow><mi>k</mi><mo>←</mo><mrow><mo lspace="0" rspace="0">max</mo><mrow><mo stretchy="false">(</mo><msub><mi>k</mi><mi mathvariant="normal">start</mi></msub><mo>,</mo><mi>γ</mi><mi>k</mi><mo stretchy="false">)</mo></mrow></mrow></mrow></mrow></math><span class="ref">Eq. 19</span></div>
+      <p>The factor <math><mrow><mi>γ</mi></mrow></math> is 0.99. It is not 1, because then the stiffness could only ever grow, and a link that once caught a falling ball would stay stiff for good.</p>
+      <figure id="fig-memory">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="A chain with a weight, and for each link a bar for the remembered force and one for the stiffness. Arrow keys pull, Enter goes to the next thing that can be pulled."></canvas></div>
+        <div class="controls">
+          <fieldset><legend>Kept from step to step, γ</legend><label class="choice"><input type="radio" name="memory-gamma" value="0" /><span>nothing</span></label><label class="choice"><input type="radio" name="memory-gamma" value="0.5" /><span>0.5</span></label><label class="choice"><input type="radio" name="memory-gamma" value="0.9" /><span>0.9</span></label><label class="choice"><input type="radio" name="memory-gamma" value="0.99" checked /><span>0.99</span></label></fieldset>
+          <label class="range"><span>Weight on</span><input type="range" name="hangs" min="1" max="10" step="1" value="6" /><output name="hangs"></output></label>
+          <button type="button" name="again">Start over</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 7"><div><dt>Chain longer by</dt><dd><output name="stretch">–</output></dd></div><div><dt>Force in the top link</dt><dd><output name="force">–</output></dd></div></dl>
+        <figcaption><b>Figure 7.</b> <i>What a chain remembers.</i> Ten links of 200 grams and a weight of 5 kilograms. The bars show, link by link, the force it has learned and the stiffness it has grown. Hang the weight on another link and watch the lesson being unlearned below it.</figcaption>
+      </figure>
+
+      <p>Set the memory to nothing and the chain has to learn the weight anew in every step. Ten passes are not enough for that, and it sags. With the memory switched on, the passes of all steps work on the same lesson, and the chain comes back up.</p>
+      <p class="see">In the sandbox: <a href="./#scene=pendulum">Heavy pendulum</a>, <a href="./#scene=lab-fig15-gamma">Parameter test: γ</a></p>
+
+      <h2>Many hands at once</h2>
+      <p>Two bodies that do not touch do not care about each other’s next move, so nothing speaks against solving them at the same time. A graphics card has thousands of small arithmetic units that wait for such work. What is needed is a plan: give each body a colour that no neighbour has, solve all bodies of the first colour at once, then all of the second, and so on.</p>
+
+      <figure id="fig-colors">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="A pile of numbered discs in a box. Arrow keys pull, Enter goes to the next thing that can be pulled."></canvas></div>
+        <div class="controls">
+          <button type="button" name="rounds">Play one pass</button>
+          <button type="button" name="again">Pour again</button>
+          <button type="button" name="pause">Pause</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 8"><div><dt>Bodies</dt><dd><output name="bodies">–</output></dd></div><div><dt>Contacts</dt><dd><output name="contacts">–</output></dd></div><div><dt>Rounds, body by body</dt><dd><output name="rounds">–</output></dd></div><div><dt>Rounds, contact by contact</dt><dd><output name="dual">–</output></dd></div></dl>
+        <figcaption><b>Figure 8.</b> <i>A few rounds instead of forty-four.</i> Every disc has a number that none of the discs it touches has. All ones move at the same time, then all twos, and so on. Stir the pile, and the numbers are given out anew.</figcaption>
+      </figure>
+
+      <p>How many colours it takes depends on how many neighbours a body has, not on how many bodies there are. A larger pile makes the rounds longer, not more numerous, and a graphics card is made for long rounds.</p>
+      <p>Older methods go through the contacts instead of the bodies, and there it is the contacts that need colours. That takes more of them, because a disc with six contacts already needs six. The last number under the figure counts them.</p>
+      <p class="see">In the sandbox: <a href="./#scene=avalanche">Hopper</a>, <a href="./#scene=piles">Rows of pyramids</a></p>
+
+      <h2>Touching and sliding</h2>
+      <p>A table is a rope that can only push. If it could also pull, nobody could lift a cup from it. So the multiplier of a contact gets a bound: it may not fall below zero. Friction is a second multiplier, along the surface, and its bound depends on the first. It may be at most <math><mrow><mi>μ</mi></mrow></math> times as large as the push.</p>
+      <div class="equation"><math display="block" aria-label="Lambda n is at least zero. The size of lambda t is at most mu times lambda n"><mrow><mrow><msub><mi>λ</mi><mi mathvariant="normal">n</mi></msub><mo>≥</mo><mn>0</mn></mrow><mspace width="2.2em"/><mrow><mrow><mo fence="true" stretchy="false">|</mo><msub><mi>λ</mi><mi mathvariant="normal">t</mi></msub><mo fence="true" stretchy="false">|</mo></mrow><mo>≤</mo><mi>μ</mi><msub><mi>λ</mi><mi mathvariant="normal">n</mi></msub></mrow></mrow></math><span class="ref">Sec. 3.3</span></div>
+      <p>That is all. After every calculation the numbers are cut off at their bounds. As long as the friction that is needed lies within them, the block stays where it is, not nearly but really. Beyond that, it slides.</p>
+
+      <figure id="fig-slope">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="A block on a slope with the forces on it. Arrow keys up and down tilt the slope."></canvas></div>
+        <div class="controls">
+          <label class="range"><span>Friction μ</span><input type="range" name="mu" min="0" max="1" step="0.05" value="0.5" /><output name="mu"></output></label>
+          <button type="button" name="again">Put it back</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 9"><div><dt>Friction</dt><dd><output name="friction">–</output></dd></div><div><dt>Most it can be</dt><dd><output name="most">–</output></dd></div><div class="wide"><dt class="visually-hidden">Result</dt><dd><output name="verdict"></output></dd></div></dl>
+        <figcaption><b>Figure 9.</b> <i>The cone of friction.</i> Drag the ring to tilt the slope. The red arrow is the force of the ground on the block, the sum of the two grey ones. The method cuts it off at the edge of the cone; once it is there, the block slides.</figcaption>
+      </figure>
+
+      <p class="see">In the sandbox: <a href="./#scene=friction">Friction ramp</a>, <a href="./#scene=cards">Card tower</a>, <a href="./#scene=arch">Masonry arch</a></p>
+
+      <h2>Now take it apart</h2>
+      <p>These were all the parts. In the last figure they work together on the two things that began this page, a stack and a chain, and each has a switch.</p>
+
+      <figure id="fig-apart">
+        <div class="stage"><canvas tabindex="0" role="application" aria-label="A stack of boxes that grow towards the top, and a heavy ball on a chain. Arrow keys pull, Enter goes to the next thing that can be pulled."></canvas></div>
+        <div class="controls">
+          <fieldset class="switches"><legend>Parts</legend><label class="check"><input type="checkbox" name="multiplier" checked /><i></i><span>Remember the force, λ</span></label><label class="check"><input type="checkbox" name="growth" checked /><i></i><span>Let the stiffness grow</span></label><label class="check"><input type="checkbox" name="warm" checked /><i></i><span>Keep both for the next step</span></label><label class="check"><input type="checkbox" name="weigh" checked /><i></i><span>Weigh the load first</span></label></fieldset>
+          <label class="range"><span>Passes per step</span><input type="range" name="passes" min="1" max="20" step="1" value="5" /><output name="passes"></output></label>
+          <button type="button" name="again">Start over</button>
+          <button type="button" name="pause">Pause</button>
+        </div>
+        <dl class="facts" aria-label="Measured in figure 10"><div><dt>Chain longer by</dt><dd><output name="stretch">–</output></dd></div><div><dt>Top box sunk by</dt><dd><output name="sunk">–</output></dd></div></dl>
+        <figcaption><b>Figure 10.</b> <i>The method with switches.</i> On the left four boxes, each 1.7 times as large as the one below, so that the smallest carries almost 150 times its own weight. On the right a ball a thousand times as heavy as a link. Take the parts away one by one.</figcaption>
+      </figure>
+
+      <aside class="note"><b>Whose idea is what?</b> The first three switches are the paper. It starts all links at one stiffness for the whole scene. Weighing the load first is an addition of this sandbox. So are units of stiffness that suit the masses, and an α of 0.99 for contacts.</aside>
+      <ul class="tries">
+        <li><b>Forget the force.</b> Without <math><mrow><mi>λ</mi></mrow></math> only springs are left. The chain sags and the boxes sink into each other until the springs are squeezed hard enough.</li>
+        <li><b>Forget everything between steps.</b> Now five passes have to do all the work, every time anew. Give it twenty and it nearly manages.</li>
+        <li><b>Stop the stiffness from growing.</b> Nothing much happens, because this sandbox makes a good first guess: before it starts, it adds up the masses that hang on each link. Switch that off as well, and the chain cannot carry the ball any more.</li>
+      </ul>
+      <h2>What it buys</h2>
+      <p>A pass of AVBD is not cheaper than one of its rivals. It wins because it needs fewer. The authors let a ball crash into 110,000 blocks and gave each method as many passes as it needed to keep the piles from collapsing under their own weight:</p>
+      <table>
+        <caption>Time to solve one picture, on an NVIDIA RTX 4090. From Table 1 of the paper.</caption>
+        <thead><tr><th scope="col">Method</th><th scope="col">Passes</th><th scope="col">Time</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">AVBD</th><td>4</td><td>3.5 ms</td></tr>
+          <tr><th scope="row">VBD</th><td>15</td><td>10.8 ms</td></tr>
+          <tr><th scope="row">Sequential impulse</th><td>15</td><td>14.1 ms</td></tr>
+          <tr><th scope="row">XPBD</th><td>6 substeps</td><td>19.5 ms</td></tr>
+        </tbody>
+      </table>
+      <p>It has limits, too. News still travels only so far in one pass, and every step still swallows a little motion. But a ball a thousand times as heavy as the links that carry it, or fifty thousand times, is no longer a special case.</p>
+      <p>All of this runs in the sandbox in three dimensions, with thousands of bodies, on your own graphics card. Throw something.</p>
+      <p id="no-webgpu" class="note" hidden><b>Not in this browser, though.</b> The sandbox needs WebGPU. Current versions of Chrome, Edge and Safari have it, and so has Firefox on Windows and on newer Macs.</p>
+      <ul class="plates">
+        <li><a href="./#scene=wall"><img src="./plates/wall.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Breakable wall</span></a></li>
+        <li><a href="./#scene=pendulum"><img src="./plates/pendulum.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Heavy pendulum</span></a></li>
+        <li><a href="./#scene=stack"><img src="./plates/stack.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Growing stack</span></a></li>
+        <li><a href="./#scene=cards"><img src="./plates/cards.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Card tower</span></a></li>
+        <li><a href="./#scene=chainmail"><img src="./plates/chainmail.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Chain mail</span></a></li>
+        <li><a href="./#scene=pile"><img src="./plates/pile.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Ring wall</span></a></li>
+      </ul>
+      <p><a class="open" href="./">Open the sandbox</a></p>
+
+      <footer>
+        <p>The method is the work of Chris Giles, Elie Diaz and Cem Yuksel: <i>Augmented Vertex Block Descent</i>, ACM Transactions on Graphics 44, 4, Article 90 (2025), <a href="https://doi.org/10.1145/3731195">doi:10.1145/3731195</a>. They have a <a href="https://graphics.cs.utah.edu/research/projects/avbd/">project page</a> with films. Equation and section numbers on this page are those of the paper. It builds on <i>Vertex Block Descent</i> by Anka He Chen, Ziheng Liu, Yin Yang and Cem Yuksel (2024).</p>
+        <p>This page is independent of the authors, and any mistakes in it are its own. With the keyboard, Tab leads to a figure, the arrow keys pull, and Enter goes to the next thing that can be pulled.</p>
+      </footer>
+    </main>
+  </body>
+</html>

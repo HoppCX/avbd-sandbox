@@ -15,7 +15,14 @@ const notices: Plugin = {
 // Relative base: the same build works on GitHub Pages (any owner or path) and from a plain file server.
 export default defineConfig({
   base: './',
-  build: { target: 'es2023', chunkSizeWarningLimit: 1200 },
+  build: {
+    target: 'es2023',
+    chunkSizeWarningLimit: 1200,
+    // Two pages: the sandbox, and the article, which shares no script with it and needs no WebGPU.
+    // The polyfill would be the one file they share, one more request for each; every browser that can run them has modulepreload.
+    modulePreload: { polyfill: false },
+    rolldownOptions: { input: ['index.html', 'how-it-works.html'] },
+  },
   server: { host: '127.0.0.1' },
   plugins: [notices],
 });

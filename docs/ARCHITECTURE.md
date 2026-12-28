@@ -28,6 +28,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/render/*` | WebGPU renderer |
 | `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
 | `src/audio/*` | Sound: the synthesiser and what it is told of the world |
+| `how-it-works.html`, `src/essay/*` | The article: plain HTML, ten canvas figures and a 2D AVBD of their own (`solver.ts`). Shares no script with the sandbox |
 | `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
 | `tests/unit`, `tests/gpu` | Node tests; in-browser WebGPU tests (SwiftShader when there is no GPU) |
 

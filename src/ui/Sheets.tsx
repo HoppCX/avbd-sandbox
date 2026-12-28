@@ -46,7 +46,7 @@ export function HelpSheet(): JSX.Element {
             ))}
           </section>
         </div>
-        <p class="sheet-foot"><button type="button" class="link" onClick={() => void (state.ui.overlay.value = 'about')}>What is this?</button></p>
+        <p class="sheet-foot"><button type="button" class="link" onClick={() => void (state.ui.overlay.value = 'about')}>What is this?</button> <a class="link" href="./how-it-works.html">How does it work?</a></p>
       </div>
     </Modal>
   );
@@ -70,6 +70,7 @@ export function AboutSheet(): JSX.Element {
           better with every pass and remembered from one frame to the next. That is why a chain can carry a ball fifty thousand times heavier
           than its links without stretching, in only a few passes.
         </p>
+        <p><a href="./how-it-works.html">How it works</a>, step by step, in ten figures to play with.</p>
         <div class="display"><BlockSolve /><span class="ref">l. 20</span></div>
         <h3>Credit</h3>
         <p>
