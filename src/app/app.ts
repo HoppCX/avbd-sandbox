@@ -71,6 +71,8 @@ export class App {
   /** Bumped by every load; whoever finds it changed after an await has been overtaken. */
   private loads = 0;
   private restartedAt = -Infinity;
+  /** The scene that is being loaded. */
+  private wanted: Request | null = null;
   private tickCount = 0;
   private readoutAge = 0;
   /** Seconds for which contacts have been dropped. */
@@ -211,7 +213,8 @@ export class App {
     // Lost once more meanwhile: that recovery has taken over.
     if (!this.gpu) return;
     this.loop.start();
-    if (this.request) await this.load(this.request, this.camera.describe());
+    const request = this.wanted ?? this.request;
+    if (request) await this.load(request, request === this.request ? this.camera.describe() : null);
     this.state.notice.value = { text: 'The graphics device was lost. The scene has been started again.', tone: 'warning' };
   }
 
@@ -235,7 +238,8 @@ export class App {
   /** Builds a scene and swaps it in when it is ready; the old one keeps running until then. */
   private async load(request: Request, camera: CameraDesc | null = null): Promise<void> {
     const { gpu, state } = this;
-    if (!gpu) return;
+    this.wanted = request;
+    if (!gpu) return; // recover() will ask for it again
     const ticket = ++this.loads;
     const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
     state.loading.value = { label: `Setting up ${request.def.title.toLowerCase()}`, progress: null };
@@ -259,6 +263,7 @@ export class App {
       }
     } catch (e) {
       if (stale()) return;
+      this.wanted = null;
       console.error(e);
       state.loading.value = null;
       state.notice.value = { text: e instanceof Error ? e.message : 'The scene could not be loaded.', tone: 'warning' };
@@ -270,6 +275,7 @@ export class App {
     }
     const sameScene = this.request?.def === request.def && this.world !== null;
     this.request = request;
+    this.wanted = null;
     this.tools.clear();
     const old = this.world;
     this.world = world;

@@ -29,6 +29,25 @@ const fails = async (page, reason) => {
 
 /** @type {[string, (page: Page) => Promise<void>][]} */
 const CASES = [
+  ['a device lost before the first scene is replaced', async (page) => {
+    for (const after of [0, 30, 300]) {
+      await page.addInitScript((after) => {
+        const { gpu } = navigator, real = gpu.requestAdapter;
+        gpu.requestAdapter = async (options) => {
+          gpu.requestAdapter = real;
+          const adapter = await real(options), { requestDevice } = /** @type {GPUAdapter} */ (adapter);
+          return Object.assign(/** @type {any} */ (adapter), { requestDevice: async () => {
+            const device = /** @type {any} */ (await requestDevice());
+            setTimeout(() => device.lose('unknown', 'taken away'), after);
+            return device;
+          } });
+        };
+      }, after);
+      await page.reload();
+      await page.waitForFunction(() => window.__avbd);
+      await runs(page);
+    }
+  }],
   ['a lost device is replaced', async (page) => { await runs(page); await lose(page); await devices(page, 2); await runs(page); }],
   ['a device lost twice in a row is given up', async (page) => {
     await runs(page);
