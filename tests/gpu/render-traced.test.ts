@@ -280,7 +280,7 @@ describe('traced lighting', () => {
     const points = Array.from({ length: 60 }, (_, i): Vec3 => [-1.5 + i * 0.05, 0, 0.1]);
     const before = points.map(raster);
     expect(r.renderer.debug.traced).toBeNull();
-    expect(r.renderer.settleFrames).toBe(2);
+    expect(r.renderer.settleFrames).toBe(8);
 
     world.bvh = null;
     r.renderer.render(input(ABOVE));

@@ -6,6 +6,7 @@ import { compiled } from '../../src/gpu/compile.ts';
 import { packPalette } from '../../src/render/color.ts';
 import { VIEWS, createFrameStruct, writeFrame } from '../../src/render/frame.ts';
 import { BUCKETS, FIRST_BUCKET } from '../../src/render/geometry.ts';
+import { REVEAL_SECONDS } from '../../src/render/reveal.ts';
 import { InstanceStage } from '../../src/render/instances.ts';
 import { cameraFrame, dot, fitCascades, transformPoint } from '../../src/render/math.ts';
 import { Renderer } from '../../src/render/renderer.ts';
@@ -154,6 +155,21 @@ describe('resolve and cull', () => {
     expect([0, 1].map((i) => u[i * 16 + 14]! & 255)).toEqual([2, 6]);
     expect([f[2 * 16 + 3], f[3 * 16 + 3]]).toEqual([-1, -1]);
     expect(SPRING.radius).toBe(14); expect(SF.BROKEN).toBe(256);
+  });
+
+  test('a scene arrives from nothing and ends exactly on its poses', async () => {
+    const w = new SyntheticWorld(), m = w.material('#888888');
+    const low = w.box([0.2, 0.1, 0.1], m, [0, 0.1, 0]), high = w.box([0.2, 0.1, 0.1], m, [0, 0.9, 0], axisAngle([0, 1, 0], 1));
+    w.add({ type: 'torus', radius: 0.3, tube: 0.05 }, m, [0.5, 0.5, 0], undefined, 0);
+    w.spring(low, high, 0.05, m);
+    const at = async (reveal: number): Promise<Float32Array> => (await cull(w, input({}, { reveal }))).f.slice(0, 4 * 16);
+    const there = await at(Infinity);
+    expect(Array.from(await at(REVEAL_SECONDS))).toEqual(Array.from(there));
+    const start = await at(0), middle = await at(0.45 * REVEAL_SECONDS);
+    for (let i = 0; i < 4; i++) expect(start[i * 16 + 3]).toBe(-1);
+    // Bounding radii: the lower box is further on its way than the upper one, and both come from above.
+    expect(middle[3]! / there[3]!).toBeGreaterThan(middle[16 + 3]! / there[16 + 3]!);
+    expect(middle[1]!).toBeGreaterThan(there[1]!);
   });
 
   test('the level ground plane is left to the ground shader, a tilted one is drawn', async () => {
