@@ -1,4 +1,4 @@
-// A chain reaction. One push on a marble sets off seven stages, each by weight, contact and joints alone.
+// A chain reaction. One push on a marble sets off eight stages, by weight, contact and joints alone.
 
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef, SceneRuntime, Vec3 } from '../types.ts';
@@ -14,7 +14,7 @@ export const contraption: SceneDef = {
   id: 'contraption',
   title: 'Chain reaction',
   category: 'machines',
-  caption: 'A marble topples a slab five hundred times its first domino\u2019s weight, iron lifts a ball, a jelly fires a trebuchet. Nothing is scripted after the first push.',
+  caption: 'One push on a marble, and eight stages set each other off until a trebuchet brings down a crate of balls. On the way, chain links of 150 grams carry 120 kilograms of iron.',
   hint: 'The marble is pushed after a second and a half, or with Space. Take anything out of the machine and see where it stops.',
   keys: [' '],
   options: [BALLS],

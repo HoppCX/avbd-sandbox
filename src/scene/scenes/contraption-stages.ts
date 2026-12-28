@@ -151,7 +151,7 @@ export function bellCrank(b: SceneBuilder, p: Palette): { crank: number } {
 const DOMINOES = { count: 14, first: 0.22, growth: 1.135, x: CRANK[0] + 0.17 };
 const DECK_END = -0.3;
 
-/** Each slab is an eighth larger than the one before, so that the last weighs five hundred times as much as the first. */
+/** Each slab is an eighth larger than the one before, so that the last weighs a hundred and forty times as much as the first. */
 export function dominoes(b: SceneBuilder, p: Palette): void {
   const left = CRANK[0] - 0.2;
   b.box([(DECK_END - left) / 2, 0.05, 0.42], { at: [(DECK_END + left) / 2, DECK - 0.05, FRONT], motion: 'static', friction: 0.8, material: p.timber });
