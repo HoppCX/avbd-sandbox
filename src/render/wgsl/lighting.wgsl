@@ -1,6 +1,7 @@
 // One large key light, a soft hemispheric studio around it, and light bounced up from the ground.
 
 @group(2) @binding(0) var visibility: texture_2d<f32>;   // r = key light, g = ambient occlusion, b = view depth, a = packed normal or 0
+@group(2) @binding(1) var bounced: texture_2d<f32>;     // light sent by what is near, see visibility.wgsl
 
 struct Surface {
   pos: vec3f,
@@ -10,7 +11,12 @@ struct Surface {
   metalness: f32,
   emissive: f32,
   thin: f32,      // 0 solid .. 1 lets light through from behind (cloth)
+  jelly: f32,     // 0 solid .. 1 light wanders through the body and comes out all over
 }
+
+/// What reaches a point: shares of the key light and of the sky, and the light its neighbours send.
+/// `doubt` is above zero where none of the pixels around belongs to the same surface.
+struct Light { key: f32, open: f32, near: vec3f, doubt: f32 }
 
 /// How badly an entry of the visibility texture fits a fragment. Up to one, it is taken for the same surface.
 fn misfit(entry: vec4f, depth: f32, slack: f32, n: vec3f) -> f32 {
@@ -21,21 +27,27 @@ fn misfit(entry: vec4f, depth: f32, slack: f32, n: vec3f) -> f32 {
 
 /// The visibility texture is computed once per pixel, from one depth sample. A fragment on a silhouette or in a crack may belong to
 /// another surface than that sample, so take the neighbour whose depth and normal agree best.
-fn visibilityAt(pixel: vec2f, depth: f32, slope: f32, n: vec3f) -> vec2f {
+fn visibilityAt(pixel: vec2f, depth: f32, slope: f32, n: vec3f) -> Light {
   let at = vec2i(pixel);
   let top = vec2i(frame.viewport.xy) - 1;
   let slack = slope + 0.004 * depth;
   var best = textureLoad(visibility, at, 0);
+  var from_ = at;
   var error = misfit(best, depth, slack, n);
   if (error > 1.0) {
-    for (var i = 0; i < 4; i++) {
-      let o = vec2i(select(0, 1 - i, i == 0 || i == 2), select(0, 2 - i, i == 1 || i == 3));
-      let v = textureLoad(visibility, clamp(at + o, vec2i(0), top), 0);
+    // The four next to it, then the four behind those.
+    for (var i = 0; i < 8 && (i < 4 || error > 1.0); i++) {
+      let k = i & 3;
+      let o = vec2i(select(0, 1 - k, k == 0 || k == 2), select(0, 2 - k, k == 1 || k == 3)) * (1 + i / 4);
+      let there = clamp(at + o, vec2i(0), top);
+      let v = textureLoad(visibility, there, 0);
       let e = misfit(v, depth, slack, n);
-      if (e < error) { error = e; best = v; }
+      if (e < error) { error = e; best = v; from_ = there; }
     }
   }
-  return best.rg;
+  if ((frame.flags & FF_BOUNCE) == 0u) { return Light(best.r, best.g, vec3f(0.0), saturate(error - 1.0)); }
+  let root = textureLoad(bounced, from_, 0).rgb * 2.0 - 1.0;
+  return Light(best.r, best.g, root * abs(root), saturate(error - 1.0));
 }
 
 /// Backdrop: constant below the horizon, so the ground can fade into it without a seam.
@@ -59,12 +71,15 @@ fn ambientFrom(n: vec3f) -> vec3f {
   return mix(below, frame.sky.rgb, smoothstep(-0.35, 1.0, up)) + frame.sky.rgb * (frame.side.w * toCounter * toCounter * toCounter);
 }
 
-/// What a glossy surface sees: the ambient studio plus a long overhead softbox opposite the key, blurred by roughness.
+/// What a glossy surface sees: the ambient studio with a dark band along the horizon, which gives polished things their contours, and a long
+/// overhead softbox opposite the key, all blurred by roughness.
 fn studio(r: vec3f, roughness: f32) -> vec3f {
   let across = normalize(vec3f(-frame.sun.x, 0.9, -frame.sun.z));
   let spread = mix(0.05, 0.9, roughness);
   let box = smoothstep(0.78 - spread, 0.86 + 0.5 * spread, dot(r, across)) * (1.0 - 0.6 * roughness);
-  return ambientFrom(r) + frame.sky.rgb * box * 1.6;
+  let shine = (1.0 - roughness) * (1.0 - roughness);
+  let band = 1.0 - 0.6 * shine * exp(-pow((r.y + 0.04) / (0.09 + 0.5 * roughness), 2.0));
+  return ambientFrom(r) * band + frame.sky.rgb * box * 1.6;
 }
 
 /// Split-sum environment BRDF, analytic fit by Karis (2014).
@@ -75,15 +90,16 @@ fn environmentBrdf(f0: vec3f, roughness: f32, nv: f32) -> vec3f {
   return f0 * ab.x + ab.y;
 }
 
-/// Light bounced between nearby surfaces brightens and tints occluded areas. Jimenez et al. (2016).
+/// Stands in for the light between nearby surfaces where it has not been gathered: brightens and tints occluded areas. Jimenez et al. (2016).
 fn multiBounce(ao: f32, albedo: vec3f) -> vec3f {
+  if ((frame.flags & FF_BOUNCE) != 0u) { return vec3f(ao); }
   let a = 2.0404 * albedo - 0.3324;
   let b = -4.7951 * albedo + 0.6417;
   let c = 2.7552 * albedo + 0.6903;
   return max(vec3f(ao), ((ao * a + b) * ao + c) * ao);
 }
 
-fn shade(s: Surface, vis: vec2f) -> vec3f {
+fn shade(s: Surface, vis: Light) -> vec3f {
   let v = normalize(frame.eye.xyz - s.pos);
   let l = frame.sun.xyz;
   let nv = max(abs(dot(s.n, v)), 1e-3);
@@ -103,16 +119,23 @@ fn shade(s: Surface, vis: vec2f) -> vec3f {
   let f90 = max(vec3f(1.0 - s.roughness), f0);
   let f = f0 + (f90 - f0) * pow(1.0 - saturate(dot(v, h)), 5.0);
   // sunColor is the radiance of a white matte surface, so irradiance is pi times that.
-  let key = frame.sunColor.rgb * (vis.x * mix(1.0, vis.y, 0.25));
+  let key = frame.sunColor.rgb * (vis.key * mix(1.0, vis.open, 0.25));
   var color = key * lit * (diffuse + min(d * g * f * PI, vec3f(4.0)));
 
   let through = saturate(-nl) * 0.42 * s.thin;
   color += key * through * diffuse * mix(vec3f(1.0), s.albedo + 0.35, 0.5);
 
-  let ao = multiBounce(vis.y, diffuse);
-  color += ambientFrom(s.n) * diffuse * ao;
+  if (s.jelly > 0.0) {
+    // What entered on the lit side has crossed the body: little of it, and deeper in colour, where the body is thick, more towards its outline and
+    // where the eye looks towards the light.
+    let across = saturate(0.6 - 0.6 * nl) * mix(0.5, 1.3, pow(1.0 - nv, 2.0)) + 0.6 * pow(saturate(dot(v, -l)), 3.0);
+    color += frame.sunColor.rgb * s.jelly * across * vis.open * 0.55 * s.albedo * mix(s.albedo, vec3f(1.0), 0.25);
+  }
+
+  let ao = multiBounce(vis.open, diffuse);
+  color += (ambientFrom(s.n) * ao + vis.near) * diffuse;
   let r = reflect(-v, s.n);
-  let specAo = saturate(pow(nv + vis.y, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + vis.y);
+  let specAo = saturate(pow(nv + vis.open, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + vis.open);
   color += studio(r, s.roughness) * environmentBrdf(f0, s.roughness, nv) * specAo;
   return color + s.albedo * s.emissive;
 }

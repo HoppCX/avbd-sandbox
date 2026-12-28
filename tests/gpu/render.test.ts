@@ -36,7 +36,7 @@ async function cull(source: SyntheticWorld, frameInput: FrameInput) {
   const cascades = fitCascades(camera, THEMES.day.lighting.sun, 2048);
   writeFrame(frame, frameInput, {
     camera, cascades, size: [1600, 1000], canvas: [1600, 1000], samples: 4, shadowRes: 2048,
-    visualCount: world.visualCount, springCount: world.springCount, groundY: world.groundY, bvhLeaves: 1, extent: { origin: [0, 0, 0], length: 1 },
+    visualCount: world.visualCount, springCount: world.springCount, groundY: world.groundY, bvhLeaves: 1, extent: { origin: [0, 0, 0], length: 1, radius: 1 },
   });
   const stage = InstanceStage.create(device, uniform(frame.f), uniform(packPalette()));
   await compiled(device);

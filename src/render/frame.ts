@@ -2,7 +2,7 @@
 
 import { hexToLinear, type Rgb } from './color.ts';
 import { CASCADES, type CameraFrame, type Cascade } from './math.ts';
-import { arrivalAt, type Extent } from './reveal.ts';
+import { arrivalAt, remainder, type Extent } from './reveal.ts';
 import { THEMES, voidRadiance } from './theme.ts';
 import { FULL_QUALITY, type ColorMode, type FrameInput } from './types.ts';
 import { UniformStruct } from './uniforms.ts';
@@ -15,7 +15,7 @@ export const VIEWS = 2 + CASCADES;
 
 const COLOR_MODES: Record<ColorMode, number> = { material: 0, 'solver-color': 1, speed: 2, load: 3, error: 4 };
 
-export const FF = { SHADOWS: 1, AO: 2, GROUND: 4, OUTLINE: 8, BLOOM: 16 } as const;
+export const FF = { SHADOWS: 1, AO: 2, GROUND: 4, OUTLINE: 8, BLOOM: 16, BOUNCE: 32 } as const;
 
 export function createFrameStruct() {
   return new UniformStruct('Frame', {
@@ -23,6 +23,8 @@ export function createFrameStruct() {
     views: ['mat4x4f', VIEWS],
     /** Direction towards the viewer for parallel views (w = 0), eye position for perspective ones (w = 1). */
     viewers: ['vec4f', VIEWS],
+    /** Camera of the picture that is still in the scene texture. */
+    lastView: 'mat4x4f',
     /** Texel size, half width, depth range, far split. */
     cascades: ['vec4f', CASCADES],
     planes: ['vec4f', 5],
@@ -48,10 +50,11 @@ export function createFrameStruct() {
     voidLow: 'vec4f',
     voidHigh: 'vec4f',
     ground: 'vec4f', // w = height
+    heart: 'vec4f',
     pool: 'vec4f', // inner, outer radius; haze start, haze end
     ink: 'vec4f', // w = grid strength
-    accent: 'vec4f',
-    /** Samples per pixel: blocker search and filter of the shadows, directions of the occlusion. See Quality. */
+    accent: 'vec4f', // w = share of the previous scene's picture that is still to be seen
+    /** Samples per pixel: blocker search and filter of the shadows, directions of the occlusion; w = gloss of the ground. See Quality. */
     effort: 'vec4f',
     alpha: 'f32',
     time: 'f32',
@@ -81,21 +84,28 @@ export interface FrameState {
   springCount: number;
   groundY: number | null;
   bvhLeaves: number;
+  /** The picture of the previous scene is there to fade out. */
+  held?: boolean;
   /** How far the scene reaches, for its arrival. */
   extent: Extent;
   /** Shadows come from rays this frame, so nothing needs to be drawn into the shadow maps. */
   traced?: boolean;
+  /** Camera of the previous picture, if that shows the same scene in the same light: then neighbours can light each other. */
+  before?: CameraFrame | null;
 }
 
 export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): void {
   const { camera: cam, cascades } = s;
   const theme = THEMES[input.view.theme], light = theme.lighting, bg = voidRadiance(theme);
   const arrival = arrivalAt(input.reveal, s.extent, cam.focus);
+  // The scene sets the size of the lit place, within what the camera can make sense of.
+  const stage = Math.min(cam.focus, Math.max(0.25 * cam.focus, s.extent.radius)) * (0.3 + 0.7 * arrival.light);
   const [w, h] = s.size, [cw, ch] = s.canvas;
   for (const view of [VIEW_CAMERA, VIEW_HIGHLIGHT]) {
     out.set('views', cam.viewProj, view * 16);
     out.set('viewers', [...cam.eye, 1], view * 4);
   }
+  out.set('lastView', (s.before ?? cam).viewProj);
   cascades.forEach((c, i) => {
     out.set('views', c.matrix, (VIEW_CASCADE0 + i) * 16);
     out.set('viewers', [...light.sun, 0], (VIEW_CASCADE0 + i) * 4);
@@ -127,15 +137,17 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('voidLow', [...bg.low, 0]);
   out.set('voidHigh', [...bg.high, 0]);
   out.set('ground', [...light.ground, s.groundY ?? 0]);
-  out.set('pool', [light.pool[0] * cam.focus, light.pool[1] * cam.focus, cam.focus * 2, Math.max(60, cam.focus * 14)]);
+  out.set('heart', [...light.heart, 0]);
+  out.set('pool', [light.pool[0] * stage, light.pool[1] * stage, cam.focus * 2, Math.max(60, cam.focus * 14)]);
   out.set('ink', [...hexToLinear(theme.ink), light.grid]);
-  out.set('accent', [...hexToLinear(theme.accent), 0]);
+  out.set('accent', [...hexToLinear(theme.accent), s.held ? remainder(input.reveal) : 0]);
   const { shadows, occlusion } = input.quality ?? FULL_QUALITY;
-  out.set('effort', [12 * shadows, 16 * shadows, 2 * occlusion, 0]);
+  out.set('effort', [20 * shadows, 16 * shadows, 2 * occlusion, occlusion === 1 ? light.gloss : 0]);
   // The occlusion radius follows the size of what is being looked at, so a card house and a tower both read as solid.
   const aoRadius = Math.min(2.5, Math.max(0.03, cam.focus * 0.07));
   out.set('alpha', [Math.min(1, Math.max(0, input.alpha)), input.time, input.view.exposure, aoRadius, light.bloom, s.shadowRes]);
   const flags = (input.view.shadows && !s.traced ? FF.SHADOWS : 0) | (input.view.ambientOcclusion ? FF.AO : 0) | (input.view.bloom ? FF.BLOOM : 0)
+    | (s.before && input.view.ambientOcclusion ? FF.BOUNCE : 0)
     | (s.groundY !== null ? FF.GROUND : 0) | (input.highlight >= 0 ? FF.OUTLINE : 0);
   out.setU('flags', [flags, COLOR_MODES[input.view.colorMode], s.visualCount, s.springCount, input.highlight >>> 0, s.bvhLeaves]);
 }

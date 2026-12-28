@@ -85,15 +85,18 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   s.metalness = select(0.0, m.metalness, frame.colorMode == MODE_MATERIAL);
   s.emissive = select(0.0, m.emissive, frame.colorMode == MODE_MATERIAL);
   s.thin = f32(surface.doubleSided);
+  s.jelly = 1.0 - s.thin;
   if (frame.colorMode == MODE_SOLVER) { s.albedo = classColor(v, baryPx); }
   else if (frame.colorMode != MODE_MATERIAL) { s.albedo = rampColor(frame.colorMode, rampPosition(frame.colorMode, v.info)); }
   else if (surface.hasUv != 0u && m.pattern != 0u) { clothPattern(&s, m.pattern, v.uv, uvPx); }
-  let vis = visibilityAt(v.clip.xy, depth, depthSlope, n);
+  var vis = visibilityAt(v.clip.xy, depth, depthSlope, n);
+  // Where the light only grazes, flat triangles shade themselves in facets that the smooth normals do not have, and those already darken there.
+  vis.key = mix(1.0, vis.key, smoothstep(0.0, 0.2, abs(dot(n, frame.sun.xyz))) * (1.0 - vis.doubt));
   var color = shade(s, vis);
   // Woven fuzz scatters a little light at grazing angles.
   let rim = pow(1.0 - saturate(abs(dot(n, normalize(toEye)))), 4.0);
-  color += s.albedo * ambientFrom(n) * rim * 0.35 * s.thin * vis.y;
-  return vec4f(haze(color, v.pos), 1.0);
+  color += s.albedo * ambientFrom(n) * rim * 0.35 * s.thin * vis.open;
+  return vec4f(toPicture(haze(color, v.pos)), 1.0);
 }
 
 /// Patterns in texture space: checks and bands for woven cloth, and noise for the rest. UVs run 0..1 over the sheet.

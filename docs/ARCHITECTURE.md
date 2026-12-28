@@ -382,7 +382,22 @@ lighting does without. If the memory does not suffice, the renderer goes on with
 `FrameInput.reveal` is the time since a world was first shown. Until `REVEAL_SECONDS` (`src/render/reveal.ts`) its pieces come down to their places in a wave
 from the ground up, while the grid is drawn and the light comes up. `wgsl/reveal.wgsl` moves the instances, springs and skin vertices as they are resolved
 for the frame, so shadows, occlusion and rays follow by themselves, no pass is added, and the bodies themselves never move. `Renderer.setWorld` takes the
-extent of the scene, which sets the order of arrival.
+extent of the scene, which sets the order of arrival. The picture of the previous scene fades over the first pieces of the next.
+
+### Light between neighbours, and the glossy sheet
+
+`wgsl/ao.wgsl` finds the horizons that hide the sky, at half resolution. Every sample that raises a horizon takes a slice of the arc, and what the
+picture of the previous frame (`scene`, which is still there) shows at that place is the light that comes from the slice. So a red wall reddens the paper before it,
+and since that picture has this light in it already, light bounces more than once; after `BOUNCES` identical frames it has settled. No pass, texture or
+sample of depth is added for it, only a look at the normal and the colour of the samples that count. Colour modes that stand for data leave it out.
+On the ground the same kernel sends one ray through the depth buffer (14 steps, `Quality.occlusion` 1 only) for a faint reflection. Both go through the blur
+and the upsampling that the occlusion needs anyway, into the 8-bit texture `bounce`.
+
+The lit pass writes `toPicture()` of its radiance (`wgsl/common.wgsl`), roughly what the eye would call evenly spaced, so that the hardware's average over four samples
+gives an even edge between bright and dark. Whoever reads the scene texture calls `fromPicture()`.
+
+`wgsl/shadow_coarse.wgsl` keeps the highest caster of every 32 x 32 texels of the shadow maps. Pixels with nothing above them, most of the ground, are done after
+a few looks at it, and the time goes into a wider search where thin things may cast a shadow.
 
 ### Impacts
 

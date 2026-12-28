@@ -10,6 +10,7 @@ export const B = {
   read: { buffer: { type: 'read-only-storage' } },
   rw: { buffer: { type: 'storage' } },
   texture: { texture: { sampleType: 'unfilterable-float' } },
+  textureArray: { texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
   filtered: { texture: { sampleType: 'float' } },
   uint: { texture: { sampleType: 'uint' } },
   uintMs: { texture: { sampleType: 'uint', multisampled: true } },
@@ -19,6 +20,7 @@ export const B = {
   linear: { sampler: { type: 'filtering' } },
   nearest: { sampler: { type: 'non-filtering' } },
   out: (format: GPUTextureFormat): Binding => ({ storageTexture: { format, access: 'write-only' } }),
+  outArray: (format: GPUTextureFormat): Binding => ({ storageTexture: { format, access: 'write-only', viewDimension: '2d-array' } }),
   drawSlot: { buffer: { type: 'uniform', hasDynamicOffset: true } },
 } as const satisfies Record<string, Binding | ((format: GPUTextureFormat) => Binding)>;
 

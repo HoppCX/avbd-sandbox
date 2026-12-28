@@ -22,9 +22,9 @@ fn bucketOf(shape: u32, px: f32, camera: bool) -> u32 {
     case MESH_SPHERE: {
       return $FIRST_SPHEREu + select(select(select(select(4u, 3u, px < 400.0), 2u, px < 90.0), 1u, px < 22.0), 0u, px < 6.0);
     }
-    case MESH_CAPSULE: { return $FIRST_CAPSULEu + select(select(2u, 1u, px < 60.0), 0u, px < 10.0); }
-    case MESH_CYLINDER: { return $FIRST_CYLINDERu + select(select(2u, 1u, px < 50.0), 0u, px < 8.0); }
-    case MESH_TORUS: { return $FIRST_TORUSu + select(select(2u, 1u, px < 70.0), 0u, px < 10.0); }
+    case MESH_CAPSULE: { return $FIRST_CAPSULEu + select(select(select(3u, 2u, px < 115.0), 1u, px < 20.0), 0u, px < 4.0); }
+    case MESH_CYLINDER: { return $FIRST_CYLINDERu + select(select(2u, 1u, px < 40.0), 0u, px < 8.0); }
+    case MESH_TORUS: { return $FIRST_TORUSu + select(select(2u, 1u, px < 50.0), 0u, px < 10.0); }
     default: { return $FIRST_COILu + select(1u, 0u, px < 90.0 || !camera); }
   }
 }

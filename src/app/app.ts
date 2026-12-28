@@ -53,6 +53,8 @@ const REPLAY = 10;
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
 const REPEATS = 2;
+/** Visitors who asked their system for less motion get no moves of the camera that they did not make. */
+const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** How much faster a scene arrives that replaces another. */
 const NEXT_PACE = 1.6;
 /** Seconds of the arrival that one slow frame may skip. */
@@ -179,6 +181,7 @@ export class App {
       void [state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.toolOptionsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
       requestAnimationFrame(() => this.frameLab());
     });
+    for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(type, () => this.camera.wake(), { capture: true, passive: true });
     window.addEventListener('hashchange', () => this.followHash());
     state.sound.value = soundRemembered();
     effect(() => {
@@ -423,6 +426,8 @@ export class App {
     this.camera.setInsets(this.insets());
     this.camera.frame(this.opening(scene, camera));
     if (camera) this.camera.jump(camera);
+    // The drawing shows the place from which the camera will swing into the scene.
+    if (!stillness.matches) this.camera.open(1, true);
     const canvas = document.createElement('canvas');
     canvas.className = 'sketch';
     this.canvas.after(canvas);
@@ -517,7 +522,7 @@ export class App {
     this.figure = lab;
     this.solvable = false;
     // The same scene again is simply there, and so is a saved one, and every scene for those who want less motion.
-    const calm = sameScene || !arrive || request.def.category === 'own' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const calm = sameScene || !arrive || request.def.category === 'own' || stillness.matches;
     this.revealed();
     this.reveal = calm ? Infinity : 0;
     if (!calm) void this.engine?.compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
@@ -536,7 +541,7 @@ export class App {
     this.plotted = 0;
     this.companion = null;
     // Whoever has asked for less motion keeps the view of the whole.
-    this.director = world.scene.shots && !matchMedia('(prefers-reduced-motion: reduce)').matches ? new Director(world.scene) : null;
+    this.director = world.scene.shots && !stillness.matches ? new Director(world.scene) : null;
     this.clock.reset();
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
@@ -548,11 +553,13 @@ export class App {
       if (!sameScene) this.camera.frame(view);
       else if (!lab) this.camera.reframe(view);
       if (camera) this.camera.jump(camera);
+      if (!calm && !lab) this.camera.open(old ? 0.4 : 1);
     }
     if (!sameScene) {
       const before = this.fittedTools;
       state.toolOptions.value = this.fittedTools = fitted(state.toolOptions.value, before, world.scene.camera.distance * (request.def.category === 'own' ? BUILDING : 1));
     }
+    this.camera.go();
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, plate);
     if (model?.tools && !model.tools.includes(state.tool.value)) state.tool.value = model.tools[0] ?? 'grab';
@@ -649,6 +656,8 @@ export class App {
     this.input.update(dt);
     if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
     this.camera.setInsets(this.insets());
+    // While paused, or in a figure with captions, nothing should move by itself.
+    this.camera.sways = state.playing.value && !this.lab && !stillness.matches;
     this.camera.update(dt);
     this.tools.update(dt);
     if (this.sketch) this.drawSketch(this.sketch);

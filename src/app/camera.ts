@@ -1,4 +1,5 @@
-// The camera: orbits a target, follows its goals smoothly, and keeps turning a little when let go.
+// The camera: orbits a target, follows its goals smoothly, and keeps moving a little when let go. It also has moves of its own: one that opens a
+// scene, a slow sway when nobody has done anything for a while. Any of them ends where it is as soon as somebody takes over.
 import type { CameraDesc, Vec3 } from '../scene/types.ts';
 import type { CameraState } from '../render/types.ts';
 import * as v3 from '../math/vec.ts';
@@ -9,11 +10,19 @@ export const DESIGN_ASPECT = 1.45;
 const DESIGN_HEIGHT = 0.8;
 const MAX_PITCH = 1.54;
 const MIN_PITCH = -0.6;
-/** Per second: how fast the view closes in on its goal, and how fast a flick dies down. */
-const FOLLOW = 18;
+/** Per second: how fast the view closes in on its goal while it is dragged and while it zooms, and how fast a flick dies down. */
+const FOLLOW = 22, FOLLOW_ZOOM = 10;
 const FLING_DECAY = 5;
+/** Radians per pixel dragged. */
+const TURN_RATE = 0.0055;
+/** Seconds for the way home or to a closer look. */
+const GLIDE = 0.8;
+/** Seconds without any input until the view begins to sway, radians it sways by, and seconds for there and back. */
+const IDLE = 14, SWAY = 0.05, SWAY_PERIOD = 48;
 
 interface Orbit { target: Vec3; distance: number; yaw: number; pitch: number }
+/** A move with a beginning and an end, towards the goal. */
+interface Glide { from: Orbit; time: number; seconds: number; ease: (t: number) => number }
 export interface Ray { origin: Vec3; direction: Vec3 }
 /** CSS pixels that panels cover along each edge of the canvas. */
 export interface Insets { left: number; top: number; right: number; bottom: number }
@@ -22,6 +31,12 @@ const NOTHING: Readonly<Insets> = { left: 0, top: 0, right: 0, bottom: 0 };
 const EDGES = ['left', 'top', 'right', 'bottom'] as const;
 
 const copy = (o: Orbit): Orbit => ({ ...o, target: [...o.target] });
+const between = (a: Orbit, b: Orbit, t: number): Orbit => ({
+  target: v3.lerp(a.target, b.target, t), distance: Math.exp(mix(Math.log(a.distance), Math.log(b.distance), t)), yaw: mix(a.yaw, b.yaw, t), pitch: mix(a.pitch, b.pitch, t),
+});
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const easeOut = (t: number): number => 1 - (1 - t) ** 4;
+const easeInOut = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - 4 * (1 - t) ** 3);
 
 export class OrbitCamera {
   /** Lowest height the eye may sink to. */
@@ -35,7 +50,16 @@ export class OrbitCamera {
   private exact = false;
   /** Somebody has taken the camera from whatever leads it. */
   private held = false;
-  private fling = { yaw: 0, pitch: 0 };
+  private follow = FOLLOW;
+  /** What is left of a flick: radians per second for a turn, pixels per second for a pan. */
+  private fling = { yaw: 0, pitch: 0, x: 0, y: 0 };
+  private glide: Glide | null = null;
+  private waits = false;
+  /** Whether the view may sway when nobody does anything. */
+  sways = false;
+  private idle = 0;
+  /** Seconds into the sway, how much of it there is (0..1), and which way it goes first. */
+  private sway = { time: 0, amount: 0, side: 1 };
   /** Canvas size in CSS pixels. */
   private width = 1;
   private height = 1;
@@ -61,8 +85,55 @@ export class OrbitCamera {
     this.goal = copy(this.home);
     this.now = copy(this.home);
     this.settle();
-    this.fling = { yaw: 0, pitch: 0 };
+    this.stop();
+    this.glide = null;
+    this.idle = 0;
+    this.sway.amount = 0;
     this.carried = [0, 0, 0];
+  }
+
+  /**
+   * Swings into the view from a little further away and to the side. `share` of 1 is the full move, for the first scene of a visit. `waits`: it
+   * stays at the start until go() is called.
+   */
+  open(share: number, waits = false): void {
+    const { goal } = this;
+    const from = { target: goal.target, distance: goal.distance * (1 + 0.24 * share), yaw: goal.yaw + 0.5 * share, pitch: clampPitch(goal.pitch + 0.1 * share) };
+    this.stop();
+    this.glideFrom(from, 1.4 + 2 * share, easeOut);
+    this.waits = waits;
+  }
+
+  go(): void { this.waits = false; }
+
+  private glideFrom(from: Orbit, seconds: number, ease: (t: number) => number): void {
+    this.glide = { from: copy(from), time: 0, seconds, ease };
+    this.now = copy(from);
+  }
+
+  private stop(): void { this.fling = { yaw: 0, pitch: 0, x: 0, y: 0 }; }
+
+  /** Somebody is there. The view stays where it has swayed to. */
+  wake(): void {
+    this.idle = 0;
+    if (this.sway.amount === 0) return;
+    const { yaw, pitch } = this.swayed();
+    for (const o of [this.goal, this.now]) { o.yaw += yaw; o.pitch += pitch; }
+    this.sway.amount = 0;
+  }
+
+  /** Somebody moves the camera: it goes on from what is on the screen. */
+  private take(): void {
+    this.held = true;
+    this.wake();
+    if (!this.glide) return;
+    this.glide = null;
+    this.goal = copy(this.now);
+  }
+
+  private swayed(): { yaw: number; pitch: number } {
+    const { time, amount, side } = this.sway, turn = (2 * Math.PI * time) / SWAY_PERIOD;
+    return { yaw: side * SWAY * amount * Math.sin(turn), pitch: 0.3 * SWAY * amount * Math.sin(0.7 * turn) };
   }
 
   /** The same scene built anew, perhaps in another size: its opening view replaces the old one, but not a view that somebody has chosen. */
@@ -79,7 +150,7 @@ export class OrbitCamera {
   /** The scene starts again where it began: whatever the view has followed is back there too. */
   private rewind(): void {
     const back = v3.scale(this.carried, -1);
-    for (const o of [this.home, this.goal, this.now]) o.target = v3.add(o.target, back);
+    for (const o of [this.home, this.goal, this.now, ...(this.glide ? [this.glide.from] : [])]) o.target = v3.add(o.target, back);
     this.carried = [0, 0, 0];
   }
 
@@ -93,10 +164,12 @@ export class OrbitCamera {
 
   /** Glides back to the opening view, the short way round, or to the action where the scene leads the camera. */
   reset(): void {
+    this.take();
     this.held = false;
     this.goal = copy(this.home);
     this.goal.yaw += Math.round((this.now.yaw - this.home.yaw) / (2 * Math.PI)) * 2 * Math.PI;
-    this.fling = { yaw: 0, pitch: 0 };
+    this.stop();
+    this.glideFrom(this.now, GLIDE, easeInOut);
   }
 
   /** The current goal, for links that restore the view. They start the scene anew, so a ride does not count. */
@@ -107,25 +180,34 @@ export class OrbitCamera {
     this.held = true;
     this.goal = { target: [...desc.target], distance: desc.distance, yaw: desc.yaw, pitch: desc.pitch };
     this.now = copy(this.goal);
+    this.glide = null;
   }
 
   /** Drag by CSS pixels. */
   orbit(dx: number, dy: number): void {
-    this.held = true;
-    const rate = 0.0055;
-    this.goal.yaw -= dx * rate;
-    this.goal.pitch = clampPitch(this.goal.pitch + dy * rate);
-    this.fling = { yaw: 0, pitch: 0 };
+    this.take();
+    this.follow = FOLLOW;
+    this.goal.yaw -= dx * TURN_RATE;
+    this.goal.pitch = clampPitch(this.goal.pitch + dy * TURN_RATE);
+    this.stop();
   }
 
-  /** Let go of an orbit drag that was moving at this many pixels per second. */
-  release(vx: number, vy: number): void {
-    this.fling = { yaw: -vx * 0.0055 * 0.5, pitch: vy * 0.0055 * 0.35 };
+  /** Let go of a drag that was moving at this many pixels per second. */
+  release(vx: number, vy: number, drag: 'orbit' | 'pan' = 'orbit'): void {
+    this.stop();
+    if (drag === 'pan') Object.assign(this.fling, { x: 0.5 * vx, y: 0.5 * vy });
+    else Object.assign(this.fling, { yaw: -0.5 * vx * TURN_RATE, pitch: 0.35 * vy * TURN_RATE });
   }
 
   /** Moves the scene with the cursor, as if held at the depth of the target. */
   pan(dx: number, dy: number): void {
-    this.held = true;
+    this.take();
+    this.follow = FOLLOW;
+    this.stop();
+    this.shift(dx, dy);
+  }
+
+  private shift(dx: number, dy: number): void {
     const { right, up } = this.basis();
     const metres = 1 / this.pixelsPerMetre();
     this.goal.target = this.above(v3.addScaled(v3.addScaled(this.goal.target, right, -dx * metres), up, dy * metres));
@@ -133,7 +215,8 @@ export class OrbitCamera {
 
   /** Scales the distance. The point under the cursor stays where it is on the screen: the ground there, or a point as far away as the target. */
   dolly(factor: number, x: number, y: number): void {
-    this.held = true;
+    this.take();
+    this.follow = FOLLOW_ZOOM;
     const { target, distance } = this.goal;
     const next = Math.min(2000, Math.max(0.25, distance * factor));
     const applied = next / distance;
@@ -153,21 +236,24 @@ export class OrbitCamera {
 
   /** Moves the target through the scene: +x right, +y up, +z forward along the view, in units per second of its own size. */
   fly(x: number, y: number, z: number, dt: number): void {
-    this.held = true;
+    this.take();
     const { right, forward } = this.basis();
     const speed = Math.max(1, this.goal.distance) * 0.9 * dt;
     this.goal.target = this.above(v3.addScaled(v3.addScaled(v3.addScaled(this.goal.target, right, x * speed), forward, z * speed), [0, 1, 0], y * speed));
   }
 
+  /** Glides closer, with a point of the scene in the middle. */
   focus(point: Vec3): void {
-    this.held = true;
+    this.take();
+    this.stop();
     this.goal.target = [...point];
     this.goal.distance = Math.min(this.goal.distance, Math.max(1.5, this.goal.distance * 0.55));
+    this.glideFrom(this.now, GLIDE, easeInOut);
   }
 
   /** Travels along with something that moved, and so does the way home. */
   carry(by: Vec3): void {
-    for (const o of [this.home, this.goal]) o.target = v3.add(o.target, by);
+    for (const o of [this.home, this.goal, ...(this.glide ? [this.glide.from] : [])]) o.target = v3.add(o.target, by);
     this.carried = v3.add(this.carried, by);
   }
 
@@ -178,29 +264,41 @@ export class OrbitCamera {
   }
 
   update(dt: number): void {
-    const decay = Math.exp(-FLING_DECAY * dt);
-    this.goal.yaw += this.fling.yaw * dt;
-    this.goal.pitch = clampPitch(this.goal.pitch + this.fling.pitch * dt);
-    this.fling.yaw *= decay;
-    this.fling.pitch *= decay;
-    if (Math.abs(this.fling.yaw) + Math.abs(this.fling.pitch) < 5e-3) this.fling = { yaw: 0, pitch: 0 };
-    const t = 1 - Math.exp(-FOLLOW * dt);
+    const decay = Math.exp(-FLING_DECAY * dt), { fling } = this;
+    this.goal.yaw += fling.yaw * dt;
+    this.goal.pitch = clampPitch(this.goal.pitch + fling.pitch * dt);
+    if (fling.x !== 0 || fling.y !== 0) this.shift(fling.x * dt, fling.y * dt);
+    this.fling = { yaw: fling.yaw * decay, pitch: fling.pitch * decay, x: fling.x * decay, y: fling.y * decay };
+    if (Math.abs(fling.yaw) + Math.abs(fling.pitch) + (Math.abs(fling.x) + Math.abs(fling.y)) * TURN_RATE < 5e-3) this.stop();
+    this.swayOn(dt);
     const { inset } = this;
     for (const edge of EDGES) inset.now[edge] += (inset.goal[edge] - inset.now[edge]) * (1 - Math.exp(-8 * dt));
     if (EDGES.every((edge) => Math.abs(inset.goal[edge] - inset.now[edge]) < 0.5)) inset.now = { ...inset.goal };
-    const mix = (a: number, b: number): number => a + (b - a) * t;
-    this.now = {
-      target: v3.lerp(this.now.target, this.goal.target, t), distance: Math.exp(mix(Math.log(this.now.distance), Math.log(this.goal.distance))),
-      yaw: mix(this.now.yaw, this.goal.yaw), pitch: mix(this.now.pitch, this.goal.pitch),
-    };
+    if (this.glide) {
+      const { from, seconds, ease } = this.glide;
+      if (!this.waits) this.glide.time += dt;
+      this.now = between(from, this.goal, ease(Math.min(1, this.glide.time / seconds)));
+      if (this.glide.time >= seconds) this.glide = null;
+    } else this.now = between(this.now, this.goal, 1 - Math.exp(-this.follow * dt));
     // Arrive rather than creep: a view that stands still does not have to be drawn again.
     const { now, goal } = this;
     const left = Math.max(v3.distance(now.target, goal.target) / goal.distance, Math.abs(now.distance / goal.distance - 1), Math.abs(now.yaw - goal.yaw), Math.abs(now.pitch - goal.pitch));
     if (left < 2e-4) this.now = copy(goal);
   }
 
+  private swayOn(dt: number): void {
+    const { sway } = this;
+    this.idle += dt;
+    if (!this.sways) { this.wake(); return; }
+    if (this.idle < IDLE || this.glide) return;
+    // Always towards the opening view first, so that many pauses do not add up to a walk around the scene.
+    if (sway.amount === 0) Object.assign(sway, { time: 0, side: this.goal.yaw > this.home.yaw ? -1 : 1 });
+    sway.time += dt;
+    sway.amount = Math.min(1, sway.amount + dt / 6);
+  }
+
   state(): CameraState {
-    const { yaw, pitch } = this.now;
+    const sway = this.swayed(), yaw = this.now.yaw + sway.yaw, pitch = clampPitch(this.now.pitch + sway.pitch);
     const { middle } = this, distance = this.now.distance * this.stepBack();
     // To the side the camera moves, so that upright things stay upright. Up and down it tilts: moving would look at the scene from another height.
     const at = v3.addScaled(this.now.target, [Math.cos(yaw), 0, -Math.sin(yaw)], (this.width / 2 - middle.x) / this.pixelsPerMetre());

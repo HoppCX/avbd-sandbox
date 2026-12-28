@@ -49,7 +49,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     size = min(endA.w, endB.w);
     if (size <= 0.0) { insts[at].bound = -1.0; return; }
   }
-  let radius = s.radius * size;
+  let depth = max(dot(0.5 * (pa + pb) - frame.eye.xyz, frame.forward.xyz), frame.eye.w);
+  let widest = 0.5 * depth / frame.right.w;   // half a pixel
+  let wide = min(s.radius / widest, 1.0);
+  let radius = max(s.radius, widest) * size;
   let d = pb - pa;
   let len = max(length(d), 1e-6);
   let pitch = s.rest / COIL_TURNS;
@@ -58,12 +61,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var out: Inst;
   out.p = 0.5 * (pa + pb);
   out.q = fromUp(d / len);
-  out.dims = vec4f(radius, 0.5 * len, select(0.0, 3.2 * radius, coil), hash11(id.x));
+  out.dims = vec4f(radius, 0.5 * len, select(0.0, 3.2 * s.radius * size, coil), hash11(id.x));
   out.bound = 0.5 * len + select(1.0, 4.2, coil) * radius;
   let m = materials[s.material];
   out.rg = pack2x16float(m.color.rg);
   out.be = pack2x16float(vec2f(m.color.b, m.emissive));
-  out.surf = (u32(saturate(m.roughness) * 255.0) << 24u) | (u32(saturate(m.metalness) * 255.0) << 16u) | select(MESH_CAPSULE, MESH_COIL, coil);
+  out.surf = (u32(saturate(m.roughness) * 255.0) << 24u) | (u32(saturate(m.metalness) * 255.0) << 16u) | select(0u, (THIN + u32(wide * 127.0)) << 8u, wide < 1.0)
+    | select(MESH_CAPSULE, MESH_COIL, coil);
   out.body = NONE;
   insts[at] = out;
 }

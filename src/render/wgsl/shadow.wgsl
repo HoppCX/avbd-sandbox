@@ -1,13 +1,16 @@
 // Key-light visibility for every pixel: percentage-closer soft shadows over the cascades.
-// The caster distance found by a blocker search sets the penumbra width, so shadows are tight at the contact and melt away
-// from it. Taps follow a Vogel spiral turned by one of 16 angles in a 4x4 tile; visibility.wgsl averages the tile out again.
+// Most pixels are far from any shadow, which shadow_coarse.wgsl lets them find out with a few looks. For the others the caster distance
+// found by a blocker search sets the penumbra width, so shadows are tight at the contact and melt away from it.
+// Taps follow a Vogel spiral turned by one of 16 angles in a 4x4 tile; visibility.wgsl averages the tile out again.
 #import "render/common"
+#import "render/shadow_plane"
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var depth: texture_2d<f32>;
 @group(0) @binding(2) var normals: texture_2d<f32>;
 @group(0) @binding(3) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(4) var shadowNearest: sampler;
-@group(0) @binding(5) var outShadow: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(5) var coarse: texture_2d_array<f32>;
+@group(0) @binding(6) var outShadow: texture_storage_2d<rgba16float, write>;
 
 /// Widest penumbra, as a share of the cascade's half width (about 26 texels at 2048).
 const MAX_RADIUS: f32 = 0.026;
@@ -24,28 +27,6 @@ fn tile(at: vec2u) -> f32 {
   let y = at.y & 3u;
   let b = ((x & 1u) ^ (y & 1u)) * 8u + (y & 1u) * 4u + (((x >> 1u) ^ (y >> 1u)) & 1u) * 2u + ((y >> 1u) & 1u);
   return f32(b);
-}
-
-struct Receiver { uv: vec2f, z: f32, slope: vec2f, texel: f32, extent: f32, range: f32 }
-
-/// Position and depth gradient in one cascade.
-fn receiverIn(c: u32, pos: vec3f, n: vec3f) -> Receiver {
-  let info = frame.cascades[c];
-  let m = frame.views[VIEW_CASCADE0 + c];
-  let toward = select(-n, n, dot(n, frame.sun.xyz) >= 0.0);
-  let nl = max(dot(toward, frame.sun.xyz), 0.0);
-  // The offset is always towards the light, even on faces turned away from it: solid bodies still shade those, while thin
-  // cloth receives the light that falls on its far side.
-  // Where the light only grazes, a triangle mesh shades itself in facets that its smooth normals do not have. A larger offset
-  // along the normal lifts the receiver over those; it cannot detach a shadow visibly, because such faces are nearly dark.
-  let grazing = 1.0 - smoothstep(0.05, 0.45, nl);
-  let p = pos + (toward * mix(0.3, 2.5, grazing) + frame.sun.xyz * 0.3) * info.x;
-  let q = m * vec4f(p, 1.0);
-  let axisX = vec3f(m[0].x, m[1].x, m[2].x) * info.y;
-  let axisY = vec3f(m[0].y, m[1].y, m[2].y) * info.y;
-  // On the plane n.(dx X + dy Y + dz Z) = 0 with Z = -sun, so dz follows from dx and dy.
-  let slope = clamp(vec2f(dot(toward, axisX), dot(toward, axisY)) / max(nl, 0.08), vec2f(-6.0), vec2f(6.0));
-  return Receiver(vec2f(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5), q.z, slope, info.x, info.y, info.z);
 }
 
 /// Depth of the receiving plane at a point of the shadow map given in texels. Comparing every texel with the plane at that
@@ -67,7 +48,27 @@ fn compareAt(c: u32, r: Receiver, uv: vec2f) -> f32 {
   return dot(open, vec4f((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y)));
 }
 
+/// Whether anything within the widest penumbra may lie between the receiver and the light.
+fn mayBeShaded(c: u32, r: Receiver) -> bool {
+  let reach = 0.5 * MAX_RADIUS * frame.shadowRes + 1.0;
+  let lo = vec2i(floor((r.uv * frame.shadowRes - reach) / f32(BLOCK)));
+  let hi = vec2i(floor((r.uv * frame.shadowRes + reach) / f32(BLOCK)));
+  let tilt = r.slope - levelSlope(c);
+  let slack = (abs(tilt.x) + abs(tilt.y)) * r.texel * 0.5 * f32(BLOCK);
+  let size = vec2i(textureDimensions(coarse));
+  for (var y = lo.y; y <= hi.y; y++) {
+    for (var x = lo.x; x <= hi.x; x++) {
+      if (x < 0 || y < 0 || x >= size.x || y >= size.y) { continue; }
+      let middle = (vec2f(f32(x), f32(y)) + 0.5) * f32(BLOCK);
+      let plane = planeDepth(r, middle) * r.range - levelled(c, middle);
+      if (textureLoad(coarse, vec2i(x, y), c, 0).r < plane + slack) { return true; }
+    }
+  }
+  return false;
+}
+
 fn softShadow(c: u32, r: Receiver, turn: f32) -> f32 {
+  if (!mayBeShaded(c, r)) { return 1.0; }
   let uvPerMetre = vec2f(0.5, -0.5) / r.extent;
   let widest = MAX_RADIUS * r.extent;
   let searchTaps = u32(frame.effort.x);

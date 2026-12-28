@@ -219,14 +219,13 @@ export class Input {
         this.skipped = { x: this.skipped.x + dx, y: this.skipped.y + dy };
         this.tools.move(at.x, at.y);
         break;
-      case 'orbit': {
-        this.camera.orbit(dx, dy);
+      case 'orbit': case 'pan': {
+        this.camera[this.gesture](dx, dy);
         const dt = Math.max(4, e.timeStamp - this.lastMove) / 1000;
         const mix = Math.min(1, dt * 30);
         this.velocity = { x: this.velocity.x + (dx / dt - this.velocity.x) * mix, y: this.velocity.y + (dy / dt - this.velocity.y) * mix };
         break;
       }
-      case 'pan': this.camera.pan(dx, dy); break;
       default: break;
     }
     this.lastMove = e.timeStamp;
@@ -266,7 +265,7 @@ export class Input {
       this.focusAt(e.offsetX, e.offsetY);
     }
     // A hand that rested before letting go did not flick.
-    if (this.gesture === 'orbit' && e.timeStamp - this.lastMove < 60) this.camera.release(this.velocity.x, this.velocity.y);
+    if ((this.gesture === 'orbit' || this.gesture === 'pan') && e.timeStamp - this.lastMove < 60) this.camera.release(this.velocity.x, this.velocity.y, this.gesture);
     if (this.gesture === 'tool' || this.gesture === 'waiting') {
       if (e.type === 'pointercancel') this.tools.cancel();
       else this.tools.end();

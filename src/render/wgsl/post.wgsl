@@ -6,6 +6,8 @@
 @group(0) @binding(3) var glare: texture_2d<f32>;
 @group(0) @binding(4) var outline: texture_2d<f32>;
 
+@group(0) @binding(5) var held: texture_2d<f32>;   // the previous scene, while it fades
+
 @vertex fn full(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4f {
   return vec4f(f32(vid & 1u) * 4.0 - 1.0, f32(vid >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }
@@ -28,9 +30,13 @@ fn encode(c: vec3f) -> vec3f {
 
 @fragment fn main(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let uv = at.xy * frame.canvas.zw;
-  var color = textureSampleLevel(scene, bilinear, uv, 0.0).rgb;
+  var color = fromPicture(textureSampleLevel(scene, bilinear, uv, 0.0).rgb);
   if ((frame.flags & FF_BLOOM) != 0u) { color += textureSampleLevel(glare, bilinear, uv, 0.0).rgb * frame.bloom; }
   var shown = encode(toneMap(color * frame.exposure));
+  if (frame.accent.w > 0.0) {
+    let past = encode(toneMap(fromPicture(textureSampleLevel(held, bilinear, uv, 0.0).rgb) * frame.exposure));
+    shown = mix(shown, past, frame.accent.w);
+  }
   if ((frame.flags & FF_OUTLINE) != 0u) {
     let inside = textureSampleLevel(outline, bilinear, uv, 0.0).r;
     let radius = max(1.5, frame.canvas.y / 450.0);

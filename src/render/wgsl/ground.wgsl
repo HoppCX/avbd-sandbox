@@ -27,7 +27,7 @@ const CONTACT: f32 = 0.75;
 }
 
 @fragment fn backdropLit(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  return vec4f(voidAt(normalize(worldAt(pixelNdc(at.xy), 1.0) - frame.eye.xyz)), 1.0);
+  return vec4f(toPicture(voidAt(normalize(worldAt(pixelNdc(at.xy), 1.0) - frame.eye.xyz))), 1.0);
 }
 
 /// Coverage of grid lines `width` metres wide and `cell` apart, averaged over the pixel footprint.
@@ -53,15 +53,18 @@ fn gridLines(p: vec2f, cell: f32, px: vec2f) -> f32 {
   let vis = visibilityAt(at.xy, depth, depthSlope, vec3f(0.0, 1.0, 0.0));
   let up = frame.sky.rgb;
   let key = frame.sunColor.rgb * frame.sun.y;
-  let light = (key * vis.x * mix(1.0, vis.y * vis.y, CONTACT) + up * multiBounce(vis.y, vec3f(0.6))) / (key + up);
+  let light = (key * vis.key * mix(1.0, vis.open * vis.open, CONTACT) + up * multiBounce(vis.open, vec3f(0.6))) / (key + up);
 
   let reach = length(pos.xz - frame.focusPoint.xz);
   let pool = 1.0 - smoothstep(frame.pool.x, frame.pool.y, reach);
-  var color = mix(frame.voidLow.rgb, frame.ground.rgb, pool) * mix(vec3f(1.0), light, max(pool, 0.35));
+  var color = mix(frame.voidLow.rgb, frame.ground.rgb * (1.0 + frame.heart.rgb * (1.0 - smoothstep(0.0, frame.pool.x * 2.5, reach))), pool) * mix(vec3f(1.0), light, max(pool, 0.35));
+
+  // Colours from what stands near, and its reflection.
+  color = max(color + vis.near * pool * (1.0 - vis.doubt), vec3f(0.0));
 
   // Metre lines, heavier every ten; finer and coarser decades take over with distance.
   let grid = max(max(gridLines(pos.xz, 0.1, px) * 0.3, gridLines(pos.xz, 1.0, px) * 0.55), max(gridLines(pos.xz, 10.0, px), gridLines(pos.xz, 100.0, px)));
   let fade = 1.0 - smoothstep(frame.pool.x * 0.6, frame.pool.x * 3.0, reach);
   color = mix(color, frame.ink.rgb * mix(vec3f(1.0), light, 0.5), grid * fade * frame.ink.w);
-  return vec4f(haze(color, pos), 1.0);
+  return vec4f(toPicture(haze(color, pos)), 1.0);
 }

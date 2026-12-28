@@ -21,9 +21,9 @@ export interface MeshLibrary {
 }
 
 /** Level-of-detail counts per shape. cull.wgsl receives the first bucket of each shape through these. */
-export const LOD_COUNT = { box: 1, sphere: 5, capsule: 3, cylinder: 3, torus: 3, coil: 2 } as const;
-export const FIRST_BUCKET = { box: 0, sphere: 1, capsule: 6, cylinder: 9, torus: 12, coil: 15 } as const;
-export const BUCKETS = 17;
+export const LOD_COUNT = { box: 1, sphere: 5, capsule: 4, cylinder: 3, torus: 3, coil: 2 } as const;
+export const FIRST_BUCKET = { box: 0, sphere: 1, capsule: 6, cylinder: 10, torus: 13, coil: 16 } as const;
+export const BUCKETS = 18;
 
 export interface Mesh { vertices: number[]; indices: number[] }
 
@@ -164,7 +164,7 @@ export function buildMeshLibrary(): MeshLibrary {
   // Three quads; vertex_index = face * 4 + corner.
   put(MeshShape.box, { vertices: [], indices: [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7, 8, 9, 10, 10, 9, 11] });
   for (let s = 1; s <= LOD_COUNT.sphere; s++) put(MeshShape.sphere, icosphere(s));
-  for (const n of [8, 20, 48]) put(MeshShape.capsule, capsule(n));
+  for (const n of [8, 20, 48, 96]) put(MeshShape.capsule, capsule(n));
   for (const n of [12, 28, 80]) put(MeshShape.cylinder, cylinder(n));
   for (const [a, b] of [[14, 7], [32, 12], [80, 28]] as const) put(MeshShape.torus, torus(a, b));
   for (const [a, b] of [[10, 4], [24, 8]] as const) put(MeshShape.coil, coil(a, b));

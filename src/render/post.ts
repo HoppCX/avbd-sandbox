@@ -9,7 +9,7 @@ const LEVELS = 5;
 export class PostStage {
   private readonly bilinear: GPUSampler;
   private textures: GPUTexture[] = [];
-  private bound: { sizes: [number, number][]; down: GPUBindGroup[]; up: GPUBindGroup[]; scene: GPUTextureView; glare: GPUTextureView; present: GPUBindGroup } | null = null;
+  private bound: { sizes: [number, number][]; down: GPUBindGroup[]; up: GPUBindGroup[]; scene: GPUTextureView; glare: GPUTextureView; outline: GPUTextureView; held: GPUTextureView; present: GPUBindGroup } | null = null;
 
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
@@ -23,7 +23,7 @@ export class PostStage {
   static create(device: GPUDevice, frame: GPUBuffer, format: GPUTextureFormat): PostStage {
     const layouts = {
       bloom: groupLayout(device, 'bloom', COMPUTE, [B.uniform, B.linear, B.filtered, B.filtered, B.out('rgba16float')]),
-      present: groupLayout(device, 'present', FRAGMENT, [[B.uniform, VERTEX | FRAGMENT], B.linear, B.filtered, B.filtered, B.filtered]),
+      present: groupLayout(device, 'present', FRAGMENT, [[B.uniform, VERTEX | FRAGMENT], B.linear, B.filtered, B.filtered, B.filtered, B.filtered]),
     };
     const bloom = (entryPoint: string): Kernel =>
       kernel(device, { label: `bloom ${entryPoint}`, code: renderWgsl('bloom'), entryPoint, layouts: [layouts.bloom] });
@@ -39,7 +39,8 @@ export class PostStage {
   needs(): Drawing[] { return [this.final]; }
   bloomNeeds(): Kernel[] { return Object.values(this.kernels); }
 
-  resize(width: number, height: number, scene: GPUTextureView, outline: GPUTextureView): void {
+  /** `none`: a small black texture, for the inputs that are rarely there. See setInputs(). */
+  resize(width: number, height: number, scene: GPUTextureView, none: GPUTextureView): void {
     this.release();
     const { device, frame, bilinear, layouts } = this;
     const sizes: [number, number][] = [];
@@ -57,13 +58,16 @@ export class PostStage {
       // The downsampling entry points ignore the second input, so any texture not being written will do.
       down: down.map((out, i) => step(i === 0 ? scene : down[i - 1]!, scene, out)),
       up: up.map((out, i) => step(down[i]!, i === LEVELS - 2 ? down[i + 1]! : up[i + 1]!, out)),
-      scene, glare: up[0]!, present: group(device, layouts.present, [frame, bilinear, scene, up[0]!, outline]),
+      scene, glare: up[0]!, outline: none, held: none, present: group(device, layouts.present, [frame, bilinear, scene, up[0]!, none, none]),
     };
   }
 
-  setOutline(outline: GPUTextureView): void {
+  /** The mask of the hovered body, and the picture of the previous scene. */
+  setInputs(inputs: { outline?: GPUTextureView; held?: GPUTextureView }): void {
     const { bound, device, layouts, frame, bilinear } = this;
-    if (bound) bound.present = group(device, layouts.present, [frame, bilinear, bound.scene, bound.glare, outline]);
+    if (!bound) return;
+    Object.assign(bound, inputs);
+    bound.present = group(device, layouts.present, [frame, bilinear, bound.scene, bound.glare, bound.outline, bound.held]);
   }
 
   encodeBloom(enc: GPUCommandEncoder): void {

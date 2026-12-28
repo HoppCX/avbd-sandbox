@@ -146,6 +146,59 @@ describe('the loop', () => {
   });
 });
 
+describe('the moves the camera makes by itself', () => {
+  const make = (): OrbitCamera => {
+    const camera = new OrbitCamera();
+    camera.resize(1500, 1000);
+    camera.frame({ target: [0, 1, 0], distance: 10, yaw: 0.7, pitch: 0.3 });
+    return camera;
+  };
+  const run = (camera: OrbitCamera, seconds: number): void => { for (let i = 0; i < seconds * 60; i++) camera.update(1 / 60); };
+  const eye = (camera: OrbitCamera): v3.Vec3 => camera.state().eye;
+
+  it('open a scene from elsewhere and end exactly on its view', () => {
+    const camera = make(), home = eye(camera);
+    camera.open(1);
+    expect(v3.distance(eye(camera), home)).toBeGreaterThan(2);
+    run(camera, 4);
+    expect(eye(camera)).toEqual(home);
+    expect(camera.strayed).toBe(false);
+  });
+
+  it('are given up without a jump when somebody takes over', () => {
+    const camera = make();
+    camera.open(1);
+    run(camera, 0.5);
+    const before = eye(camera);
+    camera.orbit(1, 0);
+    camera.update(1 / 60);
+    expect(v3.distance(eye(camera), before)).toBeLessThan(0.1);
+    run(camera, 5);
+    expect(v3.distance(eye(camera), before)).toBeLessThan(0.1);
+  });
+
+  it('sway only when nobody has done anything for a while, and stay where they are when somebody comes back', () => {
+    const camera = make(), home = eye(camera);
+    camera.sways = true;
+    run(camera, 10);
+    expect(eye(camera)).toEqual(home);
+    run(camera, 16);
+    const swayed = eye(camera);
+    expect(v3.distance(swayed, home)).toBeGreaterThan(0.2);
+    camera.wake();
+    expect(v3.distance(eye(camera), swayed)).toBeLessThan(1e-9);
+    run(camera, 5);
+    expect(v3.distance(eye(camera), swayed)).toBeLessThan(1e-3);
+  });
+
+  it('bring what was double-clicked to the middle', () => {
+    const camera = make();
+    camera.focus([1, 0.5, 2]);
+    run(camera, 1);
+    expect(camera.state().target).toEqual([1, 0.5, 2]);
+  });
+});
+
 describe('the camera', () => {
   const make = (): OrbitCamera => {
     const camera = new OrbitCamera();

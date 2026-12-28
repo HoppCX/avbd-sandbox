@@ -25,8 +25,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let ll = load(at - vec2i(2, 0)); let rr = load(at + vec2i(2, 0));
   let uu = load(at - vec2i(0, 2)); let dd = load(at + vec2i(0, 2));
   let p = point(at, z);
-  let useLeft = abs(2.0 * l - ll - z) < abs(2.0 * r - rr - z);
-  let useUp = abs(2.0 * u - uu - z) < abs(2.0 * d - dd - z);
+  // At the border of the picture there is only one side.
+  let end = vec2i(frame.viewport.xy) - 1;
+  let useLeft = at.x == end.x || (at.x > 0 && abs(2.0 * l - ll - z) < abs(2.0 * r - rr - z));
+  let useUp = at.y == end.y || (at.y > 0 && abs(2.0 * u - uu - z) < abs(2.0 * d - dd - z));
   var dx: vec3f;
   var dy: vec3f;
   if (useLeft) { dx = p - point(at - vec2i(1, 0), l); } else { dx = point(at + vec2i(1, 0), r) - p; }

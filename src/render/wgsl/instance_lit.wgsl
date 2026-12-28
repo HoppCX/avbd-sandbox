@@ -82,12 +82,18 @@ fn bevel(face: vec3f, p: vec3f, extents: vec3f, radius: f32, px: f32) -> Bevel {
   s.roughness = f32(inst.surf >> 24u) / 255.0;
   s.metalness = f32((inst.surf >> 16u) & 255u) / 255.0;
   s.thin = 0.0;
+  s.jelly = 0.0;
   let pattern = (inst.surf >> 8u) & 255u;
-  if (pattern != 0u) { applyPattern(&s, pattern, shape, local, dims, inst.dims.w, px); }
+  var relief = 0.0;
+  if (pattern != 0u && pattern < THIN) { relief = applyPattern(&s, pattern, shape, local, dims, inst.dims.w, px); }
   // Edges catch a little more light than a flat face: handling wears pigment thin there.
   s.albedo = mix(s.albedo, min(s.albedo * 1.35 + 0.035, vec3f(1.0)), edge * 0.55);
   s.pos = world;
-  s.n = qrot(inst.q, n);
-  let vis = visibilityAt(v.clip.xy, depth, depthSlope, s.n);
-  return vec4f(haze(shade(s, vis), world), 1.0);
+  let smooth_ = qrot(inst.q, n);
+  let vis = visibilityAt(v.clip.xy, depth, depthSlope, smooth_);
+  s.n = embossed(smooth_, world, relief);
+  var color = haze(shade(s, vis), world);
+  // A wire thinner than a pixel is drawn one pixel wide, and as much fainter against the sheet as it is too wide.
+  if (pattern >= THIN) { color = mix(frame.voidLow.rgb, color, f32(pattern - THIN) / 127.0); }
+  return vec4f(toPicture(color), 1.0);
 }

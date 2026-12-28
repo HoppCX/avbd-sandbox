@@ -124,7 +124,6 @@ export interface TraceInput {
 }
 
 export class TracedLighting implements VisibilitySource {
-  readonly writesResult = true;
   private readonly uniforms = createTraceStruct();
   private screen: Screen | null = null;
   private groups: Groups[] | null = null;

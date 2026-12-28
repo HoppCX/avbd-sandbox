@@ -31,10 +31,13 @@ export interface Lighting {
   counter: number;
   /** Light bounced up from the lit ground. */
   bounce: Rgb;
-  /** Radiance of the ground in full light at the middle of the pool. */
+  /** Radiance of the ground in full light, and how much more of each colour there is at the middle of the pool. */
   ground: Rgb;
-  /** Radii of the pool of light on the ground, in multiples of the camera's focus distance. */
+  heart: Rgb;
+  /** Radii of the pool of light on the ground, in multiples of the size of the scene. */
   pool: [number, number];
+  /** How much the sheet mirrors, as a multiple of what varnish would. */
+  gloss: number;
   /** Strength of the ink grid. */
   grid: number;
   bloom: number;
@@ -63,7 +66,9 @@ export const THEMES: Readonly<Record<ThemeName, Theme>> = {
       counter: 0.2,
       bounce: [0.37, 0.35, 0.315],
       ground: toneMapInverse(hexToLinear(DAY_BACKGROUND)),
-      pool: [4, 14],
+      heart: [0, 0, 0],
+      pool: [9, 32],
+      gloss: 0.4,
       grid: 0.42,
       bloom: 0.05,
     },
@@ -82,7 +87,9 @@ export const THEMES: Readonly<Record<ThemeName, Theme>> = {
       counter: 1.6,
       bounce: [0.1, 0.088, 0.085],
       ground: [0.044, 0.056, 0.098],
-      pool: [0.25, 2.3],
+      heart: [0.75, 0.45, 0.2],
+      pool: [0.6, 4.2],
+      gloss: 1,
       grid: 0.2,
       bloom: 0.09,
     },

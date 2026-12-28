@@ -13,6 +13,7 @@ const FF_AO: u32 = 2u;
 const FF_GROUND: u32 = 4u;
 const FF_OUTLINE: u32 = 8u;
 const FF_BLOOM: u32 = 16u;
+const FF_BOUNCE: u32 = 32u;
 
 const MESH_BOX: u32 = 0u;
 const MESH_SPHERE: u32 = 1u;
@@ -20,6 +21,8 @@ const MESH_CAPSULE: u32 = 2u;
 const MESH_CYLINDER: u32 = 4u;
 const MESH_TORUS: u32 = 5u;
 const MESH_COIL: u32 = 6u;
+
+const THIN: u32 = 128u;
 
 const PI: f32 = 3.14159265;
 
@@ -31,8 +34,16 @@ struct Inst {
   dims: vec4f,       // see shapes in geometry.ts; w = per-instance random number 0..1
   rg: u32,           // linear colour, half floats
   be: u32,           // blue, emissive
-  surf: u32,         // roughness, metalness, pattern, shape (8 bits each)
+  surf: u32,         // roughness, metalness, pattern, shape (8 bits each); pattern THIN + 0..127: width of a wire in pixels, for wires below one
   body: u32,
+}
+
+/// What the lit pass writes instead of radiance: values about as far apart as they look. The four samples of an edge pixel are averaged by the
+/// hardware as they are, so in this form an edge between bright and dark gets even steps. Whoever reads the scene texture turns them back.
+fn toPicture(c: vec3f) -> vec3f { return sqrt(max(c, vec3f(0.0)) / (1.0 + max(c.r, max(c.g, c.b)))); }
+fn fromPicture(p: vec3f) -> vec3f {
+  let c = p * p;
+  return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3);
 }
 
 struct Draw {
@@ -50,6 +61,10 @@ fn worldAt(ndc: vec2f, depth: f32) -> vec3f {
 fn pixelNdc(pixel: vec2f) -> vec2f {
   let uv = pixel * frame.viewport.zw;
   return vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+}
+/// Whether a point seen under this normal lies on the ground, which is drawn by ground.wgsl and gets its share of light in another form.
+fn onGround(p: vec3f, n: vec3f, depth: f32) -> bool {
+  return (frame.flags & FF_GROUND) != 0u && n.y > 0.99 && abs(p.y - frame.ground.w) < 2e-3 * depth;
 }
 /// Reversed infinite projection: depth = near / viewDepth. The empty background reads as a very large number.
 fn viewDepth(z: f32) -> f32 { return frame.eye.w / max(z, 1e-9); }

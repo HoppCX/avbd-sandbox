@@ -16,7 +16,7 @@ import { packPalette } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
 import { allocate, B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { InstanceStage } from './instances.ts';
-import { CASCADES, cameraFrame, fitCascades, internalSize } from './math.ts';
+import { CASCADES, type CameraFrame, cameraFrame, fitCascades, internalSize } from './math.ts';
 import { OverlayStage } from './overlay.ts';
 import {
   DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, scenePipelines, sceneSources, shadowPipelines,
@@ -27,16 +27,18 @@ import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
 import { FrameTimer } from './timer.ts';
 import type { TracedLighting } from './traced.ts';
-import type { Extent } from './reveal.ts';
+import { remainder, type Extent } from './reveal.ts';
 import { FULL_QUALITY, type FrameInput, type ViewSettings } from './types.ts';
 import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
 const SHADOW_RESOLUTION = 2048;
 /** Most pixels of the internal picture, whatever is asked for: 1.4 GB, or 2.5 GB with traced lighting. */
 const MOST_PIXELS = 16_000_000;
+/** Identical frames until the light between neighbours, which feeds on the previous picture, has settled to less than the eye can tell. */
+const BOUNCES = 8;
 /** Below this, a shortage of memory has other reasons than the picture. */
 const FEWEST_PIXELS = 200_000;
-const NOWHERE: Extent = { origin: [0, 0, 0], length: 1 };
+const NOWHERE: Extent = { origin: [0, 0, 0], length: 1, radius: 1 };
 
 interface Stages {
   instances: InstanceStage;
@@ -51,7 +53,8 @@ interface Stages {
 }
 
 /** What a frame consists of, apart from the bodies: what was asked for, less what is still being compiled. */
-interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; bloom: boolean; springs: boolean; surfaces: boolean }
+/** `gathers`: the light between neighbours, which traced lighting takes from the raster path. */
+interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; gathers: boolean; bloom: boolean; springs: boolean; surfaces: boolean }
 
 /** What a scene has besides solid bodies. */
 export interface Contents { springs: boolean; surfaces: boolean }
@@ -68,6 +71,9 @@ interface Targets {
   /** Multisampled colour, or null when rendering straight into `scene`. */
   color: GPUTextureView | null;
   scene: GPUTextureView;
+  /** `scene` itself, and a copy of it with the previous scene while that fades. */
+  sceneTexture: GPUTexture;
+  held: GPUTexture | null;
   /** For the outline of the hovered body. Made when there is one for the first time. */
   mask: { resolved: GPUTextureView; ms: GPUTextureView | null } | null;
 }
@@ -85,9 +91,14 @@ export class Renderer {
   private shadows: { map: GPUTexture; cascades: readonly GPUTextureView[] } | null = null;
   private world: RenderWorld | null = null;
   private extent = NOWHERE;
+  /** The scene texture holds a picture, and one of a world that has just been replaced. */
+  private drawn = false;
+  private leaving = false;
   /** Buffers the current bind groups refer to, to notice replacements. */
   private bound: { generation: number; buffers: readonly unknown[] } | null = null;
   private last: FrameInput | null = null;
+  /** What the picture in the scene texture shows, or null when it is of no use to the next one. */
+  private before: { camera: CameraFrame; look: string } | null = null;
   private traced: TracedLighting | null = null;
   private compiling: Promise<void> | null = null;
   /** The latest frame asked for traced lighting, but its pipelines were not ready. */
@@ -170,7 +181,7 @@ export class Renderer {
    */
   get settleFrames(): number {
     if (this.traced?.active) return this.traced.settleFrames;
-    return this.awaitsTracing ? Infinity : 2;
+    return this.awaitsTracing ? Infinity : BOUNCES;
   }
 
   /** Pipelines still being compiled that the latest frame did without. With each that arrives the picture may change. */
@@ -189,6 +200,8 @@ export class Renderer {
   setWorld(world: RenderWorld | null, extent: Extent = NOWHERE): void {
     this.world = world;
     this.extent = extent;
+    this.before = null;
+    this.leaving = true;
     this.bound = null;
     if (!world) for (const stage of [this.stages.instances, this.stages.surfaces, this.stages.overlay]) stage.setWorld(null);
   }
@@ -209,7 +222,7 @@ export class Renderer {
     const traced = this.tracing(asked);
     const plan = this.plan(asked, traced !== null);
     if (!plan) return false;
-    const { shadows, ambientOcclusion, bloom } = plan;
+    const { shadows, ambientOcclusion, gathers, bloom } = plan;
     const input: FrameInput = { ...asked, view: { ...asked.view, antialias: plan.samples > 1, shadows, ambientOcclusion, bloom } };
     const { view } = input;
     this.bindWorld();
@@ -222,9 +235,13 @@ export class Renderer {
     const springCount = plan.springs ? this.world!.springCount : 0;
     // From below, the ground would hide everything above it.
     const groundY = this.world && this.world.groundY !== null && camera.eye[1] > this.world.groundY ? this.world.groundY : null;
+    const enc = device.createCommandEncoder({ label: 'frame' });
+    this.holdPicture(enc, targets, input.reveal);
+    const look = [view.theme, view.colorMode].join();
     writeFrame(this.frame, input, {
       camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
       shadowRes, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
+      held: targets.held !== null, before: gathers && this.before?.look === look ? this.before.camera : null,
     });
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
@@ -233,7 +250,6 @@ export class Renderer {
     });
     this.keepShadows(shadows && !traced ? shadowRes : 0);
 
-    const enc = device.createCommandEncoder({ label: 'frame' });
     overlay.prepare(enc, input);
     instances.encodeCulling(enc, visualCount, springCount, this.timer?.begin());
     this.withSurfaces = plan.surfaces;
@@ -242,7 +258,7 @@ export class Renderer {
     const scene = this.stages.scene[targets.samples];
     this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, groundY !== null, traced?.keys);
     this.encodeShadows(enc);
-    visibility.encode(enc, traced ?? source, targets.samples, { shadows, ambientOcclusion });
+    visibility.encode(enc, traced, source, targets.samples, { shadows, ambientOcclusion, gathers });
     this.encodeLit(enc, targets, scene, groundY !== null);
     if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets.mask, scene);
     if (bloom) post.encodeBloom(enc);
@@ -258,6 +274,8 @@ export class Renderer {
     device.queue.submit([enc.finish()]);
     this.timer?.collect();
     traced?.collect();
+    // Colours that stand for data must not tint each other.
+    this.before = view.colorMode === 'material' ? { camera, look } : null;
     return true;
   }
 
@@ -325,10 +343,11 @@ export class Renderer {
     if (samples === null) return null;
     this.has(this.stages.overlay.needs({ view, ...input }));
     const contents = contentsOf(this.world);
+    const gathers = view.ambientOcclusion && this.has(this.occlusionNeeds());
     return {
-      samples, bloom: view.bloom && this.has(this.stages.post.bloomNeeds()),
+      samples, gathers, bloom: view.bloom && this.has(this.stages.post.bloomNeeds()),
       // Rays need nothing of the raster path, which is asked for once they are gone.
-      shadows: view.shadows && (traced || this.has(this.shadowNeeds())), ambientOcclusion: view.ambientOcclusion && (traced || this.has(this.occlusionNeeds())),
+      shadows: view.shadows && (traced || this.has(this.shadowNeeds())), ambientOcclusion: view.ambientOcclusion && (traced || gathers),
       springs: contents.springs && this.has(this.stages.instances.springNeeds()), surfaces: contents.surfaces && this.has(this.surfaceNeeds(samples)),
     };
   }
@@ -378,7 +397,7 @@ export class Renderer {
         resolved: this.target(targets, 'outline mask', MASK_FORMAT, 1, true).createView(),
         ms: samples > 1 ? this.target(targets, 'outline mask ms', MASK_FORMAT, samples, false).createView() : null,
       };
-      this.stages.post.setOutline(targets.mask.resolved);
+      this.stages.post.setInputs({ outline: targets.mask.resolved });
     }
     return targets;
   }
@@ -386,12 +405,14 @@ export class Renderer {
   private createTargets(width: number, height: number, samples: 1 | 4): Targets {
     const { visibility, source, post, overlay } = this.stages, size = { width, height, textures: [] };
     const depth = this.target(size, 'depth', DEPTH_FORMAT, samples, true);
-    const scene = this.target(size, 'scene', SCENE_FORMAT, 1, true).createView();
+    const sceneTexture = this.target(size, 'scene', SCENE_FORMAT, 1, true);
+    const scene = sceneTexture.createView();
     const targets: Targets = {
-      ...size, samples, visibility: visibility.resize(width, height, depth), depth: depth.createView(), scene, mask: null,
+      ...size, samples, visibility: visibility.resize(width, height, depth), depth: depth.createView(), scene, mask: null, sceneTexture, held: null,
       color: samples > 1 ? this.target(size, 'scene ms', SCENE_FORMAT, samples, false).createView() : null,
     };
-    source.setTargets(targets.visibility);
+    source.setTargets(targets.visibility, scene);
+    this.before = null;
     post.resize(width, height, scene, this.noMask.createView());
     overlay.resize(visibility.result);
     return targets;
@@ -401,13 +422,33 @@ export class Renderer {
   private target(of: Pick<Targets, 'width' | 'height' | 'textures'>, label: string, format: GPUTextureFormat, sampleCount: number, sampled: boolean): GPUTexture {
     const texture = this.gpu.device.createTexture({
       label, format, size: [of.width, of.height], sampleCount,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | (sampled ? GPUTextureUsage.TEXTURE_BINDING : 0),
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | (sampled ? GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC : 0),
     });
     of.textures.push(texture);
     return texture;
   }
 
+  /** Keeps the last picture of the previous scene for as long as it takes to fade. */
+  private holdPicture(enc: GPUCommandEncoder, targets: Targets, reveal: number): void {
+    const { post } = this.stages, { width, height, sceneTexture } = targets;
+    if (this.leaving && this.drawn && remainder(reveal) > 0) {
+      targets.held ??= this.gpu.device.createTexture({
+        label: 'previous scene', format: SCENE_FORMAT, size: [width, height], usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      enc.copyTextureToTexture({ texture: sceneTexture }, { texture: targets.held }, [width, height]);
+      post.setInputs({ held: targets.held.createView() });
+    } else if (targets.held && remainder(reveal) === 0) {
+      targets.held.destroy();
+      targets.held = null;
+      post.setInputs({ held: this.noMask.createView() });
+    }
+    this.leaving = false;
+    this.drawn = true;
+  }
+
   private releaseTargets(): void {
+    this.targets?.held?.destroy();
+    this.drawn = false;
     this.targets?.textures.forEach((t) => t.destroy());
     this.targets = null;
   }
@@ -438,7 +479,7 @@ export class Renderer {
       });
       this.shadows = { map, cascades: Array.from({ length: CASCADES }, (_, i) => map.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })) };
     }
-    this.stages.source.setShadowMap(this.shadows?.map.createView({ dimension: '2d-array' }) ?? null);
+    this.stages.source.setShadowMap(this.shadows?.map ?? null);
   }
 
   private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], ground: boolean, keys?: GPUTextureView): void {

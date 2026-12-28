@@ -31,6 +31,18 @@ fn noise(p: vec3f, px: f32, octaves: i32) -> f32 {
   return sum;
 }
 
+/// Depth 0..1 of a round air bubble that the surface has cut open: one in every third cell, somewhere inside it.
+fn pore(p: vec3f, px: f32) -> f32 {
+  let i = vec3i(floor(p));
+  let size = hash3(i + vec3i(7, 0, 0));
+  let radius = 0.06 + 0.2 * size * size;
+  let keep = 1.0 - smoothstep(0.5 * radius, 1.2 * radius, px);
+  if (keep <= 0.0 || hash3(i + vec3i(0, 7, 0)) > 0.34) { return 0.0; }
+  let middle = radius + (1.0 - 2.0 * radius) * vec3f(hash3(i + vec3i(0, 0, 7)), hash3(i + vec3i(3, 5, 0)), hash3(i + vec3i(0, 3, 5)));
+  let d = length(p - vec3f(i) - middle) / radius;
+  return keep * (1.0 - smoothstep(0.5, 1.0, d));
+}
+
 /// Box-filtered square wave with period 2 and values +-1: the exact average over a pixel of width w.
 fn squareWave(x: f32, w: f32) -> f32 {
   let ww = max(w, 1e-5);
@@ -41,7 +53,21 @@ fn squareWave(x: f32, w: f32) -> f32 {
   return clamp(2.0 * (ia - ib) / ww, -1.0, 1.0);
 }
 
-fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, dims: vec3f, seed: f32, px: f32) {
+/// The normal of a surface that rises by `height` metres above the smooth one. Mikkelsen (2010): from differences between neighbouring pixels alone.
+fn embossed(n: vec3f, pos: vec3f, height: f32) -> vec3f {
+  let dx = dpdx(pos);
+  let dy = dpdy(pos);
+  let r1 = cross(dy, n);
+  let r2 = cross(n, dx);
+  let det = dot(dx, r1);
+  let slope = sign(det) * (dpdx(height) * r1 + dpdy(height) * r2);
+  // No steeper than 45 degrees, whatever the differences across an edge say.
+  let steep = length(slope) / max(abs(det), 1e-20);
+  return normalize(n - slope / max(abs(det), 1e-20) / max(1.0, steep));
+}
+
+/// Colours the surface and returns its relief in metres.
+fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, dims: vec3f, seed: f32, px: f32) -> f32 {
   let least = select(min(dims.x, min(dims.y, dims.z)), dims.x, shape != MESH_BOX);
   let shift = vec3f(seed * 91.7, seed * 57.1, seed * 23.9);
   switch pattern {
@@ -64,6 +90,7 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
       let fibre = noise(vec3f(q.x * 16.0, q.y * 0.7, q.z * 16.0) + shift, w * 16.0, 2);
       (*s).albedo *= mix(vec3f(1.1, 1.08, 1.05), vec3f(0.78, 0.7, 0.6), rings * 0.7) * (1.0 + fibre * 0.32);
       (*s).roughness = saturate((*s).roughness + (0.5 - rings) * 0.12);
+      return (fibre * 0.012 - rings * 0.006) * unit;
     }
     case 2u: {
       // Fired clay: cloudy body, dark iron specks, a few pale grains.
@@ -78,6 +105,7 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
       (*s).albedo *= (1.0 + cloud * 0.42) * (1.0 - 0.45 * dark);
       (*s).albedo = mix((*s).albedo, vec3f(0.72, 0.62, 0.5), pale * 0.28);
       (*s).roughness = saturate((*s).roughness + 0.12);
+      return (cloud * 0.05 - 0.012 * dark) * unit;
     }
     case 3u: {
       // Concrete: broad mottling, fine sand, small air holes.
@@ -86,10 +114,10 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
       let w = px / unit;
       let mottle = noise(q * 0.9, w * 0.9, 4);
       let sand = noise(q * 24.0, w * 24.0, 2);
-      let keep = 1.0 - smoothstep(0.35, 0.8, w * 8.0);
-      let hole = smoothstep(0.86, 0.93, valueNoise(q * 8.0 + 40.0)) * keep;
-      (*s).albedo *= (1.0 + mottle * 0.3 + sand * 0.2) * (1.0 - 0.4 * hole);
+      let hole = pore(q * 7.0, w * 7.0);
+      (*s).albedo *= (1.0 + mottle * 0.3 + sand * 0.2) * (1.0 - 0.45 * hole);
       (*s).roughness = saturate((*s).roughness + 0.15);
+      return (mottle * 0.04 + sand * 0.012 - 0.02 * hole) * unit;
     }
     case 4u: {
       var wave: f32;
@@ -124,4 +152,5 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
     }
     default: {}
   }
+  return 0.0;
 }
