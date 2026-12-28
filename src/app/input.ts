@@ -30,6 +30,8 @@ export class Input {
 
   private gesture: Gesture | null = null;
   private readonly pointers = new Map<number, Point>();
+  /** Scale of the pinch on a trackpad so far. */
+  private spread = 1;
   private readonly keys = new Set<string>();
   private pad = { x: 0, y: 0, action: false };
   /** The movement a tool did not want, for the camera to take over. */
@@ -59,6 +61,7 @@ export class Input {
     canvas.addEventListener('pointercancel', this.onUp, { signal });
     canvas.addEventListener('pointerleave', () => { this.mouse = null; tools.point(null); }, { signal });
     canvas.addEventListener('wheel', this.onWheel, { signal, passive: false });
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) canvas.addEventListener(type, this.onTrackpad, { signal, passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     canvas.addEventListener('dblclick', (e) => { if (state.tool.value === 'grab' && this.taps.length === 0) focusAt(e.offsetX, e.offsetY); }, { signal });
     // Before the shortcuts, which listen on the same window: some keys mean something else while the camera flies.
@@ -224,6 +227,17 @@ export class Input {
     const amount = Math.max(-300, Math.min(300, pixels));
     if (this.tools.holding) this.tools.reel(Math.exp(-amount * 0.0008));
     else this.camera.dolly(Math.exp(amount * 0.0012), e.offsetX, e.offsetY);
+  };
+
+  /** Safari has events of its own for a pinch on the trackpad, and enlarges the page if nobody takes them. Fingers on the glass are pointers too. */
+  private readonly onTrackpad = (e: Event): void => {
+    e.preventDefault();
+    const { scale, clientX, clientY } = e as MouseEvent & { scale: number };
+    const by = e.type === 'gesturestart' ? 1 : scale / this.spread;
+    this.spread = scale;
+    if (this.pointers.size > 0 || !(by > 0)) return;
+    if (this.tools.holding) this.tools.reel(by);
+    else this.camera.dolly(1 / by, clientX, clientY);
   };
 
   // --------------------------------------------------------------------------------------------------------------------- keys

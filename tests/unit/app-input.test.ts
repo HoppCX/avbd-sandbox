@@ -45,6 +45,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('a pinch on the trackpad in Safari', () => {
+  const pinch = (canvas: FakeElement, type: 'start' | 'change' | 'end', scale: number): boolean => {
+    const event = Object.assign(new Event(`gesture${type}`, { cancelable: true }), { scale, clientX: 500, clientY: 350 });
+    canvas.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it('moves the camera and does not enlarge the page', () => {
+    const { canvas, camera } = page();
+    const zoom = vi.spyOn(camera, 'dolly');
+    expect(pinch(canvas, 'start', 1)).toBe(true);
+    pinch(canvas, 'change', 1.25);
+    pinch(canvas, 'change', 2);
+    pinch(canvas, 'end', 2);
+    expect(zoom.mock.calls.reduce((all, [factor]) => all * factor, 1)).toBeCloseTo(0.5);
+  });
+
+  it('reels in what the tool holds', () => {
+    const { canvas, tools } = page();
+    tools.holding = true;
+    pinch(canvas, 'start', 1);
+    pinch(canvas, 'change', 2);
+    expect(tools.reel).toHaveBeenLastCalledWith(2);
+  });
+
+  it('is left to the pointers when there are fingers on the glass', () => {
+    const { canvas, camera, finger } = page();
+    const zoom = vi.spyOn(camera, 'dolly');
+    finger('down', 1, 400, 300);
+    expect(pinch(canvas, 'start', 1)).toBe(true);
+    pinch(canvas, 'change', 2);
+    expect(zoom).not.toHaveBeenCalled();
+  });
+});
+
 describe('fingers', () => {
   it('zoom without firing the tool', () => {
     const { state, tools, finger, camera } = page();

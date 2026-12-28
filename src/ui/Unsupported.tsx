@@ -16,8 +16,8 @@ export function Unsupported({ reason }: { reason: string }): JSX.Element {
         <ul>
           <li><b>Chrome or Edge</b> 113 or later on Windows, macOS and ChromeOS; Chrome 121 or later on Android 12 and up.</li>
           <li><b>Safari</b> 26 or later on macOS, iPhone and iPad.</li>
-          <li><b>Firefox</b> 141 or later on Windows, and 145 or later on Macs with Apple silicon.</li>
-          <li><b>Linux:</b> recent Chrome on some drivers; otherwise turn on <code>chrome://flags/#enable-unsafe-webgpu</code>.</li>
+          <li><b>Firefox</b> 141 or later on Windows, and 147 or later on Macs with Apple silicon.</li>
+          <li><b>Linux:</b> Chrome 144 or later with recent Intel graphics, and 147 or later with NVIDIA under Wayland; otherwise turn on <code>chrome://flags/#enable-unsafe-webgpu</code>.</li>
         </ul>
         <p>If your browser is on the list, check that hardware acceleration is switched on in its settings and that the graphics driver is up to date.</p>
       </div>

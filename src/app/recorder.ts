@@ -30,8 +30,13 @@ export class Recorder {
     if (this.recorder) return true;
     const mimeType = typeof MediaRecorder === 'undefined' ? undefined : FORMATS.find((f) => MediaRecorder.isTypeSupported(f));
     if (!mimeType) return false;
-    const stream = canvas.captureStream(60);
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 16_000_000 });
+    let stream: MediaStream, recorder: MediaRecorder;
+    try {
+      stream = canvas.captureStream(60);
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 16_000_000 });
+    } catch {
+      return false; // not every browser can film a canvas that WebGPU draws on
+    }
     const chunks: Blob[] = [];
     recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
     recorder.onstop = () => {
