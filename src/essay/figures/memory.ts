@@ -4,11 +4,12 @@ import type { Figure, Stage } from '../stage.ts';
 import { disc, rod, wall, World, type Body } from '../solver.ts';
 import { drawHands, newtons, percent, pull, restless } from './bench.ts';
 
-const LINKS = 10, LINK = 0.25, BEAD = 0.2, WEIGHT = 5;
-const VIEW = [-0.8, 0.8, -3.1, 0.24] as const;
+const LINKS = 8, LINK = 0.25, BEAD = 0.2, WEIGHT = 5;
+/** Deep enough for the chain that remembers nothing. */
+const DEPTH = 3.1;
 
 export function memory(s: Stage): Figure {
-  let gamma = 0.99, hangsOn = 6;
+  let gamma = 0.99, hangsOn = 5;
   let w: World, beads: Body[], lively = restless();
 
   const build = (): void => {
@@ -58,7 +59,9 @@ export function memory(s: Stage): Figure {
     take: (x, y, reach) => pull(w, x, y, reach, 200),
     spots: () => [beads[hangsOn - 1]!, beads[LINKS - 1]!].map((b) => [b.q[0], b.q[1]] as const),
     draw(p) {
-      p.frame(VIEW, 0, p.width * 0.5, 0);
+      // With the weight on the last links the chain gets longer still: then the picture steps back.
+      const lowest = Math.min(...beads.map((b) => b.q[1]));
+      p.frame([-0.8, 0.8, Math.min(-DEPTH, lowest - 0.15), 0.24], 0, p.width * 0.5, 0);
       const { inks, ctx } = p;
       const nodes = w.bodies.map((b): Point => [p.x(b.q[0]), p.y(b.q[1])]);
       const top = nodes[0]!;

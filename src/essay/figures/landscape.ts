@@ -146,13 +146,13 @@ export function landscape(s: Stage): Figure {
       p.circle(...ball, 9, inks.ink);
 
       // Labels go to the side that has room.
-      const label = (text: string, at: Point, gap: number, below: boolean): void => {
+      const label = (text: string, at: Point, gap: number, down: number): void => {
         const right = at[0] < p.width - 175;
-        p.text(text, at[0] + (right ? gap : -gap), at[1] + (below ? 20 : 5), { align: right ? 'left' : 'right' });
+        p.text(text, at[0] + (right ? gap : -gap), at[1] + down, { align: right ? 'left' : 'right' });
       };
       const close = Math.hypot(y[0] - low[0], y[1] - low[1]) < 26;
       if (Math.hypot(start[0] - ball[0], start[1] - ball[1]) > 26) p.text('the ball now', start[0] - 12, start[1] - 12, { align: start[0] < 110 ? 'left' : 'right', color: inks.soft });
-      label('y, carried on by momentum', y, 16, y[1] > ball[1] || close);
+      label('y, carried on by momentum', y, 16, y[1] > ball[1] ? 20 : close ? -10 : 5);
       if (part >= 1) p.text('the lowest point', ball[0] + (ball[0] < p.width - 130 ? 14 : -14), ball[1] + (y[1] > ball[1] ? -10 : 22), { align: ball[0] < p.width - 130 ? 'left' : 'right', bold: true });
     },
   };
