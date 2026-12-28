@@ -361,11 +361,68 @@ has just struck rests for 0.07 s. `synth.ts` plays them on the audio thread (`wo
   that no peak passes the ceiling and a thousand bricks are a deep rumble. In slow motion everything is lower and longer.
 - `Synth` needs no browser. `tests/unit/audio.test.ts` renders with it and checks levels, offsets, decays, spectra and clicks.
 
+## Memory
+
+A graphics card need not offer more than 128 MB in one storage binding and 256 MB in one buffer, 16 KB of memory for a workgroup and 8 storage
+buffers and 4 storage textures for a shader. Every scene, at its largest settings too, runs within that. Most of a scene is contacts: 304 bytes for
+each manifold, twice, as the tick reads those of the last one. `planCapacities` makes room for 7 manifolds per collider and for 2048 bodies that
+visitors may add. What does not suffice grows (`GpuWorld.grow`), up to the largest binding the device offers, and beyond that the contacts that
+do not fit are skipped, with a message that says so. With 128 MB, where the numbers below end, that is after 441 000 manifolds.
+
+`node tools/memory.mjs` measures these tables on the least graphics card (`tools/fake-gpu.mjs`):
+
+| Scene | Moving bodies | Buffers, MB | The largest one, MB | Bodies at the largest settings | Buffers, MB | The largest one, MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ring wall | 6,017 | 35 | 14 | 110,081 | 371 | 134 |
+| Rows of pyramids | 8,010 | 45 | 18 | 200,020 | 435 | 134 |
+| Stiff and soft springs | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
+| Flag on a bending pole | 1,520 | 20 | 7.6 | 1,520 | 20 | 7.6 |
+| Card tower | 126 | 12 | 4.6 | 301 | 13 | 5.0 |
+| Heavy pendulum | 51 | 12 | 4.5 | 51 | 12 | 4.5 |
+| Two weights on a chain | 52 | 12 | 4.5 | 52 | 12 | 4.5 |
+| Growing stack | 7 | 12 | 4.4 | 9 | 12 | 4.4 |
+| Friction ramp | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
+| Chain mail | 478 | 21 | 8.7 | 2,130 | 86 | 37 |
+| Breakable wall | 813 | 8.4 | 2.8 | 1,818 | 14 | 5.0 |
+| Rain on a sheet | 11,964 | 73 | 27 | 57,464 | 324 | 123 |
+| Masonry arch | 19 | 12 | 4.4 | 31 | 12 | 4.5 |
+| Plank bridge | 32 | 12 | 4.6 | 40 | 12 | 4.6 |
+| Block tower | 54 | 12 | 4.5 | 150 | 12 | 4.7 |
+| Wrecking ball | 78 | 12 | 4.5 | 169 | 12 | 4.7 |
+| Domino spiral | 421 | 5.6 | 2.0 | 3,001 | 19 | 7.5 |
+| Rover | 23 | 12 | 4.6 | 23 | 12 | 4.6 |
+| Trebuchet | 45 | 12 | 4.5 | 45 | 12 | 4.5 |
+| Tumbling drum | 320 | 5.2 | 1.8 | 4,000 | 25 | 9.6 |
+| Tensegrity tower | 13 | 12 | 4.4 | 25 | 12 | 4.4 |
+| Jelly and crates | 1,006 | 8.1 | 2.8 | 1,006 | 8.1 | 2.8 |
+| Trampoline | 1,557 | 21 | 8.0 | 1,821 | 23 | 8.6 |
+| Curtain to cut | 3,096 | 32 | 11 | 11,749 | 85 | 29 |
+| Stairs | 99 | 4.1 | 1.3 | 880 | 8.5 | 3.0 |
+| Hopper | 3,000 | 19 | 7.6 | 60,000 | 313 | 129 |
+| N boxes | 10,000 | 54 | 22 | 200,000 | 435 | 134 |
+| The comparisons of the Lab, computed on the CPU | up to 357 | under 1 | 0.4 | | | |
+
+The picture comes on top, with 4x antialiasing. Large windows get 6 million pixels, and up to 16 million if the visitor raises the resolution
+(`internalSize` in `src/render/math.ts`):
+
+| Window | Million pixels drawn | Raster lighting, MB | Traced lighting, MB |
+| --- | ---: | ---: | ---: |
+| Phone, 390 × 844 at 3× | 1.3 | 168 | 194 |
+| Tablet, 1024 × 1366 at 2× | 5.6 | 550 | 826 |
+| 1280 × 800 | 1.0 | 142 | 151 |
+| 1920 × 1080 | 2.1 | 236 | 306 |
+| 2560 × 1440 | 3.7 | 380 | 544 |
+| Laptop, 1512 × 982 at 2× | 5.9 | 581 | 876 |
+| 3840 × 2160 | 6.0 | 586 | 885 |
+
 ## Testing
 
 - `npm test`: Node. Maths, collision, CPU solvers against analytic results, scene validity.
 - `npm run test:gpu`: each pass in a real WebGPU device, compared with a brute-force or CPU reference; whole-engine scenes against the CPU solver.
 - `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device. With a directory and
   `"scene=wall@60,200"` it takes pictures instead. `node tools/plates.mjs [id ...]` renews the thumbnails in `public/plates`.
+- `npm run check:wgsl`: collects every shader the application creates, in all variants, and gives it to the compilers of the other browsers: naga
+  (Firefox, `cargo install naga-cli`) and wgslc (Safari, a target of the WebKit sources that also builds on Linux). It needs no graphics card, as the
+  application runs on one made of paper that offers the least a browser may and reports what goes beyond.
 - `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.
 - Statistical, not bitwise, agreement between GPU and CPU: atomics make constraint order vary between runs.

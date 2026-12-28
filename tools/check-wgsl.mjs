@@ -4,7 +4,7 @@
 // No graphics card and no WebGPU is needed: the application runs on tools/fake-gpu.mjs, which also checks every resource and layout against the
 // limits that each adapter guarantees. What else is checked depends on the compilers that are there:
 //   naga    that of Firefox. `cargo install naga-cli`, or NAGA=<path>. Translates to Metal, HLSL and SPIR-V.
-//   wgslc   that of Safari, from Source/WebGPU/WGSL of the WebKit repository, where cmake builds it on any system. WGSLC=<path>.
+//   wgslc   that of Safari, from Source/WebGPU/WGSL of the WebKit repository, where cmake builds it, also on Linux. WGSLC=<path>.
 // Chrome's own opinion is known from running the application. Without either tool only the rules below apply. REQUIRE=naga makes its absence an error.
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

@@ -16,7 +16,8 @@
     "lint": "oxlint src tests tools",
     "test": "vitest run --project unit",
     "test:gpu": "vitest run --project gpu",
-    "test:e2e": "node tools/e2e.mjs"
+    "test:e2e": "node tools/e2e.mjs",
+    "check:wgsl": "node tools/check-wgsl.mjs"
   },
   "dependencies": {
     "@fontsource/libertinus-mono": "^5.3.1",
