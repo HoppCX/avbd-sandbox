@@ -52,7 +52,7 @@ export class Pen {
     this.inks = inks;
   }
 
-  /** Fits the rectangle x0..x1, y0..y1 of the world into the given part of the canvas; `anchor` 1 lets it stand on the lower edge. */
+  /** Fits the rectangle x0..x1, y0..y1 of the world into the given part of the canvas; `anchor` 1 lets it stand on the lower edge, 0 hang from the upper one. */
   frame([x0, x1, y0, y1]: readonly [number, number, number, number], left = 0, right = this.width, anchor = 0.5): void {
     this.scale = Math.min((right - left) / (x1 - x0), this.height / (y1 - y0));
     this.ox = (left + right) / 2 - ((x0 + x1) / 2) * this.scale;

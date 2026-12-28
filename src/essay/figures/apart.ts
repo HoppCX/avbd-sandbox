@@ -65,7 +65,7 @@ export function apart(s: Stage): Figure {
     take: (x, y, reach) => pull(w, x, y, reach, 6000),
     spots: () => [chain.beads.at(-1)!, boxes[3]!, boxes[0]!].map((b) => [b.q[0], b.q[1]] as const),
     draw(p) {
-      p.frame(VIEW, 0, p.width, 0);
+      p.frame(VIEW, 0, p.width, 1);
       p.ground(0, p.width, p.y(0));
       // From the largest to the smallest: whatever sinks into another stays visible.
       for (const b of [...boxes].reverse()) p.body(b, { hatch: b === boxes[3] ? 7 : false });

@@ -44,7 +44,7 @@ export function opening(s: Stage): Figure {
     take: (x, y, reach) => pull(w, x, y, reach, 2500),
     spots: () => [chain.beads.at(-1)!, tower.at(-1)!, tower[2]!].map((b) => [b.q[0], b.q[1]] as const),
     draw(p) {
-      p.frame(VIEW, 0, p.width, 0);
+      p.frame(VIEW, 0, p.width, 1);
       p.ground(0, p.width, p.y(0));
       for (const b of tower) p.body(b);
       drawChain(p, chain);

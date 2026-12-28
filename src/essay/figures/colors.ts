@@ -33,9 +33,10 @@ export function colors(s: Stage): Figure {
   s.press('rounds', () => void (show = 0));
 
   const loose = (): Body[] => w.bodies.filter((b) => !b.fixed);
-  const touching = (): (readonly [number, number])[] => {
+  /** All pairs that the solver treats as neighbours: they touch, or are about to. */
+  const neighbours = (): (readonly [number, number])[] => {
     const index = new Map(w.bodies.map((b, i) => [b, i]));
-    return w.contacts.filter((c) => c.rows[0]!.force > 0).map((c) => [index.get(c.a)!, index.get(c.b)!] as const);
+    return w.contacts.map((c) => [index.get(c.a)!, index.get(c.b)!] as const);
   };
   const rounds = (): number => Math.max(...w.bodies.map((b, i) => (b.fixed ? 0 : w.colors[i]!))) + 1;
 
@@ -59,7 +60,7 @@ export function colors(s: Stage): Figure {
     },
     spots: () => [loose()[COUNT - 1]!, loose()[4]!, loose()[20]!].map((b) => [b.q[0], b.q[1]] as const),
     draw(p) {
-      p.frame(VIEW, 0, p.width, 0);
+      p.frame(VIEW, 0, p.width, 1);
       const { inks, ctx } = p;
       p.line([[p.x(VIEW[0]), p.y(1.3)], [p.x(VIEW[0]), p.y(0)], [p.x(VIEW[1]), p.y(0)], [p.x(VIEW[1]), p.y(1.3)]], inks.ink, 1.5);
       const round = show === Infinity ? -1 : Math.floor(show / SHOWN);
@@ -78,7 +79,7 @@ export function colors(s: Stage): Figure {
         p.text(String(c + 1), p.x(b.q[0]), p.y(b.q[1]) + 5, { align: 'center', size: 15, rim: false });
         ctx.globalAlpha = 1;
       });
-      const pairs = touching();
+      const pairs = neighbours();
       if (round < 0) {
         for (const [i, j] of pairs) {
           const a = w.bodies[i]!, b = w.bodies[j]!;

@@ -79,7 +79,7 @@ export function slope(s: Stage): Figure {
     },
     spots: () => [on(LENGTH, 0)],
     draw(p) {
-      p.frame(VIEW, 0, p.width, 0);
+      p.frame(VIEW, 0, p.width, 1);
       const { inks, ctx } = p;
       const px = ([x, y]: readonly [number, number]): Point => [p.x(x), p.y(y)];
       const foot = px([0, 0]), end = px(on(LENGTH, 0));

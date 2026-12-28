@@ -3,7 +3,9 @@ import type { Pen, Point } from '../ink.ts';
 import type { Drag, Figure, Stage } from '../stage.ts';
 import { contour, cost, descend, type Landscape } from '../landscape.ts';
 
-const VIEW = [-2.05, 2.05, -1.75, 0.62] as const;
+const WIDE = [-2.05, 2.05, -1.75, 0.62] as const;
+/** For a phone. */
+const TALL = [-1.42, 1.42, -1.78, 0.72] as const;
 /** A step long enough to be seen. */
 const H = 0.2;
 const MASS = 1, GRAVITY = 9.81;
@@ -13,6 +15,7 @@ const CELL = 6;
 const SLIDE = 24, REST = 16;
 
 export function landscape(s: Stage): Figure {
+  let view: readonly [number, number, number, number] = WIDE;
   let k = 100;
   /** The ball now, before the step. */
   let at: Point, v: Point;
@@ -104,14 +107,14 @@ export function landscape(s: Stage): Figure {
         move(mx, my) {
           setRunning(false);
           time = Infinity;
-          aim([Math.min(VIEW[1], Math.max(VIEW[0], mx)), Math.min(VIEW[3], Math.max(VIEW[2], my))]);
+          aim([Math.min(view[1], Math.max(view[0], mx)), Math.min(view[3], Math.max(view[2], my))]);
         },
         end: () => undefined,
       };
     },
     spots: () => [land.y],
     draw(p) {
-      p.frame(VIEW);
+      p.frame((view = p.width < 600 ? TALL : WIDE));
       const { ctx, inks } = p;
       const { image, lines } = survey(p);
       ctx.imageSmoothingEnabled = true;

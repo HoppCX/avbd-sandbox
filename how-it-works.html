@@ -51,9 +51,11 @@
       <p>One can write all of it down as one large system of equations and solve that. The result is very accurate, but the work grows faster than the number of bodies, and large scenes become too slow to watch live. Games therefore go another way. They look at one small piece, put it right, go on to the next, and start over until the time is up. The art is to need few rounds, and that is what this page is about.</p>
 
       <h2>One step is a search for the lowest point</h2>
-      <aside class="note"><b>Why this is Newton’s law.</b> At the lowest point the ground is level, so the slopes of the two prices cancel. One slope is mass times acceleration, the other the force at the end of the step. Force equals mass times acceleration, only found by looking downhill. Because the force is taken at the end of the step, every step swallows a little motion: let the figure run and its ball comes to rest.</aside>
-      <p>A simulation moves in small steps, usually of a sixtieth of a second. In every step the question is the same: where will the ball be at the end of it? Left alone, it would simply be carried on by its momentum and by gravity, to a place we call <math><mrow><mi>𝐲</mi></mrow></math>. But it hangs on a spring, and the spring wants to keep its length.</p>
-      <p>Now put a price on both. Being away from <math><mrow><mi>𝐲</mi></mrow></math> costs something, and more for a heavy ball than for a light one. Stretching the spring costs the energy that is then stored in it. Add the two prices up for every place where the ball could go, and you get a landscape with hills and valleys. The ball ends its step at the lowest point.</p>
+      <div class="beside">
+        <p>A simulation moves in small steps, usually of a sixtieth of a second. In every step the question is the same: where will the ball be at the end of it? Left alone, it would simply be carried on by its momentum and by gravity, to a place we call <math><mrow><mi>𝐲</mi></mrow></math>. But it hangs on a spring, and the spring wants to keep its length.</p>
+        <p>Now put a price on both. Being away from <math><mrow><mi>𝐲</mi></mrow></math> costs something, and more for a heavy ball than for a light one. Stretching the spring costs the energy that is then stored in it. Add the two prices up for every place where the ball could go, and you get a landscape with hills and valleys. The ball ends its step at the lowest point.</p>
+        <aside class="note"><b>Why this is Newton’s law.</b> At the lowest point the ground is level, so the slopes of the two prices cancel. One slope is mass times acceleration, the other the force at the end of the step. Force equals mass times acceleration, only found by looking downhill. Because the force is taken at the end of the step, every step swallows a little motion: let the figure run and its ball comes to rest.</aside>
+      </div>
       <figure id="fig-landscape">
         <div class="stage"><canvas tabindex="0" role="application" aria-label="Contour map of the cost of every place where the ball could go. Arrow keys move the place y to which momentum would carry it."></canvas></div>
         <div class="controls">
@@ -125,7 +127,7 @@
           <button type="button" name="again">From the first pass</button>
         </div>
         <dl class="facts" aria-label="Measured in figure 5"><div><dt>Remembered</dt><dd><output name="remembered">–</output></dd></div><div><dt>Added by giving way</dt><dd><output name="added">–</output></dd></div></dl>
-        <figcaption><b>Figure 5.</b> <i>Who carries the weight.</i> One step in the life of a rope, pass by pass. Black is the force it remembers, red what it has to add by giving way. Slide along the bars to see the rope at each pass. How far it gives is drawn a few hundred times too large.</figcaption>
+        <figcaption><b>Figure 5.</b> <i>Who carries the weight.</i> One step in the life of a rope, pass by pass. Red is what it has to add by giving way, the rest is the force that it remembers. Slide along the bars to see the rope at each pass. How far it gives is drawn a few hundred times too large.</figcaption>
       </figure>
 
 
@@ -152,10 +154,12 @@
       <p class="see">In the sandbox: <a href="./#scene=flag">Flag on a bending pole</a>, <a href="./#scene=lab-fig15-beta">Parameter test: β</a></p>
 
       <h2>Nothing is forgotten overnight</h2>
-      <aside class="note"><b>The other factor,</b> <math><mrow><mi>α</mi></mrow></math> in Eq. 19, is 0.95 in the paper. Where a step begins with an error left over from the last one, only a twentieth of it is corrected at once. The whole correction in a single step would be a blow, and the energy of many such blows is what makes simulations explode.</aside>
-      <p>In a sixtieth of a second little changes. The forces that held the chain in the last picture are nearly those that will hold it in the next. AVBD therefore starts every step with almost everything it learned in the last one:</p>
-      <div class="equation"><math display="block" aria-label="At the start of a step, lambda becomes alpha gamma lambda, and k becomes the larger of k start and gamma k"><mrow><mrow><mi>λ</mi><mo>←</mo><mi>α</mi><mi>γ</mi><mi>λ</mi></mrow><mspace width="2.2em"/><mrow><mi>k</mi><mo>←</mo><mrow><mo lspace="0" rspace="0">max</mo><mrow><mo stretchy="false">(</mo><msub><mi>k</mi><mi mathvariant="normal">start</mi></msub><mo>,</mo><mi>γ</mi><mi>k</mi><mo stretchy="false">)</mo></mrow></mrow></mrow></mrow></math><span class="ref">Eq. 19</span></div>
-      <p>The factor <math><mrow><mi>γ</mi></mrow></math> is 0.99. It is not 1, because then the stiffness could only ever grow, and a link that once caught a falling ball would stay stiff for good.</p>
+      <div class="beside">
+        <p>In a sixtieth of a second little changes. The forces that held the chain in the last picture are nearly those that will hold it in the next. AVBD therefore starts every step with almost everything it learned in the last one:</p>
+        <div class="equation"><math display="block" aria-label="At the start of a step, lambda becomes alpha gamma lambda, and k becomes the larger of k start and gamma k"><mrow><mrow><mi>λ</mi><mo>←</mo><mi>α</mi><mi>γ</mi><mi>λ</mi></mrow><mspace width="2.2em"/><mrow><mi>k</mi><mo>←</mo><mrow><mo lspace="0" rspace="0">max</mo><mrow><mo stretchy="false">(</mo><msub><mi>k</mi><mi mathvariant="normal">start</mi></msub><mo>,</mo><mi>γ</mi><mi>k</mi><mo stretchy="false">)</mo></mrow></mrow></mrow></mrow></math><span class="ref">Eq. 19</span></div>
+        <p>The factor <math><mrow><mi>γ</mi></mrow></math> is 0.99. It is not 1, because then the stiffness could only ever grow, and a link that once caught a falling ball would stay stiff for good.</p>
+        <aside class="note"><b>The other factor,</b> <math><mrow><mi>α</mi></mrow></math> in Eq. 19, is 0.95 in the paper. Where a step begins with an error left over from the last one, only a twentieth of it is corrected at once. The whole correction in a single step would be a blow, and the energy of many such blows is what makes simulations explode.</aside>
+      </div>
       <figure id="fig-memory">
         <div class="stage"><canvas tabindex="0" role="application" aria-label="A chain with a weight, and for each link a bar for the remembered force and one for the stiffness. Arrow keys pull, Enter goes to the next thing that can be pulled."></canvas></div>
         <div class="controls">
@@ -181,7 +185,7 @@
           <button type="button" name="pause">Pause</button>
         </div>
         <dl class="facts" aria-label="Measured in figure 8"><div><dt>Bodies</dt><dd><output name="bodies">–</output></dd></div><div><dt>Contacts</dt><dd><output name="contacts">–</output></dd></div><div><dt>Rounds, body by body</dt><dd><output name="rounds">–</output></dd></div><div><dt>Rounds, contact by contact</dt><dd><output name="dual">–</output></dd></div></dl>
-        <figcaption><b>Figure 8.</b> <i>A few rounds instead of forty-four.</i> Every disc has a number that none of the discs it touches has. All ones move at the same time, then all twos, and so on. Stir the pile, and the numbers are given out anew.</figcaption>
+        <figcaption><b>Figure 8.</b> <i>A few rounds instead of forty-four.</i> Every disc has a number that none of its neighbours has. All ones move at the same time, then all twos, and so on. Stir the pile, and the numbers are given out anew.</figcaption>
       </figure>
 
       <p>How many colours it takes depends on how many neighbours a body has, not on how many bodies there are. A larger pile makes the rounds longer, not more numerous, and a graphics card is made for long rounds.</p>
@@ -191,7 +195,7 @@
       <h2>Touching and sliding</h2>
       <p>A table is a rope that can only push. If it could also pull, nobody could lift a cup from it. So the multiplier of a contact gets a bound: it may not fall below zero. Friction is a second multiplier, along the surface, and its bound depends on the first. It may be at most <math><mrow><mi>μ</mi></mrow></math> times as large as the push.</p>
       <div class="equation"><math display="block" aria-label="Lambda n is at least zero. The size of lambda t is at most mu times lambda n"><mrow><mrow><msub><mi>λ</mi><mi mathvariant="normal">n</mi></msub><mo>≥</mo><mn>0</mn></mrow><mspace width="2.2em"/><mrow><mrow><mo fence="true" stretchy="false">|</mo><msub><mi>λ</mi><mi mathvariant="normal">t</mi></msub><mo fence="true" stretchy="false">|</mo></mrow><mo>≤</mo><mi>μ</mi><msub><mi>λ</mi><mi mathvariant="normal">n</mi></msub></mrow></mrow></math><span class="ref">Sec. 3.3</span></div>
-      <p>That is all. After every calculation the numbers are cut off at their bounds. As long as the friction that is needed lies within them, the block stays where it is, not nearly but really. Beyond that, it slides.</p>
+      <p>That is all. After every calculation the numbers are cut off at their bounds. As long as the friction that is needed lies within them, the block stays where it is. Beyond that, it slides.</p>
 
       <figure id="fig-slope">
         <div class="stage"><canvas tabindex="0" role="application" aria-label="A block on a slope with the forces on it. Arrow keys up and down tilt the slope."></canvas></div>
@@ -220,14 +224,16 @@
         <figcaption><b>Figure 10.</b> <i>The method with switches.</i> On the left four boxes, each 1.7 times as large as the one below, so that the smallest carries almost 150 times its own weight. On the right a ball a thousand times as heavy as a link. Take the parts away one by one.</figcaption>
       </figure>
 
-      <aside class="note"><b>Whose idea is what?</b> The first three switches are the paper. It starts all links at one stiffness for the whole scene. Weighing the load first is an addition of this sandbox. So are units of stiffness that suit the masses, and an α of 0.99 for contacts.</aside>
-      <ul class="tries">
-        <li><b>Forget the force.</b> Without <math><mrow><mi>λ</mi></mrow></math> only springs are left. The chain sags and the boxes sink into each other until the springs are squeezed hard enough.</li>
-        <li><b>Forget everything between steps.</b> Now five passes have to do all the work, every time anew. Give it twenty and it nearly manages.</li>
-        <li><b>Stop the stiffness from growing.</b> Nothing much happens, because this sandbox makes a good first guess: before it starts, it adds up the masses that hang on each link. Switch that off as well, and the chain cannot carry the ball any more.</li>
-      </ul>
+      <div class="beside">
+        <ul class="tries">
+          <li><b>Forget the force.</b> Without <math><mrow><mi>λ</mi></mrow></math> only springs are left. The chain sags and the boxes sink into each other until the springs are squeezed hard enough.</li>
+          <li><b>Forget everything between steps.</b> Now five passes have to do all the work, every time anew. Give it twenty and the chain nearly manages, but the boxes still sink.</li>
+          <li><b>Stop the stiffness from growing.</b> Nothing much happens, because this sandbox makes a good first guess: before it starts, it adds up the masses that hang on each link. Switch that off as well, and the ball ends on the floor. Now set twenty passes and let the stiffness grow again, and the chain hauls the ball most of the way back up.</li>
+        </ul>
+        <aside class="note"><b>Whose idea is what?</b> The first three switches are the paper. It starts all links at one stiffness for the whole scene. Weighing the load first is an addition of this sandbox. So are units of stiffness that suit the masses, and an α of 0.99 for contacts.</aside>
+      </div>
       <h2>What it buys</h2>
-      <p>A pass of AVBD is not cheaper than one of its rivals. It wins because it needs fewer. The authors let a ball crash into 110,000 blocks and gave each method as many passes as it needed to keep the piles from collapsing under their own weight:</p>
+      <p>A single pass of AVBD is no cheaper than one of VBD. The method wins because it needs fewer. The authors let a ball crash into 110,000 blocks and gave each method as many passes as it needed to keep the piles from collapsing under their own weight:</p>
       <table>
         <caption>Time to solve one picture, on an NVIDIA RTX 4090. From Table 1 of the paper.</caption>
         <thead><tr><th scope="col">Method</th><th scope="col">Passes</th><th scope="col">Time</th></tr></thead>
@@ -252,7 +258,7 @@
       <p><a class="open" href="./">Open the sandbox</a></p>
 
       <footer>
-        <p>The method is the work of Chris Giles, Elie Diaz and Cem Yuksel: <i>Augmented Vertex Block Descent</i>, ACM Transactions on Graphics 44, 4, Article 90 (2025), <a href="https://doi.org/10.1145/3731195">doi:10.1145/3731195</a>. They have a <a href="https://graphics.cs.utah.edu/research/projects/avbd/">project page</a> with films. Equation and section numbers on this page are those of the paper. It builds on <i>Vertex Block Descent</i> by Anka He Chen, Ziheng Liu, Yin Yang and Cem Yuksel (2024).</p>
+        <p>The method is the work of Chris Giles, Elie Diaz and Cem Yuksel: <i>Augmented Vertex Block Descent</i>, ACM Transactions on Graphics 44, 4, Article 90 (2025), <a href="https://doi.org/10.1145/3731195">doi:10.1145/3731195</a>. More is on their <a href="https://graphics.cs.utah.edu/research/projects/avbd/">project page</a>. Equation and section numbers on this page are those of the paper. It builds on <i>Vertex Block Descent</i> by Anka He Chen, Ziheng Liu, Yin Yang and Cem Yuksel (2024).</p>
         <p>This page is independent of the authors, and any mistakes in it are its own. With the keyboard, Tab leads to a figure, the arrow keys pull, and Enter goes to the next thing that can be pulled.</p>
       </footer>
     </main>

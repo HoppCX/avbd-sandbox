@@ -6,6 +6,8 @@ export interface Drag {
   /** Metres. */
   move(x: number, y: number): void;
   end(): void;
+  /** Goes only from side to side, so that a finger that moves up or down here still scrolls the page. */
+  sideways?: true;
 }
 
 /** One figure. Lengths are in the metres of its own world, as set by `pen.frame` in `draw`. */
@@ -35,8 +37,8 @@ export interface Stage {
 }
 
 const STEP = 1 / 60;
-/** How long a figure goes on by itself after a touch if the reader does not want motion. */
-const AFTER_TOUCH = 3;
+/** Seconds that a figure goes on by itself after a touch while it is paused or the reader does not want motion. */
+const AFTER_TOUCH = 8;
 const KEY_STEP = 0.022;
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -55,13 +57,16 @@ export function stage(root: HTMLElement, make: (s: Stage) => Figure): void {
   let owed = 0;
   let running = !reduced.matches;
   let busy = true;
-  /** Seconds of motion that a touch still pays for while the figure is paused for good. */
+  /** What is left of them. */
   let credit = 0;
   let drag: Drag | null = null;
   /** The spot that has the keyboard, and how far the arrow keys have pulled it. */
   let spot = 0;
   let keyAt: [number, number] | null = null;
   let release = 0;
+
+  const pause = root.querySelector<HTMLButtonElement>('button[name="pause"]');
+  const label = (): void => void (pause && (pause.textContent = running ? 'Pause' : 'Run'));
 
   const self: Stage = {
     calm: reduced.matches,
@@ -81,6 +86,9 @@ export function stage(root: HTMLElement, make: (s: Stage) => Figure): void {
     press(name, act) {
       root.querySelector(`button[name="${name}"]`)!.addEventListener('click', () => {
         act();
+        // Whoever presses a button wants to see it happen.
+        running = true;
+        label();
         self.wake();
       });
     },
@@ -100,8 +108,6 @@ export function stage(root: HTMLElement, make: (s: Stage) => Figure): void {
 
   const figure = make(self);
 
-  const pause = root.querySelector<HTMLButtonElement>('button[name="pause"]');
-  const label = (): void => void (pause && (pause.textContent = running ? 'Pause' : 'Run'));
   pause?.addEventListener('click', () => {
     running = !running;
     credit = 0;
@@ -204,7 +210,8 @@ export function stage(root: HTMLElement, make: (s: Stage) => Figure): void {
   canvas.addEventListener('touchstart', (e) => {
     const t = e.touches[0];
     if (!pen || !t || e.touches.length > 1) return;
-    if (drag || figure.take?.(...place(t), reach(true))) e.preventDefault();
+    const hit = drag ?? figure.take?.(...place(t), reach(true));
+    if (hit && !hit.sideways) e.preventDefault();
   }, { passive: false });
 
   function letGo(): void {

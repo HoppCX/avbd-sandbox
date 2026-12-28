@@ -57,6 +57,7 @@ export function holding(s: Stage): Figure {
     take(x, y): Drag | null {
       if (x < LEFT || x > LEFT + PASSES * STEP || y < 0 || y > height(weight) + 0.5) return null;
       return {
+        sideways: true,
         move(mx) {
           playing = false;
           at = Math.min(PASSES - 1, Math.max(0, Math.floor((mx - LEFT) / STEP)));
