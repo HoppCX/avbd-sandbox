@@ -56,7 +56,7 @@ fn viewDepth(z: f32) -> f32 { return frame.eye.w / max(z, 1e-9); }
 
 /// A direction to about three degrees in the eleven bits a half float can hold exactly. Never zero.
 fn normalCode(n: vec3f) -> f32 {
-  let flat = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+  let flat = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-6);
   let o = select(flat, (1.0 - abs(flat.yx)) * select(vec2f(-1.0), vec2f(1.0), flat >= vec2f(0.0)), n.z < 0.0);
   return 1.0 + dot(round((o * 0.5 + 0.5) * 31.0), vec2f(1.0, 32.0));
 }

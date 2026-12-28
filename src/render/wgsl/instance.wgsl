@@ -41,7 +41,7 @@ fn meshLocal(v: vec4f, inst: Inst) -> Local {
     default: {
       // Helix whose ends curl into the axis, so the wire meets its anchors. The wire keeps its thickness however far it stretches.
       let a = v.x * COIL_TURNS * 2.0 * PI;
-      let r = d.z * smoothstep(0.0, 0.05, v.x) * smoothstep(1.0, 0.95, v.x);
+      let r = d.z * smoothstep(0.0, 0.05, v.x) * (1.0 - smoothstep(0.95, 1.0, v.x));
       let out = vec3f(cos(a), 0.0, sin(a));
       let tangent = normalize(vec3f(-out.z * r * COIL_TURNS * 2.0 * PI, 2.0 * d.y, out.x * r * COIL_TURNS * 2.0 * PI));
       let n = out * v.y + cross(tangent, out) * v.z;

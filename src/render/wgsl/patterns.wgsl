@@ -74,7 +74,7 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
       let keep = 1.0 - smoothstep(0.35, 0.8, w * 13.0);
       let speck = valueNoise(q * 13.0);
       let dark = smoothstep(0.76, 0.9, speck) * keep;
-      let pale = smoothstep(0.2, 0.1, speck) * keep;
+      let pale = (1.0 - smoothstep(0.1, 0.2, speck)) * keep;
       (*s).albedo *= (1.0 + cloud * 0.42) * (1.0 - 0.45 * dark);
       (*s).albedo = mix((*s).albedo, vec3f(0.72, 0.62, 0.5), pale * 0.28);
       (*s).roughness = saturate((*s).roughness + 0.12);

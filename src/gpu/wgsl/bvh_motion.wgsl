@@ -1,5 +1,6 @@
 // How far a body can get during one span of time. Shared by the margin pass and the AABB pass, which must agree.
 #import "types"
+#import "math"
 
 /// Travel is capped at this many body radii. At 60 Hz a 5 cm bullet is swept exactly up to 96 m/s. The cap keeps one exploding
 /// body from overlapping the whole world.
@@ -8,11 +9,6 @@ const MAX_TRAVEL: f32 = 32.0;
 const BASE_SKIN: f32 = 0.01;
 const MAX_BASE_SKIN: f32 = 0.02;
 
-/// All components finite and below 1e9 in magnitude. Works on the bits, because shader compilers may assume that NaN and infinity do
-/// not occur and fold ordinary comparisons away.
-fn sane(v: vec3f) -> bool {
-  return all((bitcast<vec3u>(v) & vec3u(0x7fffffffu)) < vec3u(0x4e6e6b28u));
-}
 fn saneVelocity(v: Velocity) -> bool { return sane(v.lin.xyz) && sane(v.ang.xyz); }
 
 struct Motion {

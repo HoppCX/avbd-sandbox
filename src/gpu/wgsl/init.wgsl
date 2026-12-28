@@ -27,7 +27,7 @@ fn gyroscopic(q: vec4f, moments: vec3f, w: vec3f) -> vec3f {
       vec3f(d.x * v.y, d.y * v.x, j.z));
     let c0 = cross(jacobian[1], jacobian[2]);
     let det = dot(jacobian[0], c0);
-    if (!(abs(det) > 1e-6 * j.x * j.y * j.z)) { break; }
+    if (abs(det) <= 1e-6 * j.x * j.y * j.z) { break; }
     v -= vec3f(dot(c0, g), dot(cross(jacobian[2], jacobian[0]), g), dot(cross(jacobian[0], jacobian[1]), g)) / det;
   }
   // A step far too long for the spin rate can land on a spurious root; never let it add energy.

@@ -18,7 +18,7 @@
 fn followLoad(j: ptr<function, Joint>) {
   let force = (*j).lamLin.xyz;
   let size = length(force);
-  if (!(size > 0.0)) { return; }
+  if (size <= 0.0) { return; }
   let n = force / size;
   let old = loadAxis(*j);
   let was = select(vec3f(1.0, 0.0, 0.0), old, dot(old, old) > 0.5);

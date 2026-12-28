@@ -203,9 +203,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   } else {
     step = solve6(hLL, hAL, hAA, forceL, forceA);
   }
-  // Written so that NaN fails the test: a body whose system overflowed keeps its pose for this iteration, as VBD does for a
-  // block it cannot invert.
-  if (!(dot(step.linear, step.linear) + dot(step.angular, step.angular) < 1e12)) { step = Step6(); }
+  // A body whose system overflowed keeps its pose for this iteration, as VBD does for a block it cannot invert.
+  if (!sane(step.linear) || !sane(step.angular) || dot(step.linear, step.linear) + dot(step.angular, step.angular) > 1e12) { step = Step6(); }
 
   let next = Pose(vec4f(pose.p.xyz + step.linear, pose.p.w), select(qadd(pose.q, step.angular), pose.q, particle));
   // Jacobi bodies may touch each other, so they write to the scratch half until the whole bucket is done (lines 22-24).

@@ -19,7 +19,8 @@ fn bright(c: vec3f) -> vec3f {
 fn tap(uv: vec2f, first: bool) -> vec4f {
   var c = textureSampleLevel(fine, bilinear, uv, 0.0).rgb;
   if (!first) { return vec4f(c, 1.0); }
-  c = bright(c);
+  // Nothing should be NaN, but if one pixel ever is, it must not spread into a blot.
+  c = select(vec3f(0.0), bright(c), sane(c));
   // Averaging by inverse brightness stops single hot pixels from flickering.
   let w = weightOf(c);
   return vec4f(c * w, w);

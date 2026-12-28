@@ -1,3 +1,8 @@
+/// All components finite and below 1e9 in magnitude. Works on the bits, because WGSL lets compilers assume that NaN and infinity do not
+/// occur, and those for Metal do: they fold ordinary comparisons away.
+fn sane(v: vec3f) -> bool {
+  return all((bitcast<vec3u>(v) & vec3u(0x7fffffffu)) < vec3u(0x4e6e6b28u));
+}
 fn qmul(a: vec4f, b: vec4f) -> vec4f {
   return vec4f(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
 }

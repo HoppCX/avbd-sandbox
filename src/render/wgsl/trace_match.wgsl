@@ -19,10 +19,13 @@
 /// Hashes the exact bits: a visual and its collider are packed from the same numbers.
 fn slotOf(body: u32, shape: u32, at: vec3f, dims: vec3f) -> u32 {
   var h = (body * 0x9e3779b9u) ^ shape;
-  // Adding zero turns -0 into +0.
-  let bits = array(bitcast<vec3u>(at + 0.0), bitcast<vec3u>(dims + 0.0));
+  let bits = array(bitcast<vec3u>(at), bitcast<vec3u>(dims));
   for (var i = 0u; i < 2u; i++) {
-    for (var k = 0u; k < 3u; k++) { h = (h ^ bits[i][k]) * 0x85ebca6bu; h ^= h >> 15u; }
+    for (var k = 0u; k < 3u; k++) {
+      // -0 counts as +0. Not done by adding zero, which compilers with fast maths leave out.
+      h = (h ^ select(bits[i][k], 0u, bits[i][k] == 0x80000000u)) * 0x85ebca6bu;
+      h ^= h >> 15u;
+    }
   }
   return h & trace.hashMask;
 }

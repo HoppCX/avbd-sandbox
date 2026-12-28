@@ -58,7 +58,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // With enough rays of its own a pixel resolves the finest cracks, which half resolution cannot.
     open = mix(select(1.0, sum / total, total > 0.0), own.y, smoothstep(24.0, 160.0, own.w));
     // Rays see a deep crack as black, but some light always finds its way in from wall to wall.
-    open += 0.2 * pow(1.0 - open, 3.0);
+    // No pow() here: a quotient of two equal sums may come out a hair above one, and the power of a negative number is NaN.
+    let shut = 1.0 - open;
+    open += 0.2 * shut * shut * shut;
   }
   textureStore(outVisibility, at, vec4f(lit, open, z, normalCode(n)));
 }

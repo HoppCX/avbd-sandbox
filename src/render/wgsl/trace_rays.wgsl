@@ -98,9 +98,11 @@ fn lift(source: u32, p: vec3f, side: vec3f) -> vec3f {
 /// The surface at a random place within the pixel. One fixed point per pixel would draw thin shadows as dashed lines.
 fn spread(source: u32, middle: Seen, z: f32, at: vec2u, index: u32) -> Seen {
   let ray = worldAt(pixelNdc(vec2f(at) + jitter(at, index)), 1.0) - frame.eye.xyz;
-  let depth = dot(middle.facet, middle.p - frame.eye.xyz) / dot(middle.facet, ray);
+  let across = dot(middle.facet, ray);
+  if (abs(across) < 1e-6) { return middle; }
+  let depth = dot(middle.facet, middle.p - frame.eye.xyz) / across;
   // Seen edge-on, the pixel covers more of the plane than there is of the surface.
-  if (!(depth > 0.5 * z && depth < 2.0 * z)) { return middle; }
+  if (depth <= 0.5 * z || depth >= 2.0 * z) { return middle; }
   return seenAt(source, frame.eye.xyz + ray * depth);
 }
 
@@ -147,7 +149,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
       }
     }
     out.x = arrived / f32(sunRays);
-    out.z = distances / max(f32(sunRays) - arrived, 1.0);
+    out.z = min(distances / max(f32(sunRays) - arrived, 1.0), 6e4);   // the largest half float is 65504
   }
 
   if (skyRays > 0u) {

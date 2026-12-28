@@ -17,7 +17,7 @@ const CONTACT: f32 = 0.75;
   let sector = quad % SECTORS + select(0u, 1u, k == 1u || k == 2u || k == 4u);
   let ring = quad / SECTORS + select(0u, 1u, k == 2u || k == 4u || k == 5u);
   let height = max(frame.eye.y - frame.ground.w, 0.01);
-  let r = select(0.5 * height * pow(60000.0 / height, f32(ring - 1u) / f32(RINGS - 1u)), 0.0, ring == 0u);
+  let r = select(0.5 * height * pow(60000.0 / height, f32(max(ring, 1u) - 1u) / f32(RINGS - 1u)), 0.0, ring == 0u);
   let a = f32(sector % SECTORS) * 2.0 * PI / f32(SECTORS);
   return frame.views[0] * vec4f(frame.eye.x + r * cos(a), frame.ground.w, frame.eye.z + r * sin(a), 1.0);
 }
