@@ -1,0 +1,58 @@
+# Everything that needs a browser with WebGPU. GitHub's machines have no graphics card, so Chromium runs it on the processor (SwiftShader).
+# Reports only: publishing the page depends on ci.yml alone.
+name: GPU
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-${{ github.ref }}
+  # A run that has started finishes, and of the pushes that come meanwhile the latest waits: so with many pushes some states are tested to the end.
+  cancel-in-progress: false
+
+env:
+  FORCE_COLOR: 0
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gpu tests 1, run: npx vitest run --project gpu --reporter=verbose --shard=1/8 }
+          - { name: gpu tests 2, run: npx vitest run --project gpu --reporter=verbose --shard=2/8 }
+          - { name: gpu tests 3, run: npx vitest run --project gpu --reporter=verbose --shard=3/8 }
+          - { name: gpu tests 4, run: npx vitest run --project gpu --reporter=verbose --shard=4/8 }
+          - { name: gpu tests 5, run: npx vitest run --project gpu --reporter=verbose --shard=5/8 }
+          - { name: gpu tests 6, run: npx vitest run --project gpu --reporter=verbose --shard=6/8 }
+          - { name: gpu tests 7, run: npx vitest run --project gpu --reporter=verbose --shard=7/8 }
+          - { name: gpu tests 8, run: npx vitest run --project gpu --reporter=verbose --shard=8/8 }
+          - { name: walk-through, run: npx vite build && node tools/e2e.mjs }
+          - { name: every plate 1, run: npx vite build && node tools/tour.mjs 1/2 }
+          - { name: every plate 2, run: npx vite build && node tools/tour.mjs 2/2 }
+    env:
+      BUILT: 1
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npx playwright install --only-shell chromium
+      - run: ${{ matrix.run }}

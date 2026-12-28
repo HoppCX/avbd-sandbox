@@ -1,11 +1,17 @@
 // Starts the development server and a headless Chromium that can draw to a WebGPU canvas, with or without a graphics card.
+// With BUILT=1 in the environment it serves what `npx vite build` has left in dist instead: the page as visitors get it.
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { createServer, preview } from 'vite';
+
+async function serve() {
+  if (process.env.BUILT) return preview({ preview: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' });
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent', clearScreen: false });
+  return server.listen();
+}
 
 /** Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. */
 export async function withApp({ width = 1280, height = 800, renderScale = 1 }, run) {
-  const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent', clearScreen: false });
-  await server.listen();
+  const server = await serve();
   // Without --use-angle=vulkan, headless Chromium on SwiftShader loses the device as soon as a WebGPU canvas is presented.
   const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
   try {
