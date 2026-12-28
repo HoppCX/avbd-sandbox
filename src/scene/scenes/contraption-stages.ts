@@ -206,10 +206,11 @@ export function lift(b: SceneBuilder, p: Palette): { iron: number; passenger: nu
   b.slider(world, bucket, [x, rim, FRONT], UP, { limit: [-travel, 0] });
 
   const right = x + 2 * radius;
-  const tilt = -0.14;
+  const tilt = -0.14, trough = 0.2;
   const yoke = 0.75;
   const platform = b.compound([
-    plank([0, 0, 0], [0.24, 0.02, 0.24], aboutZ(tilt)),
+    // A trough, so that the ball leaves in the middle.
+    ...[-1, 1].map((side) => plank([0, 0.12 * Math.sin(trough), side * 0.12], [0.24, 0.02, 0.12], quat.mul(aboutZ(tilt), quat.fromAxisAngle([1, 0, 0], -side * trough)))),
     plank([-0.22, 0.12, 0], [0.015, 0.1, 0.24]),
     ...[-1, 1].flatMap((side) => [
       plank([0, 0.06, side * 0.23], [0.22, 0.05, 0.012]),
