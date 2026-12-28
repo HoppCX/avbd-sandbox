@@ -171,7 +171,7 @@ describe('in-process mode', () => {
     expect(client.state.map((s) => s.diverged)).toEqual([false, true, false]);
     expect(client.poses.every((p) => Number.isFinite(p) && Math.abs(p) < 1e4)).toBe(true);
     expect(client.state[1]!.metrics.every(Number.isNaN)).toBe(true);
-    expect(lab.summary()).toMatch(/^Stretch: AVBD 10 at .+ %, VBD 10 diverged, VBD 2 at .+ %$/);
+    expect(lab.summary()).toMatch(/^Peak stretch: AVBD 10 at .+ %, VBD 10 diverged, VBD 2 at .+ %$/);
     expect(client.state[1]!.time).toBeCloseTo(client.state[0]!.time, 5);
     client.reset();
     expect(client.state[1]!.diverged).toBe(false);

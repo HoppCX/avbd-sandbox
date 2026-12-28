@@ -102,6 +102,8 @@ export interface FigureDef {
    * figure that claims the paper's settings gives them here, and its caption states the values it really uses.
    */
   params?: Partial<Omit<SolverParams, 'method'>>;
+  /** CpuWorldOptions.stiffnessUnit, N/m, for the block descent variants: kStart and beta count in it, as in the paper. Default: a unit per row. */
+  stiffnessUnit?: number;
   /** Scene of every variant that does not bring its own. */
   build?(look: VariantLook): VariantScene;
   /** Direction and field of view are used as they are; target and distance are fitted to the variants and the free part of the window. */
@@ -150,4 +152,4 @@ export interface LabSolver {
 }
 
 /** Receives complete parameters. The scene is used again after a reset, so the solver must not change it. */
-export type SolverFactory = (scene: SceneDesc, params: SolverParams, method: LabMethod) => LabSolver;
+export type SolverFactory = (scene: SceneDesc, params: SolverParams, method: LabMethod, stiffnessUnit?: number) => LabSolver;

@@ -90,17 +90,72 @@ differences were found by reading and are not covered by it:
 | tet damping, volume part | cof F : dF | exact change of det F |
 | mouse grab | no geometric stiffness | included |
 
+## The baselines of the Lab
+
+XPBD (`src/cpu/xpbd.ts`) and sequential impulse (`src/cpu/si.ts`) should fail where their literature says they do, and by as much.
+`tests/unit/xpbd-si.test.ts` runs them on ordinary scenes, `tests/unit/baselines.test.ts` against exact solutions:
+
+| | Checked against | Result |
+| --- | --- | --- |
+| damped spring, both | the recurrence of implicit Euler | equal to 1e-9 m in every step |
+| two bodies on a rod, both | common velocity, gap closed in one visit | equal to 1e-9 |
+| momentum of two jointed bodies, both | conservation | linear 1e-9; angular error in proportion to the substep |
+| energy of two jointed bodies, both | no gain | below 0.05% in any step |
+| swing of a compound pendulum, both | Runge-Kutta | first order in the substep |
+| hanging load, XPBD | N (M / m) g h^2 | within 1% |
+| 20 particles at 1 : 100,000, XPBD | Macklin et al., *Small Steps* (2019), Sec. 6.1 | 100 substeps hold 99 times better than 100 iterations; published 101 |
+
+XPBD follows Müller et al. (2020): contacts found in every substep, one sweep, no memory of the multipliers, no compliance in hard joints, static friction in
+the position solve and dynamic friction in one velocity pass. It is better than published in two places: contacts of a manifold are swept three times,
+and the bound of dynamic friction includes the impulse of the velocity pass. Sequential impulse follows Catto (2006), with accumulated impulses, warm
+starting, a friction cone, joints as 3 x 3 blocks and a separate nonlinear position pass, as in Box2D. Both run in double precision. The order in which
+a chain is swept makes no difference to either.
+
+### Figs. 7 and 8: why the chain is 100 m long
+
+The paper does not say how large its pendulum is, and the result depends on it. In a substep h XPBD starts without tension, and one sweep lets every light
+link be pulled out of place by F h^2 / m. A chain of N links of mass m under a load M therefore hangs lower by
+
+    N (M / m) g h^2 = 17 m     for N = 50, M / m = 50,000, h = 1/1200 s
+
+whatever the length of the links, and a load that is let go drops twice as far. With links of 10 cm that is seven times the length of the chain, and the ball falls to
+the floor; an earlier version of these figures showed that. In the paper's Fig. 7 the chain of XPBD with 20 substeps has grown by about a quarter, so its
+links must be metres long. With 2 m it peaks at 34%. XPBD with 50 iterations and sequential impulse with 50 drop their ball at this size too, as the
+paper says. The ball's height above the floor is taken from the drawing.
+
+VBD stretches by F / k per joint, and the paper does not give its k. At 20 MN/m (0.03 M / h^2) the chain gives way by 5%, by 10% when let go. With twenty times more it would
+stretch by half a per cent and still swing, with two hundred times more the ball hardly swings at all. So the distance of VBD from AVBD is one of settings.
+In the paper's Fig. 8 the error of XPBD is about that of VBD and three times that of AVBD. Here they are 2.3 m, 0.2 m and 0.9 mm. Its ball starts
+from horizontal, ours at 45 degrees.
+
+### Fig. 9
+
+The mass ratio is ours, 1 : 1,000. Both dual methods drop the balls within two seconds, because light links under load are pulled through the bar. With a bar five times longer they fall
+all the same.
+
+### Fig. 15: the paper's own rule for the stiffness
+
+Here a joint normally starts with a stiffness that suits its load (deviation 2), which hides most of what beta, gamma and the iterations do. So
+this figure counts k_start and beta in one unit for all joints, as Eq. 12 and 19 are written (`stiffnessUnit` in `src/cpu/world.ts`). beta = 10 means
+something only together with the masses, which the paper does not state: the unit, 5e5 N/m for links of 4 kg, is fitted to its curves. One number cannot fit all of them by
+accident. Deepest point of the ball in per cent of the chain, the paper's read off its plot:
+
+| | beta 1 | beta 10 | alpha 1, at the end | gamma 0 | gamma 0.25 | gamma 0.75 | 2 iterations | 5 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| paper | 9 | 1.6 | 3 | floor | 11 | 1.6 | 14 | 6 | 3 |
+| Lab | 8 | 2.8 | 9 | floor | floor, then bobs | 13 | 22 | 10 | 5 |
+
+k_start = 0.1 of these units. With ten times more or less only the curves of beta = 1 and gamma = 0 change visibly; in the paper k_start makes no difference. What remains of this program are the order of the bodies, the contacts and the exact rotations.
+
 ## Not reproduced
 
 - **Side by side comparisons** of Figs. 5, 6, 12 and 13. Those are GPU scenes here, with a switch between AVBD and VBD only; XPBD and sequential
   impulse exist on the CPU and appear in the Lab figures.
-- **alpha = 0 on the hanging chain** (Fig. 15). "Explosive" in the paper too, but its ball swings within bounds. Here it is thrown far away.
-- **gamma = 0** (Fig. 15) lets the paper's ball sink to the ground. Here it sags by 0.29 m, because the stiffness a joint starts with does not depend on
-  gamma. For the same reason the other curves of Fig. 15 lie closer together than in the paper, and alpha = 1 leaves 3 cm of stretch, not a dropped ball.
-- **XPBD with substeps** (Figs. 7 and 8) holds better in the paper than our baseline. In Fig. 8 its ball keeps swinging, with an error like that of VBD; here
-  it sinks to the floor within a second.
+- **alpha = 0 on the hanging chain** (Fig. 15). "Explosive" in the paper too, but its ball swings within bounds. Here it is flung up by a chain that then is too stiff
+  to move, and stays there.
+- **gamma = 0.25 and 0.75** (Fig. 15) hold the ball higher in the paper.
 - **The bridge of Fig. 4 in the Lab** follows the drawing. Gap, rest length and damping are our choice, since the paper does not state them, and the reference
   is AVBD with 300 iterations, which agrees with VBD at 10,000.
 
-The chain of Fig. 7b (50,000 : 1, 5 iterations) holds: hanging it stretches by up to 2.8%, swung from horizontal by 4%, and it gains no energy. Like
-the paper's, it bows (by up to 11% of its length, 3% with 20 iterations) and is out of step with the true swing.
+With this program's defaults the chain of Fig. 7b (50,000 : 1, 5 iterations, links of 10 cm) holds: hanging it stretches by up to 2.8%, swung from horizontal by 4%, and
+it gains no energy. Like the paper's, it bows (by up to 11% of its length, 3% with 20 iterations) and is out of step with the true swing.

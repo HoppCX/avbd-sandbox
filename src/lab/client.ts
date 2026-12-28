@@ -196,7 +196,7 @@ export class LabClient {
       type: 'load', metrics: [...this.metrics],
       variants: chosen.map((v, i) => {
         const { update: _, ...scene } = v.scene;
-        return { scene, marks: v.marks, method: v.def.method, params: v.params, offset: v.def.offset, index: variants[i]! };
+        return { scene, marks: v.marks, method: v.def.method, params: v.params, stiffnessUnit: this.figure.def.stiffnessUnit, offset: v.def.offset, index: variants[i]! };
       }),
     }, []);
   }

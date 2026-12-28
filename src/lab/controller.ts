@@ -162,17 +162,19 @@ export class LabController {
     return this.client.state.map((s, i) => (s.diverged ? 'diverged' : formatMetric(quote.metric, values[i]!, unit)));
   }
 
-  /** "Stretch: AVBD 20 at 0.4 %, VBD 5 at 212 %, VBD 2 diverged" */
+  /** "Peak stretch: AVBD 20 at 0.4 %, VBD 5 at 212 %, VBD 2 diverged" */
   summary(): string {
     const { quote } = this.figure.def;
     if (!quote) return '';
     const parts = this.quotes().map((q, i) => `${this.model.variants[i]!.short} ${this.client.state[i]!.diverged ? q : `at ${q}`}`);
-    return `${quote.noun.charAt(0).toUpperCase()}${quote.noun.slice(1)}: ${parts.join(', ')}`;
+    const what = quote.stat === 'max' ? `peak ${quote.noun}` : quote.noun;
+    return `${what.charAt(0).toUpperCase()}${what.slice(1)}: ${parts.join(', ')}`;
   }
 
   /** The line under each sub-caption. */
   private notes(): string[] {
-    return this.quotes().map((q, i) => (this.client.state[i]!.diverged ? q : `${q} ${this.figure.def.quote!.noun}`));
+    const { quote } = this.figure.def, what = quote?.stat === 'max' ? `peak ${quote.noun}` : quote?.noun;
+    return this.quotes().map((q, i) => (this.client.state[i]!.diverged ? q : `${q} ${what}`));
   }
 
   // --------------------------------------------------------------------------------------------------------------- view
@@ -203,7 +205,7 @@ export class LabController {
 
   /** Rough widths of the sub-captions: the serif label with its "(a) ", and the note, which leaves room for the longest number. */
   private widths(port: Viewport): number[] {
-    const { quote } = this.figure.def, note = quote ? 6.8 * (quote.noun.length + 8) : 0;
+    const { quote } = this.figure.def, note = quote ? 6.8 * (quote.noun.length + (quote.stat === 'max' ? 13 : 8)) : 0;
     // In its narrow layout (src/ui/media.ts) the interface shows only the letters.
     const letters = port.width <= 720 || port.height <= 520;
     return this.model.variants.map((v) => Math.max(26 + (letters ? 0 : 6.8 * v.label.length), note));

@@ -150,20 +150,27 @@ const figure4: FigureDef = {
 
 // ------------------------------------------------------------------------------------------------- Figs. 7, 8 and 15
 
+/**
+ * A chain 100 m long. The size matters: each joint of XPBD gives way by (M / m) g h^2, about a third of a metre at 50,000:1 and 20 substeps, however long the
+ * links are. That is 17% of these links and what the paper's drawing shows. Links of 10 cm would open to four times their length (docs/FIDELITY.md).
+ */
 export const PENDULUM = {
   links: 50,
-  linkLength: 0.1,
-  linkMass: 0.01,
+  linkLength: 2,
+  linkMass: 4,
+  linkRadius: 0.42,
   /** 50,000 times a link. */
-  ballMass: 500,
-  ballRadius: 0.4,
-  /** The hanging ball clears the floor by 1.6 m, a third of the chain. */
-  pivot: 7.4,
+  ballMass: 200_000,
+  ballRadius: 9,
+  /** As in the paper's drawing, the hanging ball clears the floor by nearly half the length of the chain. */
+  pivot: 164,
+  /** N/m. Twenty times more and VBD's chain would hardly stretch, two hundred times more and the swinging ball would stick in the air. */
+  vbdStiffness: 2e7,
 } as const;
 
 /** A chain of ball-jointed links from a fixed point to a heavy ball, at `angle` (radians) from hanging straight down. */
-function pendulumScene(look: VariantLook, angle: number): VariantScene {
-  const { links, linkLength, linkMass, ballMass, ballRadius, pivot } = PENDULUM;
+function pendulumScene(look: VariantLook, angle: number, pivot: number): VariantScene {
+  const { links, linkLength, linkMass, linkRadius, ballMass, ballRadius } = PENDULUM;
   const b = new SceneBuilder();
   floor(b);
   const material = surface(b, look.color, 0.35);
@@ -172,22 +179,25 @@ function pendulumScene(look: VariantLook, angle: number): VariantScene {
   const points = Array.from({ length: links + 1 }, (_, i) => at(i * linkLength));
   const ball = b.sphere(ballRadius, { at: at(links * linkLength + ballRadius), mass: ballMass, material });
   const anchor = b.anchorBody();
-  b.visual(anchor, { type: 'box', half: [0.22, 0.05, 0.1] }, { pos: [0, pivot + 0.06, 0], material: fixture(b) });
-  b.chain(points, { radius: 0.022, linkMass, material, from: anchor, to: ball, family: 1 });
+  b.visual(anchor, { type: 'box', half: [4.4, 1, 2] }, { pos: [0, pivot + 1.2, 0], material: fixture(b) });
+  b.chain(points, { radius: linkRadius, linkMass, material, from: anchor, to: ball, family: 1 });
   return { scene: b.build(), marks: { ball, chain: Array.from({ length: links + 1 }, (_, i) => i) } };
 }
 
-const hanging = (look: VariantLook): VariantScene => pendulumScene(look, 0);
-const swinging = (look: VariantLook): VariantScene => pendulumScene(look, Math.PI / 4);
+const hanging = (look: VariantLook): VariantScene => pendulumScene(look, 0, PENDULUM.pivot);
+/** The paper's drawing of this one has no floor. Here it lies out of reach. */
+const SWING_PIVOT = 200;
+const swinging = (look: VariantLook): VariantScene => pendulumScene(look, Math.PI / 4, SWING_PIVOT);
 
 const figure7: FigureDef = {
   id: 'lab-fig7',
   figure: 'Fig. 7',
   title: 'A heavy pendulum, seven ways',
-  caption: 'Fifty light links hold a ball 50,000 times heavier than one of them. The paper\'s XPBD with substeps holds better than this one.',
-  hint: 'XPBD forgets the chain\'s tension between steps, and sequential impulse builds it up far too slowly at this mass ratio: both let the ball fall.',
+  caption: 'Fifty light links hold a ball 50,000 times heavier than one of them. Only AVBD, on the left, keeps the length of the chain. Pull a ball, and all seven are pulled.',
+  hint: 'XPBD starts every substep without tension, so its chain gives way like rubber. Sequential impulse remembers the tension but builds it up too slowly. VBD\'s joints are springs, here of 20 MN/m: stiffer ones stretch less, until the ball can no longer swing.',
+  params: { vbdStiffness: PENDULUM.vbdStiffness },
   build: hanging,
-  variants: inRow(1.25, [
+  variants: inRow(27, [
     { label: 'AVBD, 20 iterations', short: 'AVBD 20', method: 'avbd', params: { iterations: 20 }, color: RED },
     { label: 'AVBD, 5 iterations', short: 'AVBD 5', method: 'avbd', params: { iterations: 5 }, color: OCHRE },
     { label: 'VBD, 20 iterations', short: 'VBD 20', method: 'vbd', params: { iterations: 20 }, color: BLUE },
@@ -197,10 +207,10 @@ const figure7: FigureDef = {
     { label: 'Seq. impulse, 50 iterations', short: 'SI 50', method: 'si', params: { iterations: 50 }, color: VIOLET },
   ]),
   camera: { yaw: 0, pitch: 0.03, fov: 0.55 },
-  bounds: { min: [-0.5, 0, -0.5], max: [0.5, 7.6, 0.5] },
-  plot: { metric: { kind: 'stretch', of: 'chain' }, title: 'Stretch of the chain', yLabel: 'per cent', yScale: 'log' },
+  bounds: { min: [-10, 0, -10], max: [10, 167, 10] },
+  plot: { metric: { kind: 'stretch', of: 'chain' }, title: 'Stretch of the chain', yLabel: 'per cent', yScale: 'linear' },
   quote: { metric: { kind: 'stretch', of: 'chain' }, stat: 'max', noun: 'stretch' },
-  duration: 5,
+  duration: 9,
   end: 'loop',
 };
 
@@ -208,21 +218,22 @@ const figure8: FigureDef = {
   id: 'lab-fig8',
   figure: 'Fig. 8',
   title: 'Constraint error of a swinging pendulum',
-  caption: 'The same chain released at 45 degrees, three times. Here the XPBD ball sinks to the floor, in the paper it keeps swinging with an error like that of VBD.',
-  hint: 'The curve is the mean distance between the two sides of each joint.',
+  caption: 'The same pendulum let go at 45 degrees. On average its joints come apart by a millimetre with AVBD, by twenty centimetres with VBD and by two metres with XPBD.',
+  hint: 'In the paper the errors of VBD and XPBD are alike. That depends on the stiffness chosen for VBD, here 20 MN/m, and on the length of the links, here two metres.',
+  params: { vbdStiffness: PENDULUM.vbdStiffness },
   build: swinging,
   // One behind the other, as in the paper, which also shows how they fall out of step. Variants do not touch each other.
-  variants: inDepth(0.9, [
+  variants: inDepth(20, [
     { label: 'XPBD, 20 substeps', short: 'XPBD 20 sub', method: 'xpbd', params: { substeps: 20, iterations: 1 }, color: GREEN },
     { label: 'VBD, 20 iterations', short: 'VBD 20', method: 'vbd', params: { iterations: 20 }, color: BLUE },
     { label: 'AVBD, 20 iterations', short: 'AVBD 20', method: 'avbd', params: { iterations: 20 }, color: RED },
   ]),
   camera: { yaw: 0, pitch: 0.03, fov: 0.55 },
-  bounds: { min: [-4.2, 0, -0.5], max: [4.2, 7.6, 0.5] },
+  bounds: { min: [-105, 0, -10], max: [105, 203, 10] },
   captions: 'row',
   plot: { metric: { kind: 'constraint', stat: 'mean' }, title: 'Mean joint error', yLabel: 'millimetres', yScale: 'log', yFactor: 1000 },
   quote: { metric: { kind: 'constraint', stat: 'mean' }, stat: 'max', noun: 'joint error' },
-  duration: 6,
+  duration: 12,
   end: 'loop',
 };
 
@@ -368,21 +379,22 @@ const figure11: FigureDef = {
 
 // ---------------------------------------------------------------------------------------------------------------- Fig. 15
 
-/** Table 2 of the paper, with its 20 iterations. The other figures use this program's defaults. */
-export const PAPER_PARAMS = { alpha: 0.95, contactAlpha: 0.95, beta: 10, gamma: 0.99, iterations: 20 } as const;
+/** Table 2 of the paper, with its 20 iterations. It does not give k_start and finds that it makes no visible difference, which holds here too. */
+export const PAPER_PARAMS = { alpha: 0.95, contactAlpha: 0.95, beta: 10, gamma: 0.99, iterations: 20, kStart: 0.1 } as const;
+/** N/m. The paper's beta means something only together with the masses of its chain, which it does not state. With this unit the curves have its proportions. */
+const PAPER_UNIT = 5e5;
 
 interface Sweep {
   key: 'alpha' | 'beta' | 'gamma' | 'iterations';
   symbol: string;
   values: readonly number[];
   caption: string;
-  hint: string;
-  /** Millimetres above the start. */
+  /** Metres above the start. */
   yRange: readonly [number, number];
 }
 
 /** The hanging pendulum of Fig. 7 with one parameter at four values. As in the paper, the plot shows how far the ball strays from its start. */
-function sweep({ key, symbol, values, caption, hint, yRange }: Sweep): FigureDef {
+function sweep({ key, symbol, values, caption, yRange }: Sweep): FigureDef {
   const colors = [BLUE, GREEN, OCHRE, RED];
   const params: Partial<SolverParams> = { ...PAPER_PARAMS };
   delete params[key];
@@ -391,18 +403,19 @@ function sweep({ key, symbol, values, caption, hint, yRange }: Sweep): FigureDef
     figure: 'Fig. 15',
     title: `Parameter test: ${symbol}`,
     caption,
-    hint,
+    hint: 'These four figures count stiffness as the paper does, in one unit for the whole scene. All others give each joint a start that suits its load, which hides most of what is seen here.',
     params,
+    stiffnessUnit: PAPER_UNIT,
     build: hanging,
     variants: inRow(
-      1.3,
+      28,
       values.map((value, i) => ({ label: `${symbol} = ${value}`, short: `${symbol} ${value}`, method: 'avbd', params: { [key]: value }, color: colors[i]!, ours: false })),
     ),
     camera: { yaw: 0, pitch: 0.03, fov: 0.55 },
-    bounds: { min: [-0.5, 0, -0.5], max: [0.5, 7.6, 0.5] },
-    plot: { metric: { kind: 'drop', of: 'ball' }, title: 'Height of the ball', yLabel: 'mm from the start', yScale: 'linear', yFactor: -1000, yRange },
+    bounds: { min: [-10, 0, -10], max: [10, 167, 10] },
+    plot: { metric: { kind: 'drop', of: 'ball' }, title: 'Height of the ball', yLabel: 'metres from the start', yScale: 'linear', yFactor: -1, yRange },
     quote: { metric: { kind: 'drop', of: 'ball' }, stat: 'max', noun: 'drop' },
-    duration: 8,
+    duration: 10,
     end: 'loop',
   };
 }
@@ -416,23 +429,19 @@ export const FIGURES: readonly FigureDef[] = [
   figure10,
   figure11,
   sweep({
-    key: 'beta', symbol: 'β', values: [1, 10, 100, 1000], yRange: [-30, 10],
-    caption: 'How fast the penalty stiffness ramps up. With β = 1 the paper\'s ball dips at first, here the four curves are one.',
-    hint: 'A joint starts with a stiffness that suits the mass hanging on it, which leaves nothing to ramp. β is in this program\'s normalised units.',
+    key: 'beta', symbol: 'β', values: [1, 10, 100, 1000], yRange: [-10, 5],
+    caption: 'How fast the penalty stiffness grows while a joint is open. With β = 1 the ball drops by eight metres before the chain, 100 m long, takes its weight. With 100 it drops by one.',
   }),
   sweep({
-    key: 'alpha', symbol: 'α', values: [0, 0.75, 0.95, 1], yRange: [-60, 20],
-    caption: 'How much of the old error is left alone each step. With α = 0 the paper\'s ball swings wildly, here it is thrown out of view and off the plot.',
-    hint: 'At 0 all error is corrected at once, which feeds energy into the chain. At 1 none is, so it adds up and the ball slowly sinks.',
+    key: 'alpha', symbol: 'α', values: [0, 0.75, 0.95, 1], yRange: [-50, 125],
+    caption: 'How much of the old error each step leaves alone. At 0 all of it is corrected at once, which flings the ball away. At 1 none is, so the errors add up and the ball slowly sinks.',
   }),
   sweep({
-    key: 'gamma', symbol: 'γ', values: [0, 0.25, 0.75, 0.99], yRange: [-300, 50],
-    caption: 'How much of the multiplier and the stiffness is carried over to the next step. With γ = 0 the paper\'s ball sinks to the ground, here it stops earlier.',
-    hint: 'The stiffness a joint starts with already suits the mass hanging on it, whatever γ is.',
+    key: 'gamma', symbol: 'γ', values: [0, 0.25, 0.75, 0.99], yRange: [-50, 5],
+    caption: 'How much tension and stiffness each step inherits from the last. At 0 it starts from nothing every time, and the ball sinks to the floor.',
   }),
   sweep({
-    key: 'iterations', symbol: 'iterations', values: [2, 5, 10, 20], yRange: [-600, 100],
-    caption: 'Solver iterations per step, with the paper\'s other settings.',
-    hint: 'The fewer iterations, the further the ball drops before the chain has built up its tension: half a metre with 2, two centimetres with 20.',
+    key: 'iterations', symbol: 'iterations', values: [2, 5, 10, 20], yRange: [-25, 15],
+    caption: 'Solver iterations per step. With 2 the ball drops by more than twenty metres and bobs up and down on the chain, with 20 it gives way by less than three.',
   }),
 ];

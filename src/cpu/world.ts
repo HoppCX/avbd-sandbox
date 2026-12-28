@@ -115,6 +115,12 @@ export interface CpuWorldOptions {
   precision?: Precision;
   /** Order of body visits in a primal sweep: by index, or grouped by greedy colours to imitate the GPU. */
   order?: 'index' | 'color';
+  /**
+   * N/m. Counts kStart and beta of the links (joints, ropes, rods, springs) in one unit for the whole scene, as Eq. 12 and 19 of the paper are
+   * written: a link knows neither its masses nor its load. For experiments with the parameters. By default every row has a unit of its own, see
+   * docs/NUMERICS.md.
+   */
+  stiffnessUnit?: number;
 }
 
 export interface RowInfo {
@@ -165,6 +171,7 @@ export class CpuWorld {
   tick = 0;
 
   private readonly colored: boolean;
+  private readonly stiffnessUnit: number | null;
   private readonly joints: JointState[];
   private readonly springs: SpringState[];
   private readonly tets: TetState[];
@@ -235,6 +242,7 @@ export class CpuWorld {
     this.params = { ...DEFAULT_PARAMS, ...scene.params, ...params };
     const precision = options.precision ?? 'f64';
     this.colored = options.order === 'color';
+    this.stiffnessUnit = options.stiffnessUnit ?? null;
     this.bodies = new Bodies(scene, precision);
     this.contacts = new ContactSystem(scene, this.bodies, precision);
     const n = this.bodies.count;
@@ -475,6 +483,11 @@ export class CpuWorld {
     return Math.min(p.kMax, Math.max(p.kStart * unit, Math.min(p.gamma * k, limit)));
   }
 
+  /** The same for a row of a joint, rope or rod. */
+  private warmLink(k: number, unit: number): number {
+    return this.stiffnessUnit === null ? this.warmHard(k, unit, NUMERICS.jointWarmCap * unit) : this.warmHard(k, this.stiffnessUnit, Infinity);
+  }
+
   /** The same for a spring or a tetrahedron, which starts from S and never exceeds its real stiffness (Sec. 3.4). */
   private warmSoft(k: number, scale: number, target: number): number {
     const p = this.params;
@@ -550,7 +563,7 @@ export class CpuWorld {
       const invInertia = (meanInertia[j.a] > 0 ? 1 / meanInertia[j.a] : 0) + (meanInertia[j.b] > 0 ? 1 / meanInertia[j.b] : 0);
       j.angScale = invInertia > 0 ? 1 / (invInertia * h * h) : 0;
       j.offset.fill(0);
-      if (j.locked) this.followLoad(j);
+      if (j.locked && this.stiffnessUnit === null) this.followLoad(j);
       this.evalJoint(j);
       j.phi0 = this.jointAngle;
       this.jointBounds(j);
@@ -583,7 +596,7 @@ export class CpuWorld {
             if (!j.locked) unit = j.massScale + turning + clamp(Math.abs(l[r]) * perLoad, least, held);
             else unit = r === 0 ? j.massScale + held : j.massScale + turning + least;
           }
-          j.k[r] = this.warmHard(j.k[r], unit, NUMERICS.jointWarmCap * unit);
+          j.k[r] = this.warmLink(j.k[r], unit);
           l[r] = clamp(l[r] * fade, j.lo[r], j.hi[r]);
         } else {
           // At its real stiffness from the start, unlike springs: a hinge in a long pole feels the whole lever arm, for which
@@ -597,11 +610,11 @@ export class CpuWorld {
       if (s.broken) continue;
       s.massScale = 1 / ((invMass[s.a] + invMass[s.b]) * h * h);
       s.c0 = this.evalSpring(s);
-      if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, s.massScale, s.desc.stiffness);
+      if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, this.stiffnessUnit ?? s.massScale, s.desc.stiffness);
       else {
         s.meanForce += (Math.abs(s.lambda) - s.meanForce) * settle;
         const unit = s.massScale + heldMass(s.mass, s.meanForce) / (h * h);
-        s.k = this.warmHard(s.k, unit, NUMERICS.jointWarmCap * unit);
+        s.k = this.warmLink(s.k, unit);
         s.lambda *= fade;
       }
     }
@@ -1227,7 +1240,7 @@ export class CpuWorld {
         if (!avbd || update) {
           j.lambda[4] = this.rowForce[4];
           j.lambda[5] = this.rowForce[5];
-          if (avbd && this.swing.share > 0 && this.overAng === 1) j.k[4] = j.k[5] = this.ramp(j.k[4], j.angScale, this.swing.error, rowStiffness(j, 4));
+          if (avbd && this.swing.share > 0 && this.overAng === 1) j.k[4] = j.k[5] = this.ramp(j.k[4], this.stiffnessUnit ?? j.angScale, this.swing.error, rowStiffness(j, 4));
         }
       }
       let across = 0;
@@ -1240,9 +1253,9 @@ export class CpuWorld {
         // A row at one of its bounds keeps its stiffness.
         if (!avbd || (r !== MOTOR_ROW && (r < 3 ? this.overLin : this.overAng) > 1)) continue;
         if (j.locked && (r === 1 || r === 2)) {
-          if (r === 2) j.k[1] = j.k[2] = this.ramp(j.k[2], j.massScale, Math.sqrt(across * across + C * C));
+          if (r === 2) j.k[1] = j.k[2] = this.ramp(j.k[2], this.stiffnessUnit ?? j.massScale, Math.sqrt(across * across + C * C));
           else across = C;
-        } else if (this.rowForce[r] === this.rowRaw[r]) j.k[r] = this.ramp(j.k[r], r < 3 ? j.massScale : j.angScale, C, rowStiffness(j, r));
+        } else if (this.rowForce[r] === this.rowRaw[r]) j.k[r] = this.ramp(j.k[r], this.stiffnessUnit ?? (r < 3 ? j.massScale : j.angScale), C, rowStiffness(j, r));
       }
     }
 
@@ -1254,7 +1267,7 @@ export class CpuWorld {
       if (avbd && !update) continue;
       s.lambda = pull.force;
       s.overloaded = pull.over > 1;
-      if (avbd && pull.force === pull.raw) s.k = this.ramp(s.k, s.massScale, pull.C, s.desc.mode === 'spring' ? s.desc.stiffness : Infinity);
+      if (avbd && pull.force === pull.raw) s.k = this.ramp(s.k, this.stiffnessUnit ?? s.massScale, pull.C, s.desc.mode === 'spring' ? s.desc.stiffness : Infinity);
     }
 
     for (const t of this.tets) {

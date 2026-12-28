@@ -65,7 +65,7 @@ export class LabSession {
       case 'reset':
         this.pulls = [];
         for (const r of this.runners) {
-          r.solver = createSolver(r.job.method, r.job.scene, r.job.params);
+          r.solver = createSolver(r.job.method, r.job.scene, r.job.params, r.job.stiffnessUnit);
           this.begin(r);
         }
     }
@@ -84,7 +84,7 @@ export class LabSession {
     this.runners = jobs.map((job, i): Runner => {
       const n = job.scene.bodies.length, g = Math.hypot(...job.params.gravity) || 9.81;
       return {
-        job, block: blocks[i]!, solver: createSolver(job.method, job.scene, job.params),
+        job, block: blocks[i]!, solver: createSolver(job.method, job.scene, job.params, job.stiffnessUnit),
         gauges: metrics.map((m) => createGauge(m, job.scene, job.marks)),
         weight: Float64Array.from(job.scene.bodies, (b) => b.mass * g), force: new Float64Array(n), error: new Float64Array(n),
         last: new Float32Array(blocks[i]!.end - blocks[i]!.stats), time: 0, diverged: false,

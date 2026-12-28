@@ -13,6 +13,8 @@ export interface VariantJob {
   marks: Readonly<Record<string, readonly number[]>>;
   method: LabMethod;
   params: SolverParams;
+  /** FigureDef.stiffnessUnit */
+  stiffnessUnit?: number;
   /** Added to every position on the way out. */
   offset: Vec3;
   /** Written to the colour channel of the body display values. */

@@ -78,7 +78,7 @@ describe('the course of a figure', () => {
     expect(peak).toBeGreaterThan(0.001);
     // The figure plots the sum over the chain's joints, and quotes the same in percent of the chain's length.
     expect(lab.quotes()[0]).toBe(formatMetric({ kind: 'stretch', of: 'chain' }, (100 * peak) / (LINKS * 0.2)));
-    expect(lab.summary()).toMatch(/^Stretch: AVBD 10 at .+ %, VBD 10 at .+ %, VBD 2 at .+ %$/);
+    expect(lab.summary()).toMatch(/^Peak stretch: AVBD 10 at .+ %, VBD 10 at .+ %, VBD 2 at .+ %$/);
   });
 
   it('gives numbers that are to be compared one unit, unless one is far out of range', () => {

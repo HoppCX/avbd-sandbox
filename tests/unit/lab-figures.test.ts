@@ -26,7 +26,7 @@ function simulate(id: string): Record<string, Result> {
   const figure = FIGURES.find((f) => f.id === id)!;
   const results: Record<string, Result> = {};
   for (const v of buildFigure(figure).variants) {
-    const solver = createSolver(v.def.method, v.scene, v.params);
+    const solver = createSolver(v.def.method, v.scene, v.params, figure.stiffnessUnit);
     const plot = createGauge(figure.plot!.metric, v.scene, v.marks);
     const quote = createGauge(figure.quote!.metric, v.scene, v.marks);
     const links = { max: 0, sum: 0, count: 0 };
@@ -106,17 +106,26 @@ describe('Fig. 7, a pendulum at 50,000:1', () => {
   const stretch = measured('lab-fig7', 'largest stretch (%)', (r) => max(r.quote));
   // With the ball on the floor the chain is this much longer than built.
   const floored = (100 * (PENDULUM.pivot - PENDULUM.links * PENDULUM.linkLength - 2 * PENDULUM.ballRadius)) / (PENDULUM.links * PENDULUM.linkLength);
-  it('stretches least with AVBD, more with VBD, and lets the ball reach the floor with XPBD and sequential impulse', () => {
-    ascending(stretch(), ['AVBD 20', 'AVBD 5', 'VBD 20', 'VBD 5']);
-    expect(stretch()['AVBD 20']).toBeLessThan(0.5);
-    expect(stretch()['AVBD 5']).toBeLessThan(4);
-    for (const name of ['XPBD 20 sub', 'XPBD 50 it', 'SI 50']) expect(stretch()[name], name).toBeGreaterThan(0.95 * floored);
+  it('stretches least with AVBD, more with VBD, still more with XPBD in substeps, and lets the ball reach the floor with XPBD in iterations and sequential impulse', () => {
+    ascending(stretch(), ['AVBD 20', 'AVBD 5', 'VBD 20', 'VBD 5', 'XPBD 20 sub', 'XPBD 50 it']);
+    expect(stretch()['AVBD 20']).toBeLessThan(0.1);
+    expect(stretch()['AVBD 5']).toBeLessThan(0.5);
+    // The published limit of the method: N (M / m) g h^2, twice that at the lowest point (baselines.test.ts).
+    const { links, linkLength, linkMass, ballMass } = PENDULUM, h = DEFAULT_PARAMS.dt / 20;
+    expect(stretch()['XPBD 20 sub']! / ((200 * (ballMass / linkMass) * 9.81 * h * h * links) / (links * linkLength))).toBeCloseTo(1, 1);
+    expect(stretch()['XPBD 20 sub']).toBeLessThan(0.8 * floored);
+    for (const name of ['XPBD 50 it', 'SI 50']) expect(stretch()[name], name).toBeGreaterThan(0.95 * floored);
   });
 });
 
 describe('Fig. 8, constraint error while swinging', () => {
   const error = measured('lab-fig8', 'largest mean joint error (m)', (r) => max(r.quote));
-  it('is lowest with AVBD', () => ascending(error(), ['AVBD 20', 'VBD 20', 'XPBD 20 sub']));
+  it('is lowest with AVBD, by the orders of magnitude in the caption', () => {
+    ascending(error(), ['AVBD 20', 'VBD 20', 'XPBD 20 sub']);
+    expect(error()['AVBD 20']).toBeLessThan(0.0015);
+    expect(error()['VBD 20']).toBeCloseTo(0.2, 1);
+    expect(error()['XPBD 20 sub']).toBeCloseTo(2.3, 0);
+  });
 });
 
 describe('Fig. 9, two heavy balls on a chain', () => {
@@ -164,31 +173,40 @@ describe('Fig. 15, parameters', () => {
     it('fits its axis', () => { for (const [name, share] of Object.entries(within())) if (!leaving.includes(name)) expect(share, name).toBeLessThan(1); });
     return measured(`lab-fig15-${key}`, what, pick);
   };
+  // The numbers in the comments are read off the paper's plot, in per cent of the chain, which here is as many metres.
   describe('beta', () => {
-    const drop = drops('beta', 'final drop (m)', (r) => last(r.quote));
-    it('makes no difference here, as the figure says', () => expect(max(Object.values(drop())) - min(Object.values(drop()))).toBeLessThan(0.001));
+    const deepest = drops('beta', 'deepest drop (m)', (r) => max(r.plot));
+    it('takes longer to hold the ball the smaller it is', () => {
+      ascending(deepest(), ['β 1000', 'β 100', 'β 10', 'β 1']);
+      // 9 and 1.6
+      expect(deepest()['β 1']).toBeCloseTo(8, 0);
+      expect(deepest()['β 10']).toBeLessThan(3.5);
+    });
   });
   describe('alpha', () => {
-    // At alpha 0 this solver throws the ball far away, which the figure's hint says, so it is not part of the claim.
-    const recovered = drops('alpha', 'share of the first drop made good at the end', (r) => 1 - last(r.quote) / max(r.quote), ['α 0']);
-    it('leaves the stretch uncorrected at 1', () => {
-      expect(recovered()['α 1']).toBeLessThan(0.02);
-      for (const name of ['α 0.75', 'α 0.95']) expect(recovered()[name], name).toBeGreaterThan(0.4);
+    const final = drops('alpha', 'drop at the end (m)', (r) => last(r.quote), ['α 0']);
+    const strayed = measured('lab-fig15-alpha', 'largest distance from the start (m)', (r) => max(r.quote.map(Math.abs)));
+    it('lets errors add up at 1 and corrects them explosively at 0', () => {
+      for (const name of ['α 0.75', 'α 0.95']) expect(strayed()[name], name).toBeLessThan(3.5);
+      expect(final()['α 1']).toBeGreaterThan(3 * final()['α 0.95']!);
+      expect(strayed()['α 0']).toBeGreaterThan(30);
     });
   });
   describe('gamma', () => {
-    // The chain keeps quivering by about 2 cm, more than the last two values differ, so a single frame proves nothing.
+    // The ball keeps bobbing, so a single frame proves nothing.
     const drop = drops('gamma', 'mean drop at the end (m)', (r) => mean(r.quote.slice(-Math.ceil(r.quote.length / 4))));
-    it('holds the ball higher the more is carried over', () => ascending(drop(), ['γ 0.99', 'γ 0.75', 'γ 0.25', 'γ 0']));
+    it('holds the ball higher the more is carried over, and drops it to the floor at 0', () => {
+      ascending(drop(), ['γ 0.99', 'γ 0.75', 'γ 0.25', 'γ 0']);
+      expect(drop()['γ 0']).toBeCloseTo(PENDULUM.pivot - PENDULUM.links * PENDULUM.linkLength - 2 * PENDULUM.ballRadius, 1);
+    });
   });
   describe('iterations', () => {
     const deepest = drops('iterations', 'deepest drop (m)', (r) => max(r.plot));
-    const final = measured('lab-fig15-iterations', 'final drop (m)', (r) => last(r.plot));
-    it('lets the ball drop further at the start the fewer there are, and holds it with 10 or more', () => {
-      expect(deepest()['iterations 2']).toBeGreaterThan(0.4);
+    it('lets the ball drop further the fewer there are', () => {
       ascending(deepest(), ['iterations 20', 'iterations 10', 'iterations 5', 'iterations 2']);
-      expect(deepest()['iterations 20']).toBeLessThan(0.05);
-      for (const n of [10, 20]) expect(final()[`iterations ${n}`], `${n} iterations`).toBeLessThan(0.1);
+      // 14 and 1.4
+      expect(deepest()['iterations 2']).toBeGreaterThan(20);
+      expect(deepest()['iterations 20']).toBeLessThan(3);
     });
   });
 });

@@ -177,6 +177,8 @@ The chain of Fig. 7 hanging straight down, cold start, 20 iterations. Sag of the
 
 The order of the curves is that of the paper's Fig. 15, but all of them lie closer together, because a joint starts near the stiffness it needs. With
 gamma = 0 the paper's ball sinks to the ground, ours by 0.29 m. With alpha = 0 its ball swings wildly within bounds, ours is thrown 90 m.
+The Lab's Fig. 15 therefore runs with one unit of stiffness for all joints (`stiffnessUnit` of the CPU solver), and with a chain of 100 m, see
+[FIDELITY.md](FIDELITY.md), "Fig. 15".
 k_start hardly matters, as the paper says: at 20 iterations the sag is 0.017 m with 1 and 0.010 with 10; 0.1 is too soft (0.13 m).
 
 ## Single precision
