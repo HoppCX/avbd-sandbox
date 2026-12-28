@@ -3,6 +3,7 @@ import type { InspectorTab } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { narrow } from './media.ts';
+import { SheetGrip, useSheet } from './sheet.tsx';
 import { SolverTab } from './SolverTab.tsx';
 import { ViewTab } from './ViewTab.tsx';
 import { AlgorithmTab } from './AlgorithmTab.tsx';
@@ -18,6 +19,7 @@ export function Inspector(): JSX.Element | null {
   const { inspector } = useUi().state.ui;
   const open = inspector.value;
   const small = narrow.value;
+  const sheet = useSheet<HTMLElement>(open !== null, () => void (inspector.value = null));
   if (small && !open) return null;
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -31,8 +33,9 @@ export function Inspector(): JSX.Element | null {
   };
 
   return (
-    <aside class={`inspector${open ? ` is-open is-${open}` : ''}`} aria-label="Inspector">
-      <div class="tabs" role="tablist" onKeyDown={onKeyDown}>
+    <aside class={`inspector${open ? ` is-open is-${open}` : ''}`} aria-label="Inspector" ref={sheet}>
+      <SheetGrip />
+      <div class="tabs sheet-hold" role="tablist" onKeyDown={onKeyDown}>
         {TABS.map((t) => (
           <button
             key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={open === t.id} aria-controls={open === t.id ? 'inspector-panel' : undefined}

@@ -96,6 +96,18 @@ describe('fingers', () => {
     expect(camera.describe().distance).toBeLessThan(before);
   });
 
+  it('go on turning the view with the one that is left', () => {
+    const { finger, camera } = page();
+    finger('down', 1, 400, 300);
+    finger('down', 2, 400, 380);
+    finger('move', 2, 400, 400);
+    finger('up', 1, 400, 300);
+    const { yaw, distance } = camera.describe();
+    finger('move', 2, 460, 400);
+    expect(camera.describe().yaw).not.toBe(yaw);
+    expect(camera.describe().distance).toBe(distance);
+  });
+
   it('use the tool with a tap, a stroke, or by resting', () => {
     for (const how of ['tap', 'stroke', 'rest'] as const) {
       const { state, tools, finger } = page();
@@ -106,7 +118,7 @@ describe('fingers', () => {
       if (how !== 'tap') expect(tools.begin, how).toHaveBeenCalledTimes(1);
       finger('up', 1, 400, 300);
       expect(tools.begin, how).toHaveBeenCalledTimes(1);
-      expect(tools.begin, how).toHaveBeenCalledWith(400, 300);
+      expect(tools.begin, how).toHaveBeenCalledWith(400, 300, true);
       expect(tools.end, how).toHaveBeenCalledTimes(1);
       vi.runAllTimers();
       expect(tools.begin, how).toHaveBeenCalledTimes(1);
@@ -162,7 +174,7 @@ describe('keys', () => {
     canvas.focus();
     expect(state.aim.value).toEqual({ x: 500, y: 350 });
     key('Enter');
-    expect(tools.begin).toHaveBeenCalledWith(500, 350);
+    expect(tools.begin).toHaveBeenCalledWith(500, 350, false);
     camera.setInsets({ right: 200 });
     camera.settle();
     input.update(0.1);

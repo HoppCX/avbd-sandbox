@@ -12,6 +12,25 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/**
+ * Hands over a picture or a film. A phone has no folder for downloads that anybody finds, so there its own menu asks where to put it; true if that
+ * has been answered, one way or the other.
+ */
+export async function handOver(blob: Blob, name: string): Promise<boolean> {
+  const files = [new File([blob], name, { type: blob.type })];
+  if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) {
+    try {
+      await navigator.share({ files });
+      return true;
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return true;
+      // Too long after the tap, for example. Then as everywhere else.
+    }
+  }
+  download(blob, name);
+  return false;
+}
+
 /** "avbd-card-tower-20250131-142530" */
 export function fileName(scene: string, at: Date): string {
   const two = (n: number): string => String(n).padStart(2, '0');
@@ -21,6 +40,21 @@ export function fileName(scene: string, at: Date): string {
 export class Recorder {
   private recorder: MediaRecorder | null = null;
   private startedAt = 0;
+  private lock: WakeLockSentinel | null = null;
+
+  constructor() {
+    // Browsers take the lock away from a page that is not seen, and do not give it back.
+    document.addEventListener('visibilitychange', () => void this.stayAwake());
+  }
+
+  /** A film goes on without a touch, and the screen must not go dark in the middle of it. At any other time that is for the phone to decide. */
+  private async stayAwake(): Promise<void> {
+    if (!this.recorder || document.visibilityState !== 'visible') return;
+    // Refused when the battery is low.
+    const lock = await navigator.wakeLock?.request('screen').catch(() => null);
+    if (!this.recorder) void lock?.release();
+    else this.lock = lock ?? null;
+  }
 
   /** Seconds since start, or null when idle. */
   get seconds(): number | null { return this.recorder ? (performance.now() - this.startedAt) / 1000 : null; }
@@ -46,11 +80,14 @@ export class Recorder {
     recorder.start(1000);
     this.recorder = recorder;
     this.startedAt = performance.now();
+    void this.stayAwake();
     return true;
   }
 
   stop(): void {
     this.recorder?.stop();
     this.recorder = null;
+    void this.lock?.release();
+    this.lock = null;
   }
 }

@@ -132,7 +132,7 @@ export class Input {
     else if (e.button === 0 && e.pointerType === 'touch' && this.state.tool.value !== 'grab') {
       this.gesture = 'touched';
       this.touch = { at: { x: e.offsetX, y: e.offsetY }, timer: window.setTimeout(this.commitTouch, ALONE_FOR) };
-    } else if (e.button === 0) void this.beginStroke(e.offsetX, e.offsetY);
+    } else if (e.button === 0) void this.beginStroke(e.offsetX, e.offsetY, e.pointerType === 'touch');
   };
 
   /** No second finger came: the stroke begins where the first one went down. */
@@ -140,7 +140,7 @@ export class Input {
     const { touch } = this, now = [...this.pointers.values()][0];
     this.forgetTouch();
     if (!touch || this.gesture !== 'touched') return;
-    void this.beginStroke(touch.at.x, touch.at.y);
+    void this.beginStroke(touch.at.x, touch.at.y, true);
     if (!now) return;
     this.skipped = { x: now.x - touch.at.x, y: now.y - touch.at.y };
     this.tools.move(now.x, now.y);
@@ -151,11 +151,11 @@ export class Input {
     this.touch = null;
   }
 
-  private async beginStroke(x: number, y: number): Promise<void> {
+  private async beginStroke(x: number, y: number, finger = false): Promise<void> {
     this.gesture = 'waiting';
     this.skipped = { x: 0, y: 0 };
     const stroke = ++this.strokes;
-    const taken = await this.tools.begin(x, y);
+    const taken = await this.tools.begin(x, y, finger);
     if (this.gesture !== 'waiting' || stroke !== this.strokes) return;
     this.gesture = taken ? 'tool' : 'orbit';
     if (!taken) this.camera.orbit(this.skipped.x, this.skipped.y);
@@ -204,6 +204,11 @@ export class Input {
     // A tap is over before anything has happened.
     if (this.gesture === 'touched' && e.type === 'pointerup') this.commitTouch();
     this.pointers.delete(e.pointerId);
+    // One of two fingers is left, and turns the view on.
+    if (this.pointers.size === 1 && this.gesture === 'pinch') {
+      this.gesture = 'orbit';
+      this.velocity = { x: 0, y: 0 };
+    }
     if (this.pointers.size > 0) return;
     this.forgetTouch();
     const [first, second] = this.taps, near = (p: Point): boolean => Math.hypot(e.offsetX - p.x, e.offsetY - p.y) < 3 * ALONE_AFTER;

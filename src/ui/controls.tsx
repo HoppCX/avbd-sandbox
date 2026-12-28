@@ -1,8 +1,9 @@
 // The few form controls the interface is built from. Native inputs underneath, so keyboards and screen readers work as usual.
-import type { ComponentChildren, JSX } from 'preact';
+import type { ComponentChildren, HTMLAttributes, JSX } from 'preact';
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon, type IconName } from './icons.tsx';
 import type { Scale } from './scales.ts';
+import { SheetGrip, useSheet } from './sheet.tsx';
 import { formatValue } from './format.ts';
 
 const TRAVEL = 1000;
@@ -29,8 +30,9 @@ export function Slider({ label, value, scale, onChange, mark, format = formatVal
     e.preventDefault();
     onChange(scale.nudge(value, up ? 1 : -1));
   };
+  const finger = useSlide(position, (to) => onChange(scale.value(to)));
   return (
-    <div class="slider" style={{ '--at': position, '--mark': mark === undefined ? undefined : scale.position(mark) }}>
+    <div class="slider" {...finger} style={{ '--at': position, '--mark': mark === undefined ? undefined : scale.position(mark) }}>
       <input
         type="range" min={0} max={TRAVEL} step={1} value={Math.round(position * TRAVEL)}
         aria-label={label} aria-valuetext={format(value)} aria-describedby={describedBy}
@@ -42,6 +44,51 @@ export function Slider({ label, value, scale, onChange, mark, format = formatVal
       <div class="slider-thumb" />
     </div>
   );
+}
+
+/** CSS pixels to the side after which a finger slides, and the width of the track that the thumb cannot reach. */
+const SLIDE_AFTER = 5;
+const THUMB = 12;
+
+/**
+ * Sliders under a finger. The browser's own jumps to wherever it is touched, which changes values while somebody only wants to scroll past.
+ * Here the thumb follows the finger's way, from wherever that started, and goes to a place only if it is tapped. styles/touch.css takes the input
+ * out of the finger's reach; the browser cancels the pointer when it scrolls.
+ */
+function useSlide(position: number, onChange: (position: number) => void): Pick<HTMLAttributes<HTMLDivElement>, 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'> {
+  const slide = useRef<{ id: number; x: number; from: number; held: boolean } | null>(null);
+  const clamp = (p: number): number => Math.min(1, Math.max(0, p));
+  const letGo = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    e.currentTarget.classList.remove('is-held');
+    slide.current = null;
+  };
+  return {
+    onPointerDown: (e) => {
+      if (e.target instanceof HTMLInputElement || !e.isPrimary) return;
+      slide.current = { id: e.pointerId, x: e.clientX, from: position, held: false };
+    },
+    onPointerMove: (e) => {
+      const s = slide.current;
+      if (s?.id !== e.pointerId) return;
+      const dx = e.clientX - s.x;
+      if (!s.held && Math.abs(dx) < SLIDE_AFTER) return;
+      if (!s.held) {
+        // Without a jump by the way it took to be sure.
+        Object.assign(s, { held: true, x: e.clientX });
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.currentTarget.classList.add('is-held');
+        return;
+      }
+      onChange(clamp(s.from + dx / (e.currentTarget.clientWidth - THUMB)));
+    },
+    onPointerUp: (e) => {
+      const s = slide.current;
+      if (s?.id !== e.pointerId) return;
+      if (!s.held) onChange(clamp((e.clientX - e.currentTarget.getBoundingClientRect().left - THUMB / 2) / (e.currentTarget.clientWidth - THUMB)));
+      letGo(e);
+    },
+    onPointerCancel: letGo,
+  };
 }
 
 /** A readout that can be typed into. */
@@ -153,7 +200,7 @@ export function IconButton({ icon, label, shortcut, onClick, pressed, expanded, 
 
 /** A dialog over the whole page: keeps focus inside, closes on Escape, gives focus back afterwards. */
 export function Modal({ label, onClose, class: extra = '', children }: { label: string; onClose(): void; class?: string; children: ComponentChildren }): JSX.Element {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useSheet<HTMLDialogElement>(true, onClose);
   // Before the next paint, so that keys pressed right after opening already land inside.
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -173,7 +220,8 @@ export function Modal({ label, onClose, class: extra = '', children }: { label: 
       // The dialog element itself is only hit outside its content.
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      {children}
+      <SheetGrip />
+      <div class="modal-body scroll">{children}</div>
     </dialog>
   );
 }

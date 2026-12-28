@@ -415,6 +415,19 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
 | Laptop, 1512 × 982 at 2× | 5.9 | 581 | 876 |
 | 3840 × 2160 | 6.0 | 586 | 885 |
 
+## Small screens and fingers
+
+- `src/ui/media.ts` has the breakpoints, `src/ui/styles/small.css` everything about small screens, `touch.css` everything about fingers on any screen.
+  Below 720 px of width or 520 px of height there is one column: running head and title above, all controls in the dock below. A phone on its side has a
+  dock of one row and panels at its right edge.
+- Panels are sheets (`src/ui/sheet.tsx`): `useSheet` lets an element be dragged by whatever has the class `sheet-hold`, or pulled down by its text. It rests
+  at the height the style sheet gives it, at that of its content, or closes. The scene moves out of the way of a sheet up to two thirds of the window
+  (`src/app/clearance.ts`).
+- The caption lies over the scene and folds by itself (`src/ui/caption.ts`), so it takes no room from the scene and nothing moves when it goes.
+- `src/app/framing.ts` trims a scene's opening view to what stands in it when the window is upright.
+- Sliders follow the way of a finger instead of jumping to it, and a held body hangs a little above the finger that holds it.
+- `node tools/icons.mjs` draws the icons that `public/manifest.webmanifest` names from `public/favicon.svg`.
+
 ## Testing
 
 - `npm test`: Node. Maths, collision, CPU solvers against analytic results, scene validity.

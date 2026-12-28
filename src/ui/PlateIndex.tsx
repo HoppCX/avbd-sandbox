@@ -45,7 +45,7 @@ export function PlateIndex(): JSX.Element {
   return (
     <Modal label="Index of plates" class="index" onClose={close}>
       <div class="page" ref={body} onKeyDown={onKeyDown}>
-        <header class="index-head">
+        <header class="index-head sheet-hold">
           <h2>Index of plates</h2>
           <label class="filter">
             <Icon name="search" size={20} />

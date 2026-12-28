@@ -10,11 +10,14 @@ import './styles/controls.css';
 import './styles/layout.css';
 import './styles/panels.css';
 import './styles/pages.css';
+import './styles/touch.css';
+import './styles/small.css';
 
 import { effect } from '@preact/signals';
 import { render, type JSX } from 'preact';
 import type { AppActions, AppState } from '../app/state.ts';
 import { Colophon, ReturnView } from './Colophon.tsx';
+import { installCaption } from './caption.ts';
 import { UiProvider, useUi } from './context.ts';
 import { DrivePad } from './DrivePad.tsx';
 import { Inspector } from './Inspector.tsx';
@@ -85,11 +88,12 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   const { ui } = state;
   const stops = [
     installShortcuts(state, actions),
+    installCaption(state),
 
     effect(() => {
       const { theme } = state.view.value;
       document.documentElement.dataset.theme = theme;
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'day' ? '#f4f1ea' : '#10172a');
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', theme === 'day' ? '#f4f1ea' : '#10172a');
     }),
 
     effect(() => {
@@ -124,13 +128,18 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   };
   root.addEventListener('mousedown', keepFocus);
 
+  // Safari zooms the page with two fingers whatever `touch-action` says, and nothing would bring it back.
+  const keepSize = (e: Event) => e.preventDefault();
+  document.addEventListener('gesturestart', keepSize);
+
   ui.welcome.value = isFirstVisit();
   let strokes = 0;
-  // Working in the scene puts the tool's options away. By the third stroke nobody needs to be told how it goes.
+  // Working in the scene puts the tool's options away. By the third stroke nobody needs to be told how it goes, and where the line covers much of
+  // the scene, the first one is enough.
   const closeSlip = (e: PointerEvent) => {
     if (!(e.target instanceof Node) || root.contains(e.target)) return;
     ui.toolOptionsOpen.value = false;
-    if (++strokes === 3) endWelcome(ui);
+    if (++strokes === (narrow.peek() ? 1 : 3)) endWelcome(ui);
   };
   window.addEventListener('pointerdown', closeSlip);
 
@@ -139,6 +148,7 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   return () => {
     render(null, root);
     root.removeEventListener('mousedown', keepFocus);
+    document.removeEventListener('gesturestart', keepSize);
     window.removeEventListener('pointerdown', closeSlip);
     for (const stop of stops) stop();
   };

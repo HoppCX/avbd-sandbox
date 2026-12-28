@@ -44,20 +44,12 @@ export function LabLabels(): JSX.Element | null {
       {model.variants.map((v, i) => (
         <li key={i}>
           <Swatch color={v.color} />
-          {/* Side by side on a phone there is room for the letter only; the key under the plot has the rest. */}
-          <span>{narrow.value ? <b>{subLabel(i)}</b> : <VariantName variant={v} index={i} />}</span>
+          <span><VariantName variant={v} index={i} short={narrow.value} /></span>
           <span class="lab-note" />
         </li>
       ))}
     </ul>
   );
-}
-
-/** Small screens: which letter is which method, in one line under the caption. */
-export function LabKeyLine(): JSX.Element | null {
-  const model = useUi().state.lab.value;
-  if (!model) return null;
-  return <ul class="lab-key-line">{model.variants.map((v, i) => <li key={i}><Swatch color={v.color} /><span><VariantName variant={v} index={i} short /></span></li>)}</ul>;
 }
 
 /** The figure's plot, with a key that doubles as a table of values. */
@@ -69,7 +61,7 @@ export function LabPanel({ model, tall }: { model: LabModel; tall: boolean }): J
   const plot = model.plot;
   return (
     <>
-      {plot && <LabPlotCanvas key={tall ? 'tall' : 'short'} height={tall ? 260 : 150} cursor={cursor} at={at} />}
+      {plot && <LabPlotCanvas key={tall ? 'tall' : 'short'} height={!tall ? 150 : narrow.value ? 172 : 260} cursor={cursor} at={at} />}
       <ul class="lab-key">
         {model.variants.map((v, i) => {
           const series = plot?.series.find((s) => s.variant === i);

@@ -3,7 +3,7 @@ import type { CameraDesc, Vec3 } from '../scene/types.ts';
 import type { CameraState } from '../render/types.ts';
 import * as v3 from '../math/vec.ts';
 
-const DEFAULT_FOV = 0.72;
+export const DEFAULT_FOV = 0.72;
 /** Scenes are framed for this aspect ratio, with a margin above and below. Where less than that is free, the view steps back until it fits. */
 export const DESIGN_ASPECT = 1.45;
 const DESIGN_HEIGHT = 0.8;
@@ -26,6 +26,8 @@ const copy = (o: Orbit): Orbit => ({ ...o, target: [...o.target] });
 export class OrbitCamera {
   /** Lowest height the eye may sink to. */
   floor: number | null = null;
+  /** The ratio of width to height that the scene needs to be all there. */
+  aspect = DESIGN_ASPECT;
   private home: Orbit = { target: [0, 1, 0], distance: 10, yaw: 0, pitch: 0.3 };
   private goal = copy(this.home);
   private now = copy(this.home);
@@ -243,7 +245,7 @@ export class OrbitCamera {
     if (this.exact) return 1;
     const { left, top, right, bottom } = this.inset.now;
     const width = Math.max(200, this.width - left - right), height = Math.max(120, this.height - top - bottom);
-    return Math.max(1, (DESIGN_ASPECT * this.height) / width, (DESIGN_HEIGHT * this.height) / height);
+    return Math.max(1, (this.aspect * this.height) / width, (DESIGN_HEIGHT * this.height) / height);
   }
 }
 

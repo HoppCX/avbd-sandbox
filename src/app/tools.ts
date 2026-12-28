@@ -19,10 +19,18 @@ const TRACE_LIFE = 0.25;
 const RED: Vec3 = [0.82, 0.33, 0.22];
 const COOL: Vec3 = [0.25, 0.5, 0.75];
 
+/** CSS pixels by which a body hangs above the finger that holds it, so that the finger does not hide it. */
+const ABOVE_FINGER = 46;
+/** Nobody hits a thread or the link of a chain with a fingertip. CSS pixels around it in which something to hold still counts, and rays spent on looking. */
+const FINGERTIP = 14;
+const AROUND = 6;
+
 interface Stroke {
   tool: ToolId;
   x: number;
   y: number;
+  /** Where a finger came down; null for a mouse, which hides nothing. */
+  finger: { x: number; y: number } | null;
   ray: Ray;
   held: number;
   nextRepeat: number;
@@ -66,12 +74,12 @@ export class Tools {
   get accent(): Vec3 { return ACCENTS[this.state.view.value.theme]; }
 
   /** Resolves to false when there is nothing here for the tool to work on, so that the gesture can turn the camera instead. */
-  async begin(x: number, y: number): Promise<boolean> {
+  async begin(x: number, y: number, finger = false): Promise<boolean> {
     const world = this.world();
     if (!world || this.state.lab.value?.tools?.includes(this.state.tool.value) === false) return false;
     const ray = this.camera.ray(x, y);
     const stroke: Stroke = {
-      tool: this.state.tool.value, x, y, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false, cancelled: false,
+      tool: this.state.tool.value, x, y, finger: finger ? { x, y } : null, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false, cancelled: false,
     };
     this.stroke = stroke;
     this.hoverHit = null;
@@ -80,7 +88,7 @@ export class Tools {
       this.throwBall(world, ray);
       return true;
     }
-    const hit = await this.pick(world, ray);
+    const hit = await (finger && ['grab', 'link', 'remove'].includes(stroke.tool) ? this.feel(world, x, y) : this.pick(world, ray));
     if (world !== this.world() || stroke.cancelled) return false;
     stroke.start = hit;
     stroke.hit = hit;
@@ -203,10 +211,24 @@ export class Tools {
     }
   }
 
+  /** What a finger touches: the body in the middle, else the closest one around it, else whatever there is. */
+  private async feel(world: SimWorld, x: number, y: number): Promise<PickHit | null> {
+    const around = Array.from({ length: AROUND }, (_, i) => {
+      const angle = (2 * Math.PI * i) / AROUND;
+      return this.camera.ray(x + FINGERTIP * Math.cos(angle), y + FINGERTIP * Math.sin(angle));
+    });
+    const [middle, ...others] = await Promise.all([this.camera.ray(x, y), ...around].map((ray) => this.pick(world, ray)));
+    if (middle?.dynamic) return middle;
+    return others.reduce<PickHit | null>((best, h) => (h?.dynamic && (!best || h.distance < best.distance) ? h : best), null) ?? middle ?? null;
+  }
+
   private follow(world: SimWorld): void {
     const { grabbed, stroke } = this;
     if (!grabbed || !stroke) return;
-    const { origin, direction } = this.camera.ray(stroke.x, stroke.y);
+    const { x, y, finger } = stroke;
+    // It rises as the finger moves away, so that merely touching something does not pull on it.
+    const above = finger ? Math.min(ABOVE_FINGER, Math.hypot(x - finger.x, y - finger.y)) : 0;
+    const { origin, direction } = this.camera.ray(x, y - above);
     grabbed.target = v3.addScaled(origin, direction, grabbed.depth / Math.max(0.05, v3.dot(direction, this.camera.basis().forward)));
     if (this.camera.floor !== null) grabbed.target[1] = Math.max(this.camera.floor, grabbed.target[1]);
     world.moveGrab(grabbed.target);
@@ -250,7 +272,7 @@ export class Tools {
     const { kind } = this.state.toolOptions.value.link;
     const ray = stroke.ray;
     this.linking = true;
-    const hit = await this.pick(world, ray);
+    const hit = await (stroke.finger ? this.feel(world, stroke.x, stroke.y) : this.pick(world, ray));
     this.linking = false;
     if (world !== this.world()) return;
     if (hit && hit.body === a.body && v3.distance(hit.point, a.point) < 0.02 * this.camera.focusDistance) return; // a click, not a stroke

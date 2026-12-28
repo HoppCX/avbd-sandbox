@@ -34,13 +34,17 @@ export function sceneInsets(port: { width: number; height: number }, work: reado
   return { left: left + shift, top, right: right + spare - shift, bottom };
 }
 
+/** A sheet that is pulled up beyond this share of the window lies over the scene. Making room for all of it would leave a stamp. */
+const HIGHEST = 1 / 3;
+
 /** Reads the panels off the page. */
 export function measureInsets(port: { width: number; height: number }): Insets {
   const boxes = (selector: string): Rect[] => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
   const [dock] = boxes('.transport');
   // On small screens the dock spans the window and what opens above it is a sheet. Elsewhere that is a slip for a moment.
   const spans = dock !== undefined && dock.right - dock.left > 0.9 * port.width;
-  const work = [...boxes('.inspector.is-open'), ...(spans ? boxes('.tool-slip') : []), ...boxes('.instruments.is-open')];
+  const panels = [...boxes('.inspector.is-open'), ...(spans ? boxes('.tool-slip') : []), ...boxes('.instruments.is-open')];
+  const work = panels.map(({ left, top, right, bottom }) => ({ left, right, bottom, top: isAcross({ left, top, right, bottom }, port.width) ? Math.max(top, HIGHEST * port.height) : top }));
   const insets = sceneInsets(port, work, boxes('.masthead, .instruments:not(.is-open)'));
   return dock ? { ...insets, bottom: Math.max(insets.bottom, port.height - dock.top) } : insets;
 }

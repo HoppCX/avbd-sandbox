@@ -51,10 +51,6 @@
   color-scheme: dark;
 }
 
-@media (pointer: coarse) {
-  :root { --hit: 40px; }
-}
-
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body { height: 100%; margin: 0; }

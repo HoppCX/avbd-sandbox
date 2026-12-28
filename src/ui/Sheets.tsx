@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useUi } from './context.ts';
 import { IconButton, Modal } from './controls.tsx';
+import { coarsePointer, finePointer, narrow } from './media.ts';
 import { BlockSolve } from './params.tsx';
 import { SHORTCUTS, type ShortcutGroup } from './shortcuts.ts';
 
@@ -15,27 +16,34 @@ const POINTER: readonly [string, string][] = [
   ['Tab, then Enter', 'Use the tool in the middle of the view; fly to drag'],
 ];
 const TOUCH: readonly [string, string][] = [
-  ['One finger', 'Use the current tool, or turn the camera on empty space'],
-  ['Two fingers', 'Move and zoom'],
-  ['Double tap', 'Look at the spot under the finger'],
+  ['One finger', 'Uses the current tool; turns the view where the tool has nothing to work on'],
+  ['Two fingers', 'Move the view and zoom, with any tool'],
+  ['Double tap', 'Looks at the spot under the finger'],
+  ['Tap a tool twice', 'Opens its options'],
+  ['Pull a sheet by its short line', 'Makes it higher, lower, or puts it away'],
 ];
 
 export function HelpSheet(): JSX.Element {
   const { state } = useUi();
+  const touch = coarsePointer.value;
+  /** A phone is not told about keys. */
+  const keys = finePointer.value || !touch;
   const close = () => void (state.ui.overlay.value = null);
   return (
     <Modal label="Help" class="sheet" onClose={close}>
       <div class="page">
-        <header class="sheet-head"><h2>How to handle the apparatus</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
+        <header class="sheet-head sheet-hold"><h2>How to handle the apparatus</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
         <div class="help-columns">
           <section>
-            <h3>Mouse and keyboard</h3>
-            <Pairs rows={POINTER} />
-            <h3>Touch</h3>
-            <Pairs rows={TOUCH} />
-            <p class="aside">Some plates take keys for themselves: W A S D and the arrows to steer, Space to act. Their captions say so, touch screens show buttons, and K still pauses.</p>
+            {keys && <><h3>Mouse and keyboard</h3><Pairs rows={POINTER} /></>}
+            {(touch || !narrow.value) && <><h3>Touch</h3><Pairs rows={TOUCH} /></>}
+            <p class="aside">
+              {keys
+                ? 'Some plates take keys for themselves: W A S D and the arrows to steer, Space to act. Their captions say so, touch screens show buttons, and K still pauses.'
+                : 'Some plates can be steered. They show a pad for the left thumb, and a button for the right one if there is something to set off.'}
+            </p>
           </section>
-          <section>
+          {keys && <section>
             {GROUPS.map((group) => (
               <div key={group}>
                 <h3>{group}</h3>
@@ -44,7 +52,7 @@ export function HelpSheet(): JSX.Element {
                 </dl>
               </div>
             ))}
-          </section>
+          </section>}
         </div>
         <p class="sheet-foot"><button type="button" class="link" onClick={() => void (state.ui.overlay.value = 'about')}>What is this?</button> <a class="link" href="./how-it-works.html">How does it work?</a></p>
       </div>
@@ -62,7 +70,7 @@ export function AboutSheet(): JSX.Element {
   return (
     <Modal label="About" class="sheet is-about" onClose={close}>
       <div class="page">
-        <header class="sheet-head"><h2>AVBD Sandbox</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
+        <header class="sheet-head sheet-hold"><h2>AVBD Sandbox</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
         <p class="lead">
           Augmented Vertex Block Descent simulates things that touch, hang, stack and break. It visits the bodies a few at a time and moves
           each one to where the forces on it balance, holding its neighbours still. Bodies that do not touch each other share a colour, and

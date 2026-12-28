@@ -1,11 +1,13 @@
+import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
+import { useEffect } from 'preact/hooks';
+import type { SceneDef } from '../scene/types.ts';
 import { RecordingButton } from './Colophon.tsx';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { Icon } from './icons.tsx';
-import { figureLabel, formatCount, formatMs, gpuTotals } from './format.ts';
-import { LabKeyLine } from './Lab.tsx';
-import { narrow } from './media.ts';
+import { figureLabel, formatCount } from './format.ts';
+import { narrow, sideways } from './media.ts';
 import { loadNeighbour } from './shortcuts.ts';
 
 /** Captions end with a full stop, whether or not the author of the scene typed one. */
@@ -37,19 +39,18 @@ export function Masthead(): JSX.Element {
               <Icon name={open ? 'up' : 'down'} size={18} />
             </button>
           </h2>
-          {open && (
-            <>
-              <p class="caption-text">{def.caption}</p>
-              {def.hint && <p class="caption-hint">{def.hint}</p>}
-            </>
-          )}
+          {!small && open && <CaptionText def={def} />}
         </div>
       )}
-      {small && <LabKeyLine />}
-      <Loading />
       {small
-        ? def && <StatusLine />
-        : (
+        ? (
+          <div class="masthead-below">
+            {def && <div class={`caption-body${open ? '' : ' is-folded'}`} key={def.id} inert={!open}><CaptionText def={def} /></div>}
+            <Loading />
+          </div>
+        )
+        : <Loading />}
+      {!small && (
           <nav class="masthead-nav" aria-label="Plates">
             <button type="button" class="link" aria-keyshortcuts="P" onClick={() => void (ui.overlay.value = 'plates')}>
               <Icon name="plates" size={18} /> Index of plates <kbd>P</kbd>
@@ -64,15 +65,22 @@ export function Masthead(): JSX.Element {
   );
 }
 
+const CaptionText = ({ def }: { def: SceneDef }): JSX.Element => (
+  <>
+    <p class="caption-text">{def.caption}</p>
+    {def.hint && <p class="caption-hint">{def.hint}</p>}
+  </>
+);
+
 function MastheadTools(): JSX.Element {
-  const { ui } = useUi().state;
+  const { state, actions } = useUi();
   return (
-    <nav class="masthead-tools" aria-label="Panels">
-      <RecordingButton />
-      <IconButton icon="plates" label="Index of plates" tip="below" onClick={() => void (ui.overlay.value = 'plates')} />
-      <IconButton icon="tune" label="Inspector" tip="below" expanded={ui.inspector.value !== null} onClick={() => void (ui.inspector.value = ui.inspector.value ? null : 'solver')} />
-      <IconButton icon="help" label="Help" tip="below" onClick={() => void (ui.overlay.value = 'help')} />
-    </nav>
+    <div class="masthead-tools">
+      {state.recording.value === null ? <RunningHead /> : <RecordingButton />}
+      {sideways.value && document.fullscreenEnabled && <FullScreenButton />}
+      <IconButton icon="share" label="Share a link" tip="below" onClick={() => actions.shareLink()} />
+      <IconButton icon="help" label="Help" tip="below" onClick={() => void (state.ui.overlay.value = 'help')} />
+    </div>
   );
 }
 
@@ -88,17 +96,22 @@ function Loading(): JSX.Element | null {
   );
 }
 
-/** Small screens: the instruments as one line of text that opens the full panel. */
-function StatusLine(): JSX.Element {
+/** On its side a phone has no height to give away to an address bar. */
+function FullScreenButton(): JSX.Element {
+  const full = useSignal(document.fullscreenElement !== null);
+  useEffect(() => {
+    const look = () => void (full.value = document.fullscreenElement !== null);
+    document.addEventListener('fullscreenchange', look);
+    return () => document.removeEventListener('fullscreenchange', look);
+  }, []);
+  const toggle = () => void (full.value ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => undefined);
+  return <IconButton icon={full.value ? 'shrink' : 'expand'} label={full.value ? 'Leave full screen' : 'Full screen'} tip="below" onClick={toggle} />;
+}
+
+/** Small screens: the two numbers that tell the most, as small as a page number. The dock has the way to the rest. */
+function RunningHead(): JSX.Element | null {
   const { state } = useUi();
-  const stats = state.stats.value;
-  const ms = gpuTotals(stats.gpu);
-  return (
-    <button type="button" class="status-line" aria-label="Measurements" aria-expanded={state.ui.instrumentsOpen.value} onClick={() => void (state.ui.instrumentsOpen.value = !state.ui.instrumentsOpen.value)}>
-      <span><b>{formatCount(stats.bodies)}</b> bodies</span>
-      <span><b>{formatCount(stats.contacts)}</b> contacts</span>
-      <span><b>{Math.round(state.fps.value)}</b> fps</span>
-      {ms && <span><b>{formatMs(ms.solver)}</b> ms</span>}
-    </button>
-  );
+  const { bodies } = state.stats.value;
+  if (bodies === 0) return null;
+  return <p class="running-head"><span class="running-bodies"><b>{formatCount(bodies)}</b> bodies</span> <span><b>{Math.round(state.fps.value)}</b> fps</span></p>;
 }

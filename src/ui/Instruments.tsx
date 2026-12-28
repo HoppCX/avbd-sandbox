@@ -7,6 +7,7 @@ import { Check, IconButton, Swatch } from './controls.tsx';
 import { energyUnit, formatCount, formatMs, formatValue, gpuTotals, lengthUnit, type Unit } from './format.ts';
 import { LabPanel } from './Lab.tsx';
 import { narrow } from './media.ts';
+import { SheetGrip, useSheet } from './sheet.tsx';
 import { PLOT_INKS, SERIES_COLORS } from './palette.ts';
 import { drawPlot, sampleAt, type PlotSeries } from './plot.ts';
 import { usePlot } from './usePlot.ts';
@@ -40,14 +41,18 @@ export function Instruments(): JSX.Element | null {
   const { state } = useUi();
   const open = state.ui.instrumentsOpen.value;
   const small = narrow.value;
+  const sheet = useSheet<HTMLElement>(open, () => void (state.ui.instrumentsOpen.value = false));
   if (small && !open) return null;
   const toggle = () => void (state.ui.instrumentsOpen.value = !open);
   const lab = state.lab.value;
   return (
-    <section class={`instruments slip${open ? ' is-open' : ''}${lab ? ' is-lab' : ''}`} aria-label="Measurements">
+    <section class={`instruments slip${open ? ' is-open' : ''}${lab ? ' is-lab' : ''}`} aria-label="Measurements" ref={sheet}>
+      <SheetGrip />
       <IconButton class="corner" icon={small ? 'close' : open ? 'shrink' : 'expand'} label={open ? 'Smaller' : 'Larger'} shortcut={small ? undefined : 'M'} expanded={open} onClick={toggle} />
       <Readouts />
-      {lab ? <LabPanel model={lab} tall={open} /> : open ? <Recorder /> : <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />}
+      <div class="scroll">
+        {lab ? <LabPanel model={lab} tall={open} /> : open ? <Recorder /> : <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />}
+      </div>
     </section>
   );
 }
@@ -65,7 +70,7 @@ function Readouts(): JSX.Element {
   ];
   return (
     <>
-      <dl class="readouts">
+      <dl class="readouts sheet-hold">
         {cells.map(([name, value, title]) => (
           <div key={name} title={title}><dt>{name}</dt><dd>{value}</dd></div>
         ))}

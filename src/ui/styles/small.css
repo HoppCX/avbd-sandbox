@@ -1,0 +1,171 @@
+/* Small screens: one column. Running head and title above, the dock along the lower edge, and between them nothing but the scene. What else there
+   is to say lies over the scene for a moment or stands on the dock as a sheet, see sheet.tsx. */
+
+@media (max-width: 720px), (max-height: 520px) {
+  :root {
+    --edge: 14px;
+    --row: 52px;
+    --dock: calc(2 * var(--row) + 3px + env(safe-area-inset-bottom));
+    --edge-left: max(var(--edge), env(safe-area-inset-left));
+    --edge-right: max(var(--edge), env(safe-area-inset-right));
+  }
+
+  /* ---------------------------------------------------------------- above */
+
+  .masthead { top: 0; left: 0; right: 0; width: auto; padding: env(safe-area-inset-top) var(--edge-right) 0 var(--edge-left); }
+  .masthead-name { display: flex; align-items: center; justify-content: space-between; height: 44px; pointer-events: none; }
+  .masthead h1 { font-size: 1.1875rem; white-space: nowrap; }
+  .masthead-tools { display: flex; align-items: center; min-width: 0; margin-right: -11px; }
+  .running-head { display: flex; gap: 10px; padding-right: 4px; overflow: hidden; color: var(--ink-2); font-size: 0.8125rem; white-space: nowrap; }
+  .running-head b { color: var(--ink); font-weight: 400; }
+  .caption { margin-top: 0; padding-top: 0; }
+  .caption-title { min-height: 44px; padding: 5px 0; align-items: center; font-size: 1.125rem; }
+  .caption-title .icon { margin-top: 0; }
+
+  /* Lies over the scene, so that nothing has to move when it goes. */
+  .masthead-below { position: absolute; z-index: 1; top: 100%; left: var(--edge-left); right: var(--edge-right); }
+  .caption-body { padding-bottom: 6px; transition: opacity 0.35s, visibility 0.35s, translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .caption-body.is-folded { visibility: hidden; opacity: 0; translate: 0 -8px; }
+  .caption-text, .caption-hint { display: block; }
+  .caption-text { margin-top: 0; font-size: 1.0625rem; }
+  .loading { margin-top: 2px; }
+
+  /* --------------------------------------------------------------- sheets */
+
+  .inspector, .inspector.is-algorithm, .instruments, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
+    position: absolute; top: auto; left: 0 !important; right: 0; bottom: var(--dock); width: auto; max-height: min(50dvh, 480px);
+    display: flex; flex-direction: column; overflow: hidden; border-left: 0; border-right: 0; border-bottom: 0; animation: raise 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  @keyframes raise { from { translate: 0 100%; } }
+  .tool-slip { bottom: 100%; }
+  /* Whatever rises or sinks does so behind the dock. */
+  .transport { z-index: 2; }
+  .transport::before { content: ''; position: absolute; z-index: 1; inset: 0; background: var(--slip); pointer-events: none; }
+  .transport > :not(.tool-slip) { position: relative; z-index: 2; }
+
+  /* Where a sheet is held. Its short rule is the one that sets off footnotes. */
+  .sheet-hold { touch-action: none; }
+  .sheet-grip { flex: none; position: relative; display: block; width: 100%; height: 18px; }
+  .sheet-grip::before { content: ''; position: absolute; top: 8px; left: 50%; width: 44px; margin-left: -22px; border-top: 2px solid var(--rule-strong); }
+  /* Easier to meet than to see. */
+  .sheet-grip::after { content: ''; position: absolute; inset: -14px 0 0; }
+
+  .inspector.is-open { background: var(--slip); border-top: 2px solid var(--ink); }
+  .inspector .tabs { flex: none; height: 45px; padding-left: var(--edge); gap: 22px; text-shadow: none; border-bottom: 1px solid var(--rule); }
+  .inspector .tabs .icon { filter: none; }
+  .inspector .tabs .icon-button { margin-right: 3px; }
+  .inspector-panel { flex: 1; border: 0; animation: none; }
+  .section { padding-inline: var(--edge); }
+  /* No room for the equation next to the sliders; the Algorithm tab has it. */
+  .footnote { height: 84px; padding-inline: var(--edge); }
+  .inspector:not(.is-high) .footnote { display: none; }
+  .footnote .equation { display: none; }
+  .footnote p { font-size: var(--t-small); }
+  .algorithm, .algorithm-title { margin-inline: 12px; }
+  .algorithm-title { font-size: min(1rem, 4vw); white-space: nowrap; }
+  .algorithm { grid-template-columns: minmax(0, 1fr) 44px; font-size: 0.8125rem; }
+  .line-body { padding-left: calc(var(--depth) * 7px); }
+  .line-number { width: 20px; margin-right: 4px; }
+  .cost { padding-left: 6px; font-size: 0.75rem; }
+
+  .tool-slip { padding: 0; }
+  .tool-slip > :not(.sheet-grip) { margin-inline: var(--edge); }
+  .tool-slip > :last-child { margin-bottom: 10px; }
+
+  .plate .instruments.is-open { width: auto; padding: 0; }
+  .instruments .corner { z-index: 1; top: 8px; right: 3px; }
+  .instruments .readouts { flex: none; gap: 18px; margin: 0 var(--edge); padding: 0 44px 8px 0; }
+  .instruments .scroll { padding: 0 var(--edge) 14px; }
+  .instruments .strip { margin-top: 9px; }
+  .instruments .strip figcaption { font-size: var(--t-body); }
+  .x-label { font-size: var(--t-small); }
+  .recorder-key { grid-template-columns: 1fr 1fr; }
+  /* The value under the name: two to a line. */
+  .recorder-key .check { display: grid; grid-template-columns: auto auto 1fr; gap: 0 8px; align-content: center; }
+  .recorder-key .series-value { grid-column: 3; margin-left: 0; font-size: 0.8125rem; line-height: 1.2; }
+  .lab-key li { min-height: 28px; }
+
+  /* ----------------------------------------------------------------- dock */
+
+  .transport {
+    left: 0; right: 0; bottom: 0; height: var(--dock); translate: none; display: grid; grid-template: var(--row) var(--row) / 5fr 3fr; padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+    border-left: 0; border-right: 0; border-bottom: 0;
+  }
+  .transport-tools { grid-area: 1 / 1 / 2 / 3; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .transport-time { grid-area: 2 / 1; }
+  .transport-panels { grid-area: 2 / 2; border-left: 1px solid var(--rule); }
+  .transport-time, .transport-tools, .transport-panels { display: flex; align-items: center; height: var(--row); padding: 0; }
+  .transport .icon-button { flex: 1 1 0; min-width: 44px; }
+  .transport-tools .icon-button, .transport-panels .icon-button { flex-direction: column; gap: 1px; }
+  .tool-name { display: block; font-size: 0.75rem; line-height: 1.1; }
+  .transport-tools .icon-button::after { bottom: 0; }
+  .transport-panels [aria-expanded='true'] { color: var(--accent); }
+
+  /* ------------------------------------------------------------ over the scene */
+
+  .colophon { display: none; }
+  .notice { bottom: calc(var(--dock) + 12px); }
+  .notice p { font-size: 1rem; }
+  /* What is said while a sheet is open is said above it. */
+  .plate:has(.inspector.is-open, .instruments.is-open, .tool-slip) + .notice { top: calc(100px + env(safe-area-inset-top)); bottom: auto; }
+  .return-view { position: absolute; left: var(--edge-left); bottom: calc(var(--dock) + 12px); min-height: 44px; }
+
+  /* Steering is for the left thumb, acting for the right one, as on every pad there is. */
+  .drive, .plate:has(.inspector) .drive { left: calc(var(--edge-left) + 8px); right: calc(var(--edge-right) + 8px); bottom: calc(var(--dock) + 22px); flex-direction: row; align-items: center; justify-content: space-between; pointer-events: none; }
+  .drive > * { pointer-events: auto; }
+  .drive-pad { width: 128px; height: 128px; }
+  .drive-action { width: 72px; height: 72px; margin-left: auto; }
+  .plate:has(.drive) .return-view { bottom: calc(var(--dock) + 164px); }
+}
+@media (max-width: 379px) {
+  .running-bodies { display: none; }
+}
+
+/* On its side: the dock is one row again, the title stands in the left corner, and a panel takes the right side from top to bottom. */
+@media (max-height: 520px) and (min-width: 640px) {
+  :root { --dock: calc(var(--row) + 2px + env(safe-area-inset-bottom)); }
+  .transport { display: flex; justify-content: space-between; }
+  .transport-tools { order: 1; border-bottom: 0; }
+  .transport-panels { border-left: 0; }
+  .transport .icon-button { flex: 0 1 50px; }
+  .masthead { right: auto; width: calc(min(380px, 44vw) + var(--edge-left)); padding-right: 0; }
+  .masthead-below { right: 0; }
+  .inspector, .inspector.is-algorithm, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
+    left: auto !important; width: calc(min(400px, 50vw) + env(safe-area-inset-right)); max-height: calc(100dvh - var(--dock)); padding-right: env(safe-area-inset-right) !important; border-left: 1px solid var(--rule);
+    animation-name: slide;
+  }
+  .inspector, .instruments.is-open { top: 0; }
+  @keyframes slide { from { translate: 40px 0; opacity: 0; } }
+  .plate .instruments.is-open { width: calc(min(400px, 50vw) + env(safe-area-inset-right)); padding-top: 8px; }
+  .tool-slip { padding-top: 8px !important; }
+
+  .page { padding: 0 max(20px, env(safe-area-inset-right)) 32px max(20px, env(safe-area-inset-left)); }
+  .index-head { padding-block: 4px; }
+  .index-section { grid-template-columns: 1fr; padding-top: 14px; }
+  .index-section ul { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); padding-top: 12px; }
+  .help-columns:has(> :only-child) { grid-template-columns: 1fr; }
+}
+
+/* ----------------------------------------------------------------- full pages */
+
+@media (max-width: 720px) {
+  .page { padding: 0 var(--edge) 48px; }
+  .index-head { flex-wrap: wrap; gap: 0 12px; margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge) 6px; }
+  .index-head h2 { font-size: 1.375rem; }
+  .index-head .icon-button { margin: 0 -11px 0 auto; }
+  .filter { order: 1; flex: 1 0 100%; margin: 0; }
+  .filter input { height: 44px; }
+  .index-section { grid-template-columns: 1fr; padding: 16px 0 4px; }
+  .index-section ul { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; padding: 12px 0 14px; }
+  .help-columns { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) and (min-height: 521px), (max-width: 639px) {
+  /* Sheets as well, high enough for a page and low enough to show what is behind. */
+  .modal, .modal.sheet { display: flex; flex-direction: column; width: 100vw; height: calc(100dvh - 44px - env(safe-area-inset-top)); max-height: none; margin: auto 0 0; overflow: hidden; border-top: 2px solid var(--ink); animation: raise 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .modal-body { display: block; padding-bottom: env(safe-area-inset-bottom); overflow-x: hidden; }
+  .modal.sheet { height: auto; max-height: calc(100dvh - 44px - env(safe-area-inset-top)); }
+  .modal .page, .sheet .page { padding: 0 var(--edge) 32px; }
+  .sheet-head { margin-right: -11px; }
+  .sheet-head h2 { font-size: 1.375rem; }
+  .modal::backdrop { background: rgb(0 0 0 / 0.35); }
+}

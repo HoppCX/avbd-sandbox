@@ -35,10 +35,14 @@ export function Welcome(): JSX.Element | null {
   if (sceneKeys.value.length > 0 && coarsePointer.value) return null;
   return (
     <div class="welcome slip">
-      <p>
-        <b>Drag a body</b> to pull on it. <b>Drag empty space</b> to look around{coarsePointer.value ? ', pinch to come closer' : ''}.{' '}
-        <button type="button" class="link" onClick={() => void (ui.overlay.value = 'help')}>All controls</button>
-      </p>
+      {coarsePointer.value
+        ? <p><b>Pull on anything.</b> Empty space turns the view, two fingers move and zoom.</p>
+        : (
+          <p>
+            <b>Drag a body</b> to pull on it. <b>Drag empty space</b> to look around.{' '}
+            <button type="button" class="link" onClick={() => void (ui.overlay.value = 'help')}>All controls</button>
+          </p>
+        )}
       <IconButton icon="close" label="Close" onClick={() => endWelcome(ui)} />
     </div>
   );

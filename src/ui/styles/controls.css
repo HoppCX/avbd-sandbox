@@ -57,7 +57,8 @@
   border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--slip); transition: scale 0.12s;
 }
 .slider:hover .slider-thumb { scale: 1.2; }
-.slider input:active ~ .slider-thumb { background: var(--accent); }
+.slider input:active ~ .slider-thumb, .slider.is-held .slider-thumb { background: var(--accent); }
+.slider.is-held .slider-thumb { scale: 1.5; }
 .slider input:focus-visible ~ .slider-thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .number { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 4px; font-size: 1rem; }

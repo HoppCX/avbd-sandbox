@@ -1,0 +1,54 @@
+/* Under fingers: everything to be hit is at least 44 px, and the page itself does not move, whatever the hand does. */
+
+/* The browser's own gestures would fight with those of the scene. Text that scrolls still does; a sheet asks for nothing else. */
+html { overscroll-behavior: none; touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; }
+div.plate, .notice { touch-action: none; }
+div.plate .scroll { touch-action: pan-y; }
+.plate, .notice, #view, .index { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.number input, .filter input { -webkit-user-select: text; user-select: text; }
+
+@media (pointer: coarse) {
+  :root { --hit: 44px; }
+  .icon-button { min-width: 44px; height: 44px; }
+  /* See useSlide in controls.tsx. */
+  .slider { touch-action: pan-y; }
+  .slider input { pointer-events: none; }
+  .param .slider { height: var(--hit); margin-top: -6px; margin-bottom: -4px; }
+  /* Taller than it looks: the rows stay as close as they are. */
+  .number input { min-height: 44px; margin-block: -7px; }
+  .choices-row { column-gap: 0; margin-inline: -9px; }
+  .choices-row .choice { justify-content: center; min-width: 44px; padding-inline: 9px; }
+  .instruments .corner { min-width: 44px; height: 44px; }
+  .instruments .readouts { padding-right: 34px; }
+  .tabs { height: 45px; }
+  .tabs [role='tab'] { padding-inline: 4px; }
+  .choices-tiles .choice { padding-block: 10px 7px; }
+  .button { min-height: 44px; }
+  .filter input { height: 44px; }
+  .byline, .caption-title { position: relative; }
+  .byline::after, .caption-title::after { content: ''; position: absolute; inset: -9px 0; }
+  .sheet p a { padding-block: 12px; }
+  .transport .icon-button { min-width: 44px; }
+
+  /* Fingers get no tooltips. */
+  .transport-tools .icon-button { flex-direction: column; gap: 1px; min-width: 50px; }
+  .tool-name { display: block; font-size: 0.75rem; line-height: 1.1; }
+}
+/* Without a keyboard there is no use in naming its keys. */
+@media (pointer: coarse) and (not (any-pointer: fine)) {
+  .link kbd, .tip { display: none; }
+}
+/* A tablet is read from further away than a phone, and its type may be as large as on a desk. */
+@media (pointer: coarse) and (min-width: 721px) and (min-height: 521px) {
+  html { font-size: 17px; }
+  .masthead { width: 370px; }
+  .instruments:not(.is-open, .is-lab) { width: 324px; }
+  .tool-slip { width: 332px; }
+  /* Its longest line has no room to grow. */
+  .algorithm { font-size: 15px; }
+}
+/* The names under the tools make the dock wider, and the measurements go above it sooner. */
+@media (pointer: coarse) and (min-width: 1161px) and (max-width: 1366px) and (min-height: 521px) {
+  .instruments { bottom: calc(var(--edge) + var(--dock) + 12px); }
+  .notice { bottom: calc(var(--edge) + var(--dock) + 80px); }
+}

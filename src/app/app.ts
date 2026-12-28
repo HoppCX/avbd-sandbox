@@ -13,15 +13,16 @@ import type { CameraState } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
-import { OrbitCamera, type Insets } from './camera.ts';
+import { DESIGN_ASPECT, OrbitCamera, type Insets } from './camera.ts';
 import { measureInsets } from './clearance.ts';
 import { Director } from './director.ts';
+import { trim } from './framing.ts';
 import { Governor } from './governor.ts';
 import { changed, decodeHash, encodeHash, snap } from './hash.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
-import { Recorder, download, fileName } from './recorder.ts';
+import { Recorder, fileName, handOver } from './recorder.ts';
 import { effectiveView, presentScene, stateActions, type AppActions, type AppState } from './state.ts';
 import { Tools } from './tools.ts';
 
@@ -39,6 +40,8 @@ const OVERFLOW_PATIENCE = 3;
 const RELAPSE = 20_000;
 /** Milliseconds between attempts to get a device back. While the driver restarts there may be none. */
 const RETRIES = [500, 1500, 4000];
+/** Phones take the graphics card away from pages in the background, and tell them up to this long (ms) after they are back. */
+const AFTER_RETURN = 5000;
 /** Beyond two device pixels per CSS pixel the cost quadruples and nobody sees the difference. */
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
@@ -73,6 +76,8 @@ export class App {
   private restartedAt = -Infinity;
   /** The scene that is being loaded. */
   private wanted: Request | null = null;
+  /** When the page was last seen again after having been in the background. */
+  private returnedAt = -Infinity;
   private tickCount = 0;
   private readoutAge = 0;
   /** Seconds for which contacts have been dropped. */
@@ -118,6 +123,7 @@ export class App {
       this.sound.set(state.sound.value);
       this.watchImpacts();
     });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.returnedAt = performance.now(); });
     effect(() => {
       const { colorMode } = effectiveView(state);
       state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies);
@@ -180,7 +186,7 @@ export class App {
   private async recover(message: string): Promise<void> {
     console.error(`WebGPU device lost: ${message}`);
     // Phones take the graphics card from pages in the background. That is no fault of the scene, and there is no use in asking before the page is back.
-    const away = document.hidden;
+    const away = document.hidden || performance.now() - this.returnedAt < AFTER_RETURN;
     const again = !away && performance.now() - this.restartedAt < RELAPSE;
     if (!away) this.restartedAt = performance.now();
     this.loop.stop();
@@ -215,7 +221,9 @@ export class App {
     this.loop.start();
     const request = this.wanted ?? this.request;
     if (request) await this.load(request, request === this.request ? this.camera.describe() : null);
-    this.state.notice.value = { text: 'The graphics device was lost. The scene has been started again.', tone: 'warning' };
+    this.state.notice.value = away
+      ? { text: 'The scene has been started again: the graphics card was needed elsewhere in the meantime.', tone: 'info' }
+      : { text: 'The graphics device was lost. The scene has been started again.', tone: 'warning' };
   }
 
   private giveUp(e: unknown): void {
@@ -293,8 +301,12 @@ export class App {
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
     this.camera.setInsets(this.insets());
-    if (!sameScene) this.camera.frame(world.scene.camera);
-    else if (!figure) this.camera.reframe(world.scene.camera);
+    // A view that somebody shares was chosen in a wide window, more likely than not, and a scene that shows itself has its own way of doing it.
+    const upright = !camera && !figure && !world.scene.shots && this.canvas.clientWidth < this.canvas.clientHeight;
+    const { view, aspect } = upright ? trim(world.scene) : { view: world.scene.camera, aspect: DESIGN_ASPECT };
+    this.camera.aspect = aspect;
+    if (!sameScene) this.camera.frame(view);
+    else if (!figure) this.camera.reframe(view);
     if (camera) this.camera.jump(camera);
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, plate);
@@ -438,11 +450,14 @@ export class App {
     if (state.recording.value !== null || this.recorder.seconds !== null) state.recording.value = this.recorder.seconds;
   }
 
-  /** What the panels cover. Figures of the Lab are fitted between them once, by frameLab. */
+  /** What the panels cover. Figures of the Lab are fitted between them by frameLab. */
   private insets(): Partial<Insets> {
-    if (this.lab) return this.labInsets;
-    if (!this.state.ui.visible.value) return {};
-    return measureInsets({ width: this.canvas.clientWidth, height: this.canvas.clientHeight });
+    if (!this.state.ui.visible.value) return this.lab ? this.labInsets : {};
+    const { labInsets } = this, port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+    if (!this.lab) return measureInsets(port);
+    // On a small screen a sheet slides in and can be dragged, and the figure goes along with it.
+    if (labInsets.top !== undefined && Math.abs(measureInsets(port).bottom - labInsets.bottom!) > 0.5) this.frameLab();
+    return this.labInsets;
   }
 
   private watchSize(): void {
@@ -527,13 +542,17 @@ export class App {
       shareLink: () => {
         const url = new URL(location.href);
         url.hash = this.link(true);
-        navigator.clipboard.writeText(url.href).then(() => say('Link copied. It restores the scene, its settings and this view.'), () => {
+        const copy = (): void => void navigator.clipboard.writeText(url.href).then(() => say('Link copied. It restores the scene, its settings and this view.'), () => {
           history.replaceState(null, '', url.hash);
           say('The link is in the address bar.');
         });
+        // On a phone a link is not copied but sent.
+        if (window.matchMedia('(pointer: coarse)').matches && navigator.share) {
+          navigator.share({ title: document.title, url: url.href }).catch((e: unknown) => { if (!(e instanceof DOMException && e.name === 'AbortError')) copy(); });
+        } else copy();
       },
       saveImage: () => {
-        this.capture().then((png) => download(png, `${fileName(state.scene.value?.id ?? 'view', new Date())}.png`), () => say('The picture could not be saved.', 'warning'));
+        this.capture().then((png) => handOver(png, `${fileName(state.scene.value?.id ?? 'view', new Date())}.png`)).catch(() => say('The picture could not be saved.', 'warning'));
       },
       toggleRecording: () => {
         if (this.recorder.seconds !== null) {
@@ -544,8 +563,7 @@ export class App {
         const name = fileName(state.scene.value?.id ?? 'view', new Date());
         const started = this.recorder.start(this.canvas, (video, extension) => {
           if (!video) return say('The recording was too short to hold a picture.', 'warning');
-          download(video, `${name}.${extension}`);
-          say('Video saved.');
+          void handOver(video, `${name}.${extension}`).then((asked) => { if (!asked) say('Video saved.'); });
         });
         if (started) state.recording.value = 0;
         else say('This browser cannot record the canvas.', 'warning');

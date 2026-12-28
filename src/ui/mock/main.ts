@@ -79,7 +79,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     state.pixelsPerMetre.value = window.innerHeight / 9;
     if (state.lab.value) {
       const w = window.innerWidth;
-      state.labAnchors.value = lab.variants.map((_, i) => ({ x: w * (0.28 + 0.145 * i), y: window.innerHeight * 0.68, visible: true }));
+      state.labAnchors.value = lab.variants.map((_, i) => ({ x: w * (i + 0.5) / lab.variants.length, y: window.innerHeight * 0.68, visible: true }));
     }
   };
 

@@ -2,6 +2,7 @@
 
 .modal { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--page); color: var(--ink); animation: page-in 0.2s ease-out; }
 .modal:focus-visible { outline: 0; }
+.modal-body { display: contents; }
 .modal::backdrop { background: color-mix(in srgb, var(--ink) 38%, transparent); }
 :root[data-theme='night'] .modal:focus-visible { outline: 0; }
 .modal::backdrop { background: rgb(0 0 0 / 0.6); }
@@ -89,16 +90,3 @@ button.plate[aria-current] .thumb { outline: 2px solid var(--accent); outline-of
 .fallen { display: block; width: min(100%, 440px); margin: 34px auto 0; fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
 .fallen .ground { stroke-width: 1; }
 .fallen .faint { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 5; }
-
-@media (max-width: 720px) {
-  .page { padding: 4px 16px 48px; }
-  .index-head { flex-wrap: wrap; gap: 0 12px; padding-top: 8px; }
-  .index-head h2 { font-size: 1.375rem; }
-  .index-head .icon-button { margin: 0 -6px 0 auto; }
-  .filter { order: 1; flex: 1 0 100%; margin: 0; }
-  .index-section { grid-template-columns: 1fr; padding: 16px 0 4px; }
-  .index-section ul { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; padding: 12px 0 14px; }
-  .sheet { width: 100vw; height: 100dvh; max-height: none; margin: 0; border-top: 0; }
-  .sheet .page { padding: 8px 18px 32px; }
-  .help-columns { grid-template-columns: 1fr; }
-}

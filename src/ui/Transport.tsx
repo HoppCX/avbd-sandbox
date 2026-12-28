@@ -4,7 +4,8 @@ import { SPAWN_MATERIALS, SPEEDS, type SpawnMaterialId, type Speed, type ToolId,
 import { useUi } from './context.ts';
 import { Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
 import type { IconName } from './icons.tsx';
-import { coarsePointer } from './media.ts';
+import { coarsePointer, narrow } from './media.ts';
+import { SheetGrip, useSheet } from './sheet.tsx';
 import { linearScale, logScale, type Scale } from './scales.ts';
 
 interface ToolInfo {
@@ -25,6 +26,8 @@ export const TOOLS: readonly ToolInfo[] = [
   { id: 'remove', name: 'Remove', shortcut: 'Del', use: 'Click a body to take it out of the scene.' },
 ];
 
+const instruction = ({ use }: ToolInfo): string => (coarsePointer.value ? use.replace(/^Click/, 'Tap') : use);
+
 /** 1/8 as a proper case fraction: the fonts have no single glyph for it. */
 export function SpeedLabel({ speed }: { speed: Speed }): JSX.Element {
   if (speed >= 1) return <>{speed}<span class="times">×</span></>;
@@ -42,7 +45,15 @@ export function Transport(): JSX.Element {
   const dock = useRef<HTMLDivElement>(null);
 
   const choose = (id: ToolId) => {
-    ui.toolOptionsOpen.value = id === tool ? !open : true;
+    // On a small screen the options would cover what the tool is for. The first tap says how to use it, the second one opens them.
+    if (narrow.value && id !== tool) {
+      ui.toolOptionsOpen.value = false;
+      state.notice.value = { text: instruction(TOOLS.find((t) => t.id === id)!), tone: 'info' };
+    } else {
+      ui.toolOptionsOpen.value = id === tool ? !open : true;
+      // The options begin with the same words.
+      if (narrow.value) state.notice.value = null;
+    }
     actions.setTool(id);
   };
 
@@ -55,6 +66,7 @@ export function Transport(): JSX.Element {
         <SpeedControl />
         <SoundButton />
       </div>
+      {narrow.value && <PanelButtons />}
       <div class="transport-tools" role="group" aria-label="Tools">
         {TOOLS.map((t) => (
           <IconButton
@@ -75,6 +87,18 @@ function SoundButton(): JSX.Element {
   const { state, actions } = useUi();
   const on = state.sound.value;
   return <IconButton icon={on ? 'sound' : 'silence'} label={on ? 'Sound off' : 'Sound on'} shortcut="U" pressed={on} onClick={() => actions.setSound(!on)} />;
+}
+
+/** Small screens: the ways to everything that is not on the page, where the thumb is. */
+function PanelButtons(): JSX.Element {
+  const { ui } = useUi().state;
+  return (
+    <nav class="transport-panels" aria-label="Panels">
+      <IconButton icon="plates" label="Index of plates" onClick={() => void (ui.overlay.value = 'plates')}><span class="tool-name">Index</span></IconButton>
+      <IconButton icon="plot" label="Measurements" expanded={ui.instrumentsOpen.value} onClick={() => void (ui.instrumentsOpen.value = !ui.instrumentsOpen.value)}><span class="tool-name">Plots</span></IconButton>
+      <IconButton icon="tune" label="Inspector" expanded={ui.inspector.value !== null} onClick={() => void (ui.inspector.value = ui.inspector.value ? null : 'solver')}><span class="tool-name">Solver</span></IconButton>
+    </nav>
+  );
 }
 
 /** A native select: five rarely changed values, and it works everywhere. The label over it shows the fraction. */
@@ -99,7 +123,8 @@ function SpeedControl(): JSX.Element {
 }
 
 function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElement | null } }): JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
+  const { ui } = useUi().state;
+  const ref = useSheet<HTMLDivElement>(true, () => void (ui.toolOptionsOpen.value = false));
   // Sit above the tool's own button, without leaving the dock.
   useLayoutEffect(() => {
     const button = dock.current?.querySelector<HTMLElement>('.transport-tools [aria-pressed="true"]');
@@ -112,8 +137,9 @@ function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElem
   }, []);
   return (
     <div class="tool-slip slip" ref={ref} role="group" aria-label={`${info.name} options`}>
-      <h3>{info.name}</h3>
-      <p>{coarsePointer.value ? info.use.replace(/^Click/, 'Tap') : info.use}</p>
+      <SheetGrip />
+      <h3 class="sheet-hold">{info.name}</h3>
+      <p>{instruction(info)}</p>
       <ToolForm tool={info.id} />
     </div>
   );
