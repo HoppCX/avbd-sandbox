@@ -21,10 +21,62 @@ struct DrawSlot { draw: u32, view: u32, _p0: u32, _p1: u32 }
 
 const TORN: vec4f = vec4f(0.0, 0.0, -1.0, 1.0);   // behind the clip volume
 
+/// Soft bodies are coarse: each of their triangles is drawn as SPLIT^2 smaller ones on a curved patch, so that outlines are round.
+const SPLIT: u32 = 3u;   // SKIN_SPLIT in surfaces.ts
+
+struct Point { pos: vec3f, weights: vec3f, triangle: u32, torn: bool }
+
+/// Weights of the corners at point `k` of small triangle `i`. Row r has 2r + 1 of them, alternately upright and upside down.
+fn weightsAt(i: u32, k: u32) -> vec3f {
+  let r = u32(sqrt(f32(i) + 0.5));
+  let q = i - r * r;
+  let c = q / 2u;
+  let flipped = (q & 1u) == 1u;
+  let row = r + select(0u, 1u, k == 1u || (k == 2u && !flipped));
+  let at = c + select(0u, 1u, k == 2u || (k == 1u && flipped));
+  return vec3f(f32(SPLIT - row), f32(row - at), f32(at)) / f32(SPLIT);
+}
+
+fn normalOf(body: u32) -> vec3f {
+  let n = vec3f(normals[body].xyz);
+  return n / max(length(n), 1.0);
+}
+
+/// Curved PN triangle, Vlachos et al. (2001): it meets the corners and their normals, and depends along an edge on nothing but that edge.
+fn curved(p: array<vec3f, 3>, n: array<vec3f, 3>, w: vec3f) -> vec3f {
+  var edges = vec3f(0.0);
+  var sum = vec3f(0.0);
+  var middle = vec3f(0.0);
+  for (var a = 0u; a < 3u; a++) {
+    let b = (a + 1u) % 3u;
+    let d = p[b] - p[a];
+    let nearA = p[a] + (d - dot(d, n[a]) * n[a]) / 3.0;
+    let nearB = p[b] - (d - dot(d, n[b]) * n[b]) / 3.0;
+    sum += p[a] * w[a] * w[a] * w[a] + 3.0 * w[a] * w[b] * (w[a] * nearA + w[b] * nearB);
+    edges += (nearA + nearB) / 6.0;
+    middle += p[a] / 3.0;
+  }
+  return sum + 6.0 * w.x * w.y * w.z * (1.5 * edges - 0.5 * middle);
+}
+
+fn pointOf(vid: u32) -> Point {
+  if (surface.doubleSided != 0u) {
+    let body = alive[vid];
+    if (body == NONE) { return Point(vec3f(0.0), vec3f(0.0), 0u, true); }
+    return Point(positions[body].xyz, vec3f(vec3u(0u, 1u, 2u) == vec3u(vid % 3u)), vid / 3u, false);
+  }
+  let triangle = vid / (3u * SPLIT * SPLIT);
+  let b = vec3u(alive[triangle * 3u], alive[triangle * 3u + 1u], alive[triangle * 3u + 2u]);
+  if (b.x == NONE) { return Point(vec3f(0.0), vec3f(0.0), 0u, true); }
+  let w = weightsAt((vid / 3u) % (SPLIT * SPLIT), vid % 3u);
+  let p = array(positions[b.x].xyz, positions[b.y].xyz, positions[b.z].xyz);
+  return Point(curved(p, array(normalOf(b.x), normalOf(b.y), normalOf(b.z)), w), w, triangle, false);
+}
+
 @vertex fn surfaceDepth(@builtin(vertex_index) vid: u32) -> @builtin(position) @invariant vec4f {
-  let body = alive[vid];
-  if (body == NONE) { return TORN; }
-  return frame.views[slot.view] * vec4f(positions[body].xyz, 1.0);
+  let p = pointOf(vid);
+  if (p.torn) { return TORN; }
+  return frame.views[slot.view] * vec4f(p.pos, 1.0);
 }
 
 struct Varyings {
@@ -39,18 +91,20 @@ struct Varyings {
 
 @vertex fn surfaceLit(@builtin(vertex_index) vid: u32) -> Varyings {
   var out: Varyings;
-  let body = alive[vid];
+  let p = pointOf(vid);
   out.clip = TORN;
-  if (body == NONE) { return out; }
-  let first = vid - vid % 3u;
-  out.pos = positions[body].xyz;
-  out.clip = frame.views[slot.view] * vec4f(out.pos, 1.0);
-  let n = vec3f(normals[body].xyz);
-  out.normal = n / max(length(n), 1.0);
-  if (surface.hasUv != 0u) { out.uv = uvs[vid]; }
-  out.bary = vec3f(f32(vid % 3u == 0u), f32(vid % 3u == 1u), f32(vid % 3u == 2u));
+  if (p.torn) { return out; }
+  let first = p.triangle * 3u;
+  out.pos = p.pos;
+  out.clip = frame.views[slot.view] * vec4f(p.pos, 1.0);
+  out.bary = p.weights;
   out.corners = vec3u(alive[first], alive[first + 1u], alive[first + 2u]);
-  out.info = bodyInfo[body];
+  for (var k = 0u; k < 3u; k++) {
+    let body = out.corners[k];
+    out.normal += normalOf(body) * p.weights[k];
+    out.info += bodyInfo[body] * p.weights[k];
+    if (surface.hasUv != 0u) { out.uv += uvs[first + k] * p.weights[k]; }
+  }
   return out;
 }
 

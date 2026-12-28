@@ -8,6 +8,9 @@ import { B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts'
 import { SLOT_STRIDE } from './instances.ts';
 import { renderWgsl } from './modules.ts';
 
+/** Small triangles along each edge of a triangle of a soft body, as in surface.wgsl. */
+const SKIN_SPLIT = 3;
+
 interface Sheet {
   triangleCount: number;
   /** Triangles of all surfaces before this one. */
@@ -115,7 +118,7 @@ export class SurfaceStage {
     pass.setBindGroup(2, visibility);
     for (const sheet of this.sheets) {
       pass.setBindGroup(3, sheet.draw);
-      pass.draw(sheet.triangleCount * 3);
+      pass.draw(sheet.triangleCount * 3 * (sheet.doubleSided ? 1 : SKIN_SPLIT ** 2));
     }
   }
 
