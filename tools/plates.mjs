@@ -10,7 +10,7 @@ const DEFAULT_TICK = 90;
 const MOMENTS = {
   pile: 75, piles: 60, springs: 60, flag: 150, cards: 60, pendulum: 30, chains: 90, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 30,
   bridge: 60, jenga: 20, demolition: 100, domino: 150, contraption: 1730, rover: 30, trebuchet: 185, drum: 150, tensegrity: 60, jelly: 80, trampoline: 70, curtain: 60,
-  ragdolls: 85, avalanche: 150, stress: 60,
+  ragdolls: 85, avalanche: 150, stress: 60, 'lab-fig7': 245, 'lab-fig8': 300,
 };
 /** A picture this small does not need the largest scenes, and a computer without a graphics card would take all night. */
 const MOST_BODIES = 4000;
@@ -30,7 +30,7 @@ await withApp(SIZE, async (open) => {
     const page = await open([`scene=${id}`, ...chosen].join('&'));
     await page.evaluate(() => { window.__avbd.state.ui.visible.value = false; });
     const end = await page.evaluate(() => { const world = /** @type {any} */ (window.__avbd.app.world); return world.lab ? Math.round((0.7 * world.lab.figure.def.duration) / world.params.dt) : null; });
-    await advance(page, end ?? MOMENTS[id] ?? DEFAULT_TICK);
+    await advance(page, MOMENTS[id] ?? end ?? DEFAULT_TICK);
     await settled(page);
     const picture = await page.evaluate(async ([{ width, height }, quality]) => {
       const bitmap = await createImageBitmap(await window.__avbd.app.capture(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });

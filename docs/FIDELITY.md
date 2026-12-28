@@ -103,6 +103,7 @@ XPBD (`src/cpu/xpbd.ts`) and sequential impulse (`src/cpu/si.ts`) should fail wh
 | energy of two jointed bodies, both | no gain | below 0.05% in any step |
 | swing of a compound pendulum, both | Runge-Kutta | first order in the substep |
 | hanging load, XPBD | N (M / m) g h^2 | within 1% |
+| hanging load, n sweeps per step, both | N (M / m) g h^2 / n | up to 15% better |
 | 20 particles at 1 : 100,000, XPBD | Macklin et al., *Small Steps* (2019), Sec. 6.1 | 100 substeps hold 99 times better than 100 iterations; published 101 |
 
 XPBD follows Müller et al. (2020): contacts found in every substep, one sweep, no memory of the multipliers, no compliance in hard joints, static friction in
@@ -118,10 +119,10 @@ link be pulled out of place by F h^2 / m. A chain of N links of mass m under a l
 
     N (M / m) g h^2 = 17 m     for N = 50, M / m = 50,000, h = 1/1200 s
 
-whatever the length of the links, and a load that is let go drops twice as far. With links of 10 cm that is seven times the length of the chain, and the ball falls to
-the floor; an earlier version of these figures showed that. In the paper's Fig. 7 the chain of XPBD with 20 substeps has grown by about a quarter, so its
-links must be metres long. With 2 m it peaks at 34%. XPBD with 50 iterations and sequential impulse with 50 drop their ball at this size too, as the
-paper says. The ball's height above the floor is taken from the drawing.
+whatever the length of the links, and a load that is let go drops twice as far. With links of 10 cm that is three times the length of the chain, and the ball falls to
+the floor. In the paper's Fig. 7 the chain of XPBD with 20 substeps has grown by about a quarter, so its links must be metres long. With 2 m it peaks
+at 34%. With n iterations instead of substeps the chain hangs lower by N (M / m) g h^2 / n with h = 1/60 s, that of sequential impulse as well. For n = 50
+that is 136 m, so these two balls reach the floor at this size too, as the paper says. The height above the floor is taken from the drawing.
 
 VBD stretches by F / k per joint, and the paper does not give its k. At 20 MN/m (0.03 M / h^2) the chain gives way by 5%, by 10% when let go. With twenty times more it would
 stretch by half a per cent and still swing, with two hundred times more the ball hardly swings at all. So the distance of VBD from AVBD is one of settings.

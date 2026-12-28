@@ -152,7 +152,7 @@ const figure4: FigureDef = {
 
 /**
  * A chain 100 m long. The size matters: each joint of XPBD gives way by (M / m) g h^2, about a third of a metre at 50,000:1 and 20 substeps, however long the
- * links are. That is 17% of these links and what the paper's drawing shows. Links of 10 cm would open to four times their length (docs/FIDELITY.md).
+ * links are. That is 17% of these links and what the paper's drawing shows. Between links of 10 cm the gaps would be three times as long as the links (docs/FIDELITY.md).
  */
 export const PENDULUM = {
   links: 50,

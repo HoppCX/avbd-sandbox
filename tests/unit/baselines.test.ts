@@ -125,6 +125,22 @@ describe.each(SOLVERS)('$name', ({ make }) => {
   });
 });
 
+// Every sweep works off one share m / M of the load's motion, so n sweeps let it sag by N (M / m) g h^2 / n, and twice that at the lowest point.
+it.each(SOLVERS)('$name holds a loaded chain better in proportion to its sweeps', ({ make }) => {
+  for (const iterations of [40, 160]) {
+    const b = new SceneBuilder();
+    const points = Array.from({ length: 11 }, (_, i): Vec3 => [0, -0.2 * i, 0]);
+    const ball = b.sphere(0.2, { at: [0, -2.2, 0], mass: 100 });
+    b.chain(points, { radius: 0.02, linkMass: 0.1, material: b.material({ color: [1, 1, 1] }), from: b.anchorBody(), to: ball, family: 1 });
+    const w = make(b.build(), { iterations });
+    let most = 0;
+    run(w, 90, () => (most = Math.max(most, -2.2 - w.bodies.x[3 * ball + 1]!)));
+    const ratio = most / ((2 * 10 * 1000 * G * DT * DT) / iterations);
+    expect(ratio).toBeGreaterThan(0.85);
+    expect(ratio).toBeLessThan(1.02);
+  }
+});
+
 /** Links of mass m on rods of length `length`, hanging still, the last of mass `load`. Returns the largest sag of the last one, metres. */
 function sag(links: number, length: number, m: number, load: number, seconds: number, params: Partial<SolverParams>): number {
   const b = new SceneBuilder();
