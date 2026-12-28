@@ -29,6 +29,7 @@ one before. A `table` is a `count` and that many entries; what occurs more than 
 | Part | Contents |
 | --- | --- |
 | title | text |
+| clock | count: 1 if time stood still, else 0 |
 | parameters | count; for each that differs from the defaults: u8 its place in `PARAMETERS`, f64 its value (gravity: three) |
 | camera | f32: target (3), distance, yaw, pitch, field of view or 0 |
 | follow, spare | count: body the camera travels with, plus 1; room for new bodies, plus 1 |

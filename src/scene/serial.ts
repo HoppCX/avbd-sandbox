@@ -28,6 +28,8 @@ export interface SavedWorld {
   /** Without its script. */
   scene: SceneDesc;
   origin: Origin | null;
+  /** Time stood still when it was saved, and does so again when it is opened. */
+  still: boolean;
 }
 
 /** The most that is opened. The first five leave the largest scenes of the catalogue some room. */
@@ -173,7 +175,7 @@ function writeSpringKind(w: Writer, s: SpringDesc, material: (index: number) => 
 }
 
 /** Calls `each` for 0, 1, 2 ... and lets others have their turn in between. */
-function* sliced(n: number, each: (i: number) => void): Generator<void> {
+export function* sliced(n: number, each: (i: number) => void): Generator<void> {
   for (let i = 0; i < n; i++) {
     each(i);
     if (i % SLICE === SLICE - 1) yield;
@@ -283,7 +285,7 @@ function writeParams(w: Writer, params: Partial<SolverParams>): void {
 }
 
 /** The world without its compression, in slices: every `yield` is a chance to do something else. */
-export function* writeWorld({ title, scene, origin }: SavedWorld): Generator<void, Uint8Array<ArrayBuffer>> {
+export function* writeWorld({ title, scene, origin, still }: SavedWorld): Generator<void, Uint8Array<ArrayBuffer>> {
   const w = new Writer(), rest = new Writer(), materials = new Table();
   // Only materials that are in use get into the file, so the table is complete only after everything that uses them.
   const material = (index: number): number => materials.add((m) => writeMaterial(m, scene.materials[index]!));
@@ -307,6 +309,7 @@ export function* writeWorld({ title, scene, origin }: SavedWorld): Generator<voi
 
   const { camera } = scene;
   w.text(title.slice(0, 80));
+  w.count(still ? 1 : 0);
   writeParams(w, scene.params);
   w.f32(...camera.target, camera.distance, camera.yaw, camera.pitch, camera.fov ?? 0);
   w.count((scene.follow ?? -1) + 1);
@@ -593,6 +596,7 @@ function readMaterial(r: Reader): MaterialDesc {
 export function* readWorld(content: Uint8Array): Generator<void, SavedWorld> {
   const r = new Reader(content);
   const title = r.text(4 * MOST.title, 'the title').replace(/\p{C}/gu, '').slice(0, 80);
+  const still = r.count(1, 'the clock') === 1;
   const params = readParams(r), camera = readCamera(r), follow = r.count(MOST.bodies, 'the body the camera follows') - 1, spare = r.count(MOST.spare, 'spare room') - 1;
   const materials = yield* readTable(r, MOST.materials, 'materials', () => readMaterial(r));
   const { bodies, colliders, visuals } = yield* readBodies(r, materials.length);
@@ -629,7 +633,7 @@ export function* readWorld(content: Uint8Array): Generator<void, SavedWorld> {
   const scene: SceneDesc = { bodies, colliders, visuals, materials, joints, springs, tets, surfaces, camera, params };
   if (follow >= 0) scene.follow = follow;
   if (spare >= 0) scene.spawnHeadroom = spare;
-  return { title, scene, origin };
+  return { title, scene, origin, still };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the envelope

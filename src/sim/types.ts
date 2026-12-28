@@ -1,5 +1,5 @@
 // What the app, UI and renderer may rely on, whichever solver is running underneath.
-import type { MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, Vec3 } from '../scene/types.ts';
+import type { BodyDesc, JointDesc, MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, SpringDesc, Vec3 } from '../scene/types.ts';
 import type { Matter } from './matter.ts';
 
 /** GPU resources the renderer draws from. Everything here is read-only for the renderer. */
@@ -171,6 +171,20 @@ export interface Past {
   revert(mark: Mark): boolean;
 }
 
+/** A whole world at one moment. Everything stands in the slot in which the world has it; src/scene/serial-freeze.ts makes a scene of it. */
+export interface Snapshot extends Readonly<Pick<SceneDesc, 'colliders' | 'visuals' | 'materials' | 'tets' | 'surfaces' | 'follow' | 'spawnHeadroom'>> {
+  /** As they were made: poses and velocities are only those of the beginning. */
+  readonly bodies: readonly BodyDesc[];
+  readonly removed: ReadonlySet<number>;
+  /** Pose and Velocity of docs/ARCHITECTURE.md, 8 and 12 numbers per body. */
+  readonly poses: Float32Array;
+  readonly velocities: Float32Array;
+  /** As they are now, null where one is broken or gone. */
+  readonly joints: readonly (JointDesc | null)[];
+  readonly springs: readonly (SpringDesc | null)[];
+  readonly params: Readonly<SolverParams>;
+}
+
 export interface SimWorld {
   /** Operations this world does not offer; calling one throws. Absent when it offers all of them. */
   readonly unsupported?: ReadonlySet<SimOperation>;
@@ -223,6 +237,11 @@ export interface SimWorld {
   readonly past?: Past;
   /** Brings render.bvh up to the latest poses. Call before frames that trace rays or draw the tree. Absent where there is no tree. */
   refreshTree?(): void;
+  /**
+   * Everything about the moment at which it is called. The copy is taken in passing on the graphics card and arrives a few frames later; nothing waits
+   * for it. Null if the world is gone by then. Absent in worlds that cannot be saved.
+   */
+  snapshot?(): Promise<Snapshot | null>;
   /** Tests and tools only: waits for the GPU and copies the state back. */
   readState(): Promise<{ poses: Float32Array; velocities: Float32Array }>;
   destroy(): void;

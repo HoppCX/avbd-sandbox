@@ -6,7 +6,7 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
-import type { FieldEvent, GpuPhase, Held, Impact, ImpactSide, Mark, Past, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
+import type { FieldEvent, GpuPhase, Held, Impact, ImpactSide, Mark, Past, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld, Snapshot } from '../sim/types.ts';
 import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
 import { areCompiled, compileNow } from './compile.ts';
 import type { GpuContext } from './device.ts';
@@ -23,6 +23,7 @@ import { PhaseTimer } from './passes/phase-timer.ts';
 import type { Measurement } from './passes/stats.ts';
 import { MATERIAL_WORDS, VISUAL_WORDS, packMaterial, packVisual, uploadSurface } from './render-data.ts';
 import { Roster, type RosterState, type Spawned } from './roster.ts';
+import { takeSnapshot } from './snapshot.ts';
 
 /** Materials added while running: the tools use a handful, scripts perhaps a few more. */
 const SPARE_MATERIALS = 128;
@@ -831,6 +832,13 @@ export class GpuWorld implements SimWorld {
   }
 
   // ------------------------------------------------------------------------------------------------------------------ the rest
+
+  snapshot(): Promise<Snapshot | null> {
+    if (this.destroyed) return Promise.resolve(null);
+    const materials = [...this.scene.materials];
+    for (const [key, slot] of this.materialSlots) materials[slot] ??= JSON.parse(key) as MaterialDesc;
+    return takeSnapshot(this.device, this.engine.buffers, this.roster, this.scene, materials, this.solverParams);
+  }
 
   async readState(): Promise<{ poses: Float32Array; velocities: Float32Array }> {
     const { buffers } = this.engine;

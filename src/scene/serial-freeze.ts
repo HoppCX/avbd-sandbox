@@ -1,0 +1,122 @@
+// From a running world to one that can be saved, and back: what is gone is left out, the rest moves up, and the script of the scene it began as
+// learns where its bodies are now.
+import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import type { Snapshot } from '../sim/types.ts';
+import { FARTHEST, FASTEST, sliced, type Origin, type SavedWorld } from './serial.ts';
+import type { CameraDesc, SceneDesc, SceneRuntime, SolverParams, SpringDesc, SurfaceDesc, Vec3 } from './types.ts';
+
+/** Numbers per body in the arrays of a snapshot. */
+const POSE = 8;
+const VELOCITY = 12;
+const NO_SPRING = 0xffffffff;
+
+export interface View {
+  title: string;
+  camera: CameraDesc;
+  still: boolean;
+  /** The scene that the world began as, and the ticks since then. Its indices are those of `scene.bodies` and `scene.joints` when the world was made. */
+  origin: Origin | null;
+}
+
+/** Only what differs from the defaults, because the defaults may get better. */
+const ownParams = (params: Readonly<SolverParams>): Partial<SolverParams> =>
+  Object.fromEntries(Object.entries(params).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(DEFAULT_PARAMS[key as keyof SolverParams])));
+
+/** Goes in slices, like everything about large worlds. */
+export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Generator<void, SavedWorld> {
+  const count = s.bodies.length;
+  const vector = (from: Float32Array, at: number): Vec3 => [from[at]!, from[at + 1]!, from[at + 2]!];
+  const inReach = (v: Vec3, most: number): boolean => v.every((x) => Math.abs(x) <= most);
+  const slow = (v: Vec3): Vec3 => v.map((x) => Math.min(FASTEST, Math.max(-FASTEST, Number.isFinite(x) ? x : 0))) as Vec3;
+
+  // Bodies without any part and without a link are the nails that nothing hangs from any more.
+  const used = new Uint8Array(count);
+  yield* sliced(s.colliders.length, (i) => { used[s.colliders[i]!.body] = 1; });
+  yield* sliced(s.visuals.length, (i) => { used[s.visuals[i]!.body] = 1; });
+  for (const links of [s.joints, s.springs]) {
+    yield* sliced(links.length, (i) => {
+      const link = links[i];
+      if (link) used[link.bodyA] = used[link.bodyB] = 1;
+    });
+  }
+  yield* sliced(s.tets.length, (i) => { for (const b of s.tets[i]!.bodies) used[b] = 1; });
+
+  /** The new index of every body, or -1. */
+  const place = new Int32Array(count).fill(-1);
+  const bodies: SceneDesc['bodies'] = [], from: number[] = [];
+  yield* sliced(count, (i) => {
+    const body = s.bodies[i]!, pos = vector(s.poses, i * POSE);
+    if (s.removed.has(i) || !inReach(pos, FARTHEST) || (!used[i] && body.motion !== 'dynamic')) return;
+    const at = i * POSE + 4, rot = [s.poses[at]!, s.poses[at + 1]!, s.poses[at + 2]!, s.poses[at + 3]!], length = Math.hypot(...rot);
+    if (!(length > 0.5 && length < 2)) return;
+    place[i] = bodies.length;
+    from.push(i);
+    bodies.push({ ...body, pos, rot: rot.map((x) => x / length) as typeof body.rot, linVel: slow(vector(s.velocities, i * VELOCITY)), angVel: slow(vector(s.velocities, i * VELOCITY + 4)) });
+  });
+  const here = (body: number): boolean => place[body]! >= 0;
+
+  const colliders: SceneDesc['colliders'] = [], visuals: SceneDesc['visuals'] = [], joints: SceneDesc['joints'] = [], springs: SpringDesc[] = [], tets: SceneDesc['tets'] = [];
+  const jointsFrom: number[] = [], springAt = new Int32Array(s.springs.length).fill(-1);
+  yield* sliced(s.colliders.length, (i) => { const c = s.colliders[i]!; if (here(c.body)) colliders.push({ ...c, body: place[c.body]! }); });
+  yield* sliced(s.visuals.length, (i) => { const v = s.visuals[i]!; if (here(v.body)) visuals.push({ ...v, body: place[v.body]! }); });
+  yield* sliced(s.joints.length, (i) => {
+    const j = s.joints[i];
+    if (!j || !here(j.bodyA) || !here(j.bodyB)) return;
+    jointsFrom.push(i);
+    joints.push({ ...j, bodyA: place[j.bodyA]!, bodyB: place[j.bodyB]! });
+  });
+  yield* sliced(s.springs.length, (i) => {
+    const spring = s.springs[i];
+    if (!spring || !here(spring.bodyA) || !here(spring.bodyB)) return;
+    springAt[i] = springs.length;
+    springs.push({ ...spring, bodyA: place[spring.bodyA]!, bodyB: place[spring.bodyB]! });
+  });
+  yield* sliced(s.tets.length, (i) => {
+    const t = s.tets[i]!;
+    if (!t.bodies.every(here)) return;
+    const rest = t.rest ?? t.bodies.map((b) => s.bodies[b]!.pos);
+    tets.push({ ...t, bodies: t.bodies.map((b) => place[b]!) as typeof t.bodies, rest: rest as NonNullable<typeof t.rest> });
+  });
+
+  const surfaces: SurfaceDesc[] = [];
+  for (const surface of s.surfaces) {
+    const { triangles, tearSprings, uvs } = surface, left: number[] = [];
+    yield* sliced(triangles.length / 3, (t) => {
+      for (let k = 3 * t; k < 3 * t + 3; k++) if (!here(triangles[k]!) || (tearSprings && tearSprings[k] !== NO_SPRING && springAt[tearSprings[k]!]! < 0)) return;
+      left.push(t);
+    });
+    const corners = (i: number): number => 3 * left[Math.floor(i / 3)]! + (i % 3);
+    surfaces.push({
+      ...surface, triangles: Uint32Array.from({ length: 3 * left.length }, (_, i) => place[triangles[corners(i)]!]!),
+      ...(tearSprings && { tearSprings: Uint32Array.from({ length: 3 * left.length }, (_, i) => (tearSprings[corners(i)] === NO_SPRING ? NO_SPRING : springAt[tearSprings[corners(i)]!]!)) }),
+      ...(uvs && { uvs: Float32Array.from({ length: 6 * left.length }, (_, i) => uvs[2 * corners(i >> 1) + (i & 1)]!) }),
+    });
+    yield;
+  }
+
+  const scene: SceneDesc = { bodies, colliders, visuals, materials: [...s.materials], joints, springs, tets, surfaces, camera, params: ownParams(s.params) };
+  if (s.follow !== undefined && here(s.follow)) scene.follow = place[s.follow]!;
+  if (s.spawnHeadroom !== undefined) scene.spawnHeadroom = s.spawnHeadroom;
+  return {
+    title, scene, still,
+    origin: origin && { ...origin, bodies: Int32Array.from(from, (i) => origin.bodies[i] ?? -1), joints: Int32Array.from(jointsFrom, (i) => origin.joints[i] ?? -1) },
+  };
+}
+
+/** Lets the script of `original` run in a saved world: same clock, same bodies and joints under their new numbers, and nothing for those that are gone. */
+export function resume(script: NonNullable<SceneDesc['update']>, origin: Origin, dt: number): NonNullable<SceneDesc['update']> {
+  const reverse = (list: ArrayLike<number>): Map<number, number> => {
+    const map = new Map<number, number>();
+    for (let i = 0; i < list.length; i++) if (list[i]! >= 0) map.set(list[i]!, i);
+    return map;
+  };
+  const bodies = reverse(origin.bodies), joints = reverse(origin.joints);
+  return (rt) => {
+    const runtime: SceneRuntime = {
+      time: rt.time + origin.tick * dt, tick: rt.tick + origin.tick, input: rt.input, spawn: (spec) => rt.spawn(spec), field: (event) => rt.field(event),
+      setBodyVelocity: (body, lin, ang) => { const now = bodies.get(body); if (now !== undefined) rt.setBodyVelocity(now, lin, ang); },
+      setMotorSpeed: (joint, speed) => { const now = joints.get(joint); if (now !== undefined) rt.setMotorSpeed(now, speed); },
+    };
+    script(runtime);
+  };
+}

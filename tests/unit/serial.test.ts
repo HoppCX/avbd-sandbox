@@ -20,7 +20,7 @@ const run = <T>(job: Generator<void, T>): T => {
   }
 };
 const trip = (world: SavedWorld): SavedWorld => run(readWorld(run(writeWorld(world))));
-const wrap = (scene: SceneDesc): SavedWorld => ({ title: 'A world', scene, origin: null });
+const wrap = (scene: SceneDesc): SavedWorld => ({ title: 'A world', scene, origin: null, still: false });
 
 const aligned = (a: Quat, b: Quat): Quat => (a.reduce((sum, x, i) => sum + x * b[i]!, 0) < 0 ? (b.map((x) => -x) as Quat) : b);
 
@@ -88,8 +88,9 @@ describe('saved worlds', () => {
       b.angVel = [0, rng.range(-9, 9), 0];
     }
     const origin = { scene: 'trebuchet', options: { a: 1.5 }, tick: 1234, bodies: scene.bodies.map((_, i) => (i % 3 ? i : -1)), joints: scene.joints.map((_, i) => i) };
-    const back = trip({ title: '\u201cEin W\u00fcrfel\u201d \u2603', scene, origin });
+    const back = trip({ title: '\u201cEin W\u00fcrfel\u201d \u2603', scene, origin, still: true });
     expect(back.title).toBe('\u201cEin W\u00fcrfel\u201d \u2603');
+    expect(back.still).toBe(true);
     expect(difference(origin, back.origin)).toBe(0);
     scene.bodies.forEach((b, i) => {
       const now = back.scene.bodies[i]!;
@@ -151,7 +152,7 @@ describe('a file from a stranger', () => {
     const rng = createRng(77);
     const samples = ['rover', 'ragdolls', 'jelly', 'curtain', 'tensegrity'].map((id) => {
       const scene = build(id);
-      return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i) } }));
+      return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i) }, still: true }));
     });
     let opened = 0;
     for (let round = 0; round < 1500; round++) {

@@ -3,8 +3,6 @@ import type { Matter } from '../sim/matter.ts';
 import { ADJ, buildStaticAdjacency, isParticle } from './layout.ts';
 import { LinkMasses } from './link-masses.ts';
 
-export type LinkEnds = Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>;
-export type SpringEnds = Pick<SpringDesc, 'bodyA' | 'bodyB' | 'mode'>;
 
 /** A body added at run time, as it was made. Never changed afterwards, so two moments can be compared by identity. */
 export interface Spawned {
@@ -24,8 +22,8 @@ export interface RosterState {
   readonly free: readonly number[];
   readonly removed: ReadonlySet<number>;
   readonly live: number;
-  readonly joints: readonly LinkEnds[];
-  readonly springs: readonly SpringEnds[];
+  readonly joints: readonly JointDesc[];
+  readonly springs: readonly SpringDesc[];
   readonly madeJoints: ReadonlySet<number>;
   readonly madeSprings: ReadonlySet<number>;
   readonly freeJoints: readonly Freed[];
@@ -33,7 +31,7 @@ export interface RosterState {
   readonly torn: boolean;
 }
 
-const touches = (link: LinkEnds | SpringEnds, body: number): boolean => link.bodyA === body || link.bodyB === body;
+const touches = (link: JointDesc | SpringDesc, body: number): boolean => link.bodyA === body || link.bodyB === body;
 
 function refill<T>(target: Set<T>, from: ReadonlySet<T>): void {
   target.clear();
@@ -48,8 +46,9 @@ export class Roster {
   /** Descriptions by slot. Only motion, mass and inertia are kept up to date; positions are those at creation. */
   readonly bodies: BodyDesc[];
   readonly removed = new Set<number>();
-  readonly joints: LinkEnds[];
-  readonly springs: SpringEnds[];
+  /** As they were asked for. What a link made at run time found out about its bodies when it was attached is only on the GPU. */
+  readonly joints: JointDesc[];
+  readonly springs: SpringDesc[];
   readonly masses: LinkMasses;
   /** By spawn slot. A slot that is not there has never been handed out. */
   spawned: (Spawned | undefined)[] = [];
@@ -154,9 +153,9 @@ export class Roster {
     return { index: freed[0]?.index ?? -1, spoils: freed.length > 0 };
   }
 
-  join(kind: 'joints', index: number, link: LinkEnds): void;
-  join(kind: 'springs', index: number, link: SpringEnds): void;
-  join(kind: 'joints' | 'springs', index: number, link: LinkEnds & SpringEnds): void {
+  join(kind: 'joints', index: number, link: JointDesc): void;
+  join(kind: 'springs', index: number, link: SpringDesc): void;
+  join(kind: 'joints' | 'springs', index: number, link: JointDesc & SpringDesc): void {
     this.freed[kind] = this.freed[kind].filter((f) => f.index !== index);
     this[kind][index] = link;
     this.made[kind].add(index);
