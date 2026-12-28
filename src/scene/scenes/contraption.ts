@@ -22,7 +22,7 @@ export const contraption: SceneDef = {
     const b = new SceneBuilder();
     floor(b, [0.82, 0.78, 0.71]);
     const p = palette(b);
-    b.box([7.75, PLINTH / 2, 1.75], { at: [0.4, PLINTH / 2, -0.35], motion: 'static', friction: 0.6, material: p.timber });
+    b.box([7.75, PLINTH / 2, 1.75], { at: [0.4, PLINTH / 2, -0.35], motion: 'static', friction: 0.6, material: p.plinth });
 
     const { marble } = marbleRun(b, p);
     const { crank } = bellCrank(b, p);
@@ -48,7 +48,7 @@ export const contraption: SceneDef = {
     });
 
     b.params({ substeps: 4, iterations: 5 });
-    b.camera({ target: [0.4, 2.6, 0], distance: 17, yaw: 0.35, pitch: 0.18 });
+    b.camera({ target: [-0.4, 3.3, 0], distance: 18, yaw: 0.3, pitch: 0.18 });
     b.shot({ cue: { body: marble, moved: 0.1 }, camera: { target: [-5.6, 4.5, 0], distance: 4.8, yaw: 0.25, pitch: 0.3 } });
     b.shot({ cue: { body: crank, moved: 0.05 }, camera: { target: [-2.6, 3.7, FRONT], distance: 6, yaw: -0.35, pitch: 0.2 } });
     b.shot({ cue: { body: iron, moved: 0.1 }, camera: { target: [0.5, 3.3, FRONT], distance: 8, yaw: 0.35, pitch: 0.12 } });

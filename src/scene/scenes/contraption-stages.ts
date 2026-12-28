@@ -24,7 +24,8 @@ const aboutZ = (angle: number): Quat => quat.fromAxisAngle([0, 0, 1], angle);
 /** Fixed parts share a few quiet materials. What moves is painted in the order of its turn, from blue through green and yellow to red. */
 export function palette(b: SceneBuilder) {
   return {
-    timber: paint(b, 'sienna', { roughness: 0.8, pattern: 1 }),
+    plinth: paint(b, [0.8, 0.71, 0.56], { roughness: 0.85, pattern: 1 }),
+    timber: paint(b, [0.6, 0.45, 0.31], { roughness: 0.8, pattern: 1 }),
     dark: paint(b, 'umber', { roughness: 0.8, pattern: 1 }),
     brass: paint(b, [0.8, 0.63, 0.33], { roughness: 0.3, metalness: 0.85 }),
     iron: paint(b, 'slate', { roughness: 0.35, metalness: 0.7 }),
