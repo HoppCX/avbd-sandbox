@@ -479,5 +479,7 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
   (Firefox, `cargo install naga-cli`) and wgslc (Safari, a target of the WebKit sources that also builds on Linux). It needs no graphics card, as the
   application runs on one made of paper that offers the least a browser may and reports what goes beyond.
 - `npm run check:lost`: takes the graphics card away from the application in the ways that happen to visitors, on the same card made of paper.
+- `npm run check:phone`: uses the application on a phone, with touches: what fingers do to the view, to bodies and to sheets, and that all of it is on the
+  screen.
 - `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.
 - Statistical, not bitwise, agreement between GPU and CPU: atomics make constraint order vary between runs.

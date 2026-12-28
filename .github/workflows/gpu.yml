@@ -41,6 +41,7 @@ jobs:
           # Needs no WebGPU. The compiler of Firefox reads every shader.
           - { name: shaders, run: cargo install naga-cli@31.0.1 --locked && REQUIRE=naga npm run check:wgsl }
           - { name: lost devices, run: npm run check:lost }
+          - { name: phone, run: npx vite build && npm run check:phone }
           # Another seed in every run. It is in the log, and "node tools/monkey.mjs <seed>" repeats it.
           - { name: monkey 1, run: "npx vite build && node tools/monkey.mjs ${{ github.run_number }}1 300 pictures" }
           - { name: monkey 2, run: "npx vite build && node tools/monkey.mjs ${{ github.run_number }}2 300 pictures" }

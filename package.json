@@ -18,7 +18,8 @@
     "test:gpu": "vitest run --project gpu",
     "test:e2e": "node tools/e2e.mjs && node tools/start.mjs",
     "check:wgsl": "node tools/check-wgsl.mjs",
-    "check:lost": "node tools/check-lost.mjs"
+    "check:lost": "node tools/check-lost.mjs",
+    "check:phone": "node tools/check-phone.mjs"
   },
   "dependencies": {
     "@fontsource/libertinus-mono": "^5.3.1",
