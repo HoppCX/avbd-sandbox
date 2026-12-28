@@ -39,6 +39,9 @@ export interface CapacityHints {
   manifoldsPerCollider?: number;
 }
 
+/** Links whose failure is remembered until the next tick. Beyond that they still break, but nobody hears of it. */
+export const BREAK_LOG = 1023;
+
 const fitter = (maxBinding: number) => (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
 
 /** More room for what overflowed. Returns the same numbers when the device cannot bind larger buffers. */
@@ -103,6 +106,8 @@ export class WorldBuffers {
   readonly joints: GPUBuffer;
   readonly springs: GPUBuffer;
   readonly tets: GPUBuffer;
+  /** Links that gave way lately: a count, then an entry each (wgsl/break_log.wgsl). Emptied by whoever reads it, passes/impacts.ts. */
+  readonly breaks: GPUBuffer;
 
   readonly paramWords = new Words(PARAMS_WORDS);
   readonly packed: PackedScene;
@@ -137,6 +142,7 @@ export class WorldBuffers {
     this.joints = make('joints', caps.joints * JOINT_WORDS);
     this.springs = make('springs', caps.springs * SPRING_WORDS);
     this.tets = make('tets', caps.tets * TET_WORDS);
+    this.breaks = make('breaks', 1 + BREAK_LOG);
 
     const q = device.queue;
     q.writeBuffer(this.poses, 0, packed.poses.f);

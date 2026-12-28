@@ -18,13 +18,13 @@ export class LinkEditor {
   ) {}
 
   static async create(device: GPUDevice, buffers: WorldBuffers): Promise<LinkEditor> {
-    const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw', 'read', 'rw']);
+    const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw', 'read', 'rw', 'rw']);
     const kernels = await Promise.all(ENTRIES.map(async (entryPoint) =>
       [entryPoint, await createKernel(device, { label: `links.${entryPoint}`, code: wgsl('link_edit'), entryPoint, layouts: [layout], defines })] as const));
     const edit = device.createBuffer({ label: 'links.edit', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const b = buffers;
     const masses = device.createBuffer({ label: 'links.masses', size: (b.caps.joints + b.caps.springs) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs, masses, b.adjacency], 'links');
+    const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs, masses, b.adjacency, b.breaks], 'links');
     return new LinkEditor(device, buffers, Object.fromEntries(kernels) as Record<Entry, GPUComputePipeline>, edit, masses, group);
   }
 

@@ -1,5 +1,6 @@
 // What the app, UI and renderer may rely on, whichever solver is running underneath.
 import type { MaterialDesc, SceneDesc, SolverParams, SpawnSpec, Vec3 } from '../scene/types.ts';
+import type { Matter } from './matter.ts';
 
 /** GPU resources the renderer draws from. Everything here is read-only for the renderer. */
 export interface RenderWorld {
@@ -31,6 +32,11 @@ export interface RenderWorld {
   readonly bvh: { nodes: GPUBuffer; leaves: GPUBuffer; colliders: GPUBuffer; leafCount: number; colliderCount: number } | null;
   /** Height of the visible ground plane, or null for none. */
   readonly groundY: number | null;
+  /**
+   * Impact[] (wgsl/impact.wgsl), rewritten every tick with what struck or gave way in it; most entries are empty. Null while nobody has asked for it
+   * with SimWorld.watchImpacts, or where the world has none.
+   */
+  readonly impacts?: { readonly buffer: GPUBuffer; readonly capacity: number } | null;
 }
 
 export interface RenderSurface {
@@ -54,6 +60,38 @@ export interface PickHit {
   /** Hit point in the body frame. */
   local: Vec3;
   dynamic: boolean;
+}
+
+/** Two bodies that struck each other, a joint that broke, a thread or rope that tore or was cut. */
+export type ImpactKind = 'hit' | 'break' | 'tear';
+export interface ImpactSide {
+  body: number;
+  matter: Matter;
+  /** Radius of a sphere around the body, metres; 0 for the ground and other planes. */
+  size: number;
+  /** kg, 0 for what does not move. */
+  mass: number;
+}
+export interface Impact {
+  tick: number;
+  kind: ImpactKind;
+  point: Vec3;
+  /** Of the surface, from a towards b. */
+  normal: Vec3;
+  /** Of approach, m/s. */
+  speed: number;
+  /** N s */
+  impulse: number;
+  /** J taken out of the motion, or set free by what broke. */
+  energy: number;
+  /** Velocity of the place. */
+  drift: Vec3;
+  /** Speed along the surface, m/s. */
+  slide: number;
+  /** Radius of the area that touched, metres. */
+  reach: number;
+  a: ImpactSide;
+  b: ImpactSide;
 }
 
 export type FieldKind = 'blast' | 'attract' | 'vortex' | 'wind';
@@ -123,6 +161,13 @@ export interface SimWorld {
   link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number;
   setMotorSpeed(joint: number, speed: number): void;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
+  /**
+   * Who wants to know about impacts: the picture, which reads render.impacts, or the processor, which calls takeImpacts. The world looks for none until
+   * it is asked to; the list appears a moment later, when its kernels are compiled.
+   */
+  watchImpacts?(wanted: { picture: boolean; report: boolean }): void;
+  /** What happened since the last call, a few frames late. */
+  takeImpacts?(): readonly Impact[];
   /** Brings render.bvh up to the latest poses. Call before frames that trace rays or draw the tree. Absent where there is no tree. */
   refreshTree?(): void;
   /** Tests and tools only: waits for the GPU and copies the state back. */

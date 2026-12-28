@@ -60,7 +60,7 @@ export class Solver {
     const slotLayout = computeLayout(device, 'primal.slot', ['uniform-dynamic']);
     const copyLayout = computeLayout(device, 'primal.copy', ['rw', 'read']);
     const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read']);
-    const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw', 'rw']);
+    const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw', 'rw', 'rw']);
 
     const dualKernels = async (last: boolean): Promise<DualKernels> => {
       const constants = { LAST: last ? 1 : 0 };
@@ -103,6 +103,7 @@ export class Solver {
       contacts: [contactGroup(0), contactGroup(1)],
       links: bind(device, linkLayout, [
         buffers.params, buffers.poses, buffers.bodies, buffers.joints, buffers.springs, buffers.tets, buffers.adjacency,
+        buffers.breaks,
       ], 'dual.links'),
     }, slots);
   }

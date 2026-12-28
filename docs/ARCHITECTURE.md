@@ -40,7 +40,8 @@ For each of `substeps`, with h = dt / substeps:
 4. **Colouring**: incremental greedy, parallel Jacobi (Sec. 4 "Parallelization"), then bodies grouped by colour.
 5. **Init**: inertial target y (Eq. 2), adaptive initial guess, dual warm start (Eq. 19), C*(x^t) for joints, springs, tets.
 6. **Iterate**: for each colour, primal block solve; then the dual update for every constraint (Algorithm 1, lines 7-36).
-7. **Finish**: v = (x - x^t) / h (line 37), damping, breakage, display data.
+7. **Impacts**, only while somebody asked for them: the strongest new contacts of the substep, see "Impacts".
+8. **Finish**: v = (x - x^t) / h (line 37), damping, breakage, display data.
 
 `poses` enters the substep as x^t. `bodies[i].x0*` still holds the *previous* substep's x^t until step 5 overwrites it, which is what
 lets the narrowphase rebuild body-local anchors for last step's contacts without storing them.
@@ -306,6 +307,21 @@ lighting does without. If the memory does not suffice, the renderer goes on with
 from the ground up, while the grid is drawn and the light comes up. `wgsl/reveal.wgsl` moves the instances, springs and skin vertices as they are resolved
 for the frame, so shadows, occlusion and rays follow by themselves, no pass is added, and the bodies themselves never move. `Renderer.setWorld` takes the
 extent of the scene, which sets the order of arrival.
+
+### Impacts
+
+What strikes and what gives way in a tick is a list of 256 records (`src/gpu/passes/impacts.ts`, `wgsl/impact.wgsl`), rewritten every tick, mostly empty.
+The particles read it on the GPU as `RenderWorld.impacts`; the sound gets a copy a few frames later from `SimWorld.takeImpacts()`. Nobody looks for impacts
+until `SimWorld.watchImpacts` asks for them, and the kernels are compiled only then.
+
+- A contact is an impact if it carries a force and its sides approached each other when the substep began: J dot v^t > 0.25 m/s + |g| h. What rests or
+  slides has no such speed, however large its force. The kernels run before `velocities` is rewritten, so nothing has to be kept for this.
+- impulse = lambda_n h, energy = impulse times the mean of the speeds before and after. A blow that takes several steps gives several records that add up.
+- The first 192 slots belong to contacts. Each candidate goes for the slot given by the hash of its lighter body, with one `atomicMax` on its energy and
+  index. So the strongest of all always gets one, and thousands of candidates cost no more than one operation each: one dispatch over the manifolds per
+  substep, where the solver makes 2 x iterations x colours, and one over the slots.
+- The other 64 are for joints and springs. The kernels that break or cut a link write its index into `breaks`, so nobody has to search for them.
+- What a body is made of (`src/sim/matter.ts`) follows from its look and density. Records carry it together with the material.
 
 ### Traced lighting
 

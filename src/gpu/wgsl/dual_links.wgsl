@@ -5,6 +5,7 @@
 #import "tet"
 #import "masses"
 #import "exclusions"
+#import "break_log"
 // Algorithm 1, lines 26-35, for joints, springs and tets. Dispatched per constraint type.
 
 /// True in the pipeline used for the last iteration of a step, which also tests for breakage and records loads.
@@ -17,6 +18,7 @@ override LAST: bool = false;
 @group(0) @binding(4) var<storage, read_write> springs: array<Spring>;
 @group(0) @binding(5) var<storage, read_write> tets: array<Tet>;
 @group(0) @binding(6) var<storage, read_write> adjacency: array<atomic<u32>>;
+@group(0) @binding(7) var<storage, read_write> breaks: array<atomic<u32>>;
 
 @compute @workgroup_size(64)
 fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
@@ -58,6 +60,7 @@ fn dualJoints(@builtin(global_invocation_id) gid: vec3u) {
     if (j.peak > 1.0) {
       j.flags |= JF_BROKEN;
       endExclusion(j);
+      logBreak(gid.x);
     }
   }
   joints[gid.x] = j;
@@ -83,7 +86,11 @@ fn dualSprings(@builtin(global_invocation_id) gid: vec3u) {
   }
   if (LAST) {
     s.load = s.lambda;
-    if (f.strain > 1.0) { s.flags |= SF_BROKEN; s.load = 0.0; }
+    if (f.strain > 1.0) {
+      s.flags |= SF_BROKEN;
+      s.load = 0.0;
+      logBreak(LOG_SPRING | gid.x);
+    }
   }
   springs[gid.x] = s;
 }

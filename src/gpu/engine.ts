@@ -5,6 +5,7 @@ import { PARAMS } from './layout.ts';
 import type { ManifoldSlot } from './passes/adjacency.ts';
 import { Broadphase } from './passes/broadphase.ts';
 import { FieldPass } from './passes/fields.ts';
+import type { ImpactPass } from './passes/impacts.ts';
 import { LinkEditor } from './passes/link-edit.ts';
 import { Narrowphase } from './passes/narrowphase.ts';
 import type { PhaseTimer } from './passes/phase-timer.ts';
@@ -21,6 +22,8 @@ export class Engine {
   /** Collider count of the tree in the buffers, -1 before the first build. */
   private treeCount = -1;
   private treeCurrent = false;
+  /** Looks for impacts while somebody wants to know about them. */
+  impacts: ImpactPass | null = null;
 
   private constructor(
     readonly device: GPUDevice,
@@ -47,6 +50,8 @@ export class Engine {
 
   /** Records one tick of params.substeps substeps. With a timer every phase gets passes of its own, otherwise all share one. */
   encodeTick(enc: GPUCommandEncoder, params: Readonly<SolverParams>, timer: PhaseTimer | null): void {
+    const { impacts } = this;
+    impacts?.encodeStart(enc);
     const shared = timer ? null : enc.beginComputePass({ label: 'tick' });
     const phase = (name: GpuPhase, record: (pass: GPUComputePassEncoder) => void): void => {
       const pass = shared ?? timer!.pass(enc, name);
@@ -64,10 +69,17 @@ export class Engine {
         phase('primal', (pass) => solver.encodePrimal(pass, slot));
         phase('dual', (pass) => solver.encodeDual(pass, slot, n === params.iterations - 1));
       }
-      phase('finish', (pass) => solver.encodeFinish(pass, slot, s === params.substeps - 1));
+      phase('finish', (pass) => {
+        const last = s === params.substeps - 1;
+        // The velocities are still those from before the substep.
+        impacts?.encode(pass, slot);
+        if (last) impacts?.encodeLinks(pass);
+        solver.encodeFinish(pass, slot, last);
+      });
       this.slot = slot;
     }
     shared?.end();
+    impacts?.encodeEnd(enc);
     this.treeCount = this.buffers.paramWords.u[PARAMS.colliderCount]!;
     this.treeCurrent = false;
   }
@@ -109,5 +121,6 @@ export class Engine {
 
   destroy(): void {
     for (const part of [this.broadphase, this.solver, this.stats, this.fields, this.links, this.rays, this.surfacePicker, this.buffers]) part.destroy();
+    this.impacts?.destroy();
   }
 }

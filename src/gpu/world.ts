@@ -1,7 +1,8 @@
 import { solidProperties } from '../scene/builder.ts';
 import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
-import type { FieldEvent, GpuPhase, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
+import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
+import type { FieldEvent, GpuPhase, Impact, ImpactSide, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
 import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
@@ -11,6 +12,7 @@ import {
   ADJ, BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING_WORDS, VELOCITY_WORDS, Words,
   bodyFlags, boundingRadius, buildStaticAdjacency, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
 } from './layout.ts';
+import { IMPACT_CAPACITY, ImpactPass, type RawImpact } from './passes/impacts.ts';
 import { PhaseTimer } from './passes/phase-timer.ts';
 import type { Measurement } from './passes/stats.ts';
 import { MATERIAL_WORDS, VISUAL_WORDS, groundHeight, packMaterial, packVisual, uploadSurface } from './render-data.ts';
@@ -26,6 +28,8 @@ const COLOR_MEMORY = 8;
 /** Browsers round timestamps to 0.1 ms, longer than one sweep over a small scene. The mean over this many timed ticks is right all the same. */
 const TIMING_MEMORY = 12;
 const GRAB_FREQUENCY = 5; // Hz
+/** Impacts kept for whoever forgot to take them. */
+const MOST_IMPACTS = 1024;
 
 type LinkEnds = Pick<JointDesc, 'bodyA' | 'bodyB' | 'collide'>;
 
@@ -82,6 +86,14 @@ export class GpuWorld implements SimWorld {
   private readonly worldBody: number;
   private readonly pool: SpawnPool;
   private liveBodies: number;
+
+  /** What every body is made of, here and, as words of wgsl/impact.wgsl, on the GPU. */
+  private readonly matters: BodyMatter[];
+  private readonly matterWords: GPUBuffer;
+  /** Radius of a sphere around every body. */
+  private readonly sizes: number[];
+  private watching = { picture: false, report: false };
+  private heard: Impact[] = [];
 
   private solverParams: SolverParams;
   private paramsDirty = false;
@@ -148,6 +160,14 @@ export class GpuWorld implements SimWorld {
     this.materials = make('materials', (this.materialCount + SPARE_MATERIALS) * MATERIAL_WORDS);
     device.queue.writeBuffer(this.materials, 0, materials.f);
 
+    this.matters = mattersOf(extended);
+    this.sizes = extended.bodies.map(() => 0);
+    for (const c of scene.colliders) {
+      if (c.shape.type !== 'plane') this.sizes[c.body] = Math.max(this.sizes[c.body]!, Math.hypot(...c.pos) + boundingRadius(c));
+    }
+    this.matterWords = make('matters', caps.bodies);
+    device.queue.writeBuffer(this.matterWords, 0, Uint32Array.from(this.matters, matterWord));
+
     this.latest = {
       tick: 0, bodies: this.liveBodies, manifolds: 0, contacts: 0, pairs: 0, colors: 0, jacobiBodies: 0, overflow: false, maxPenetration: 0,
       maxJointError: 0, meanJointError: 0, kineticEnergy: 0, brokenJoints: 0, gpu: null,
@@ -187,12 +207,44 @@ export class GpuWorld implements SimWorld {
     const timed = timer?.ready && tick % TIMING_EVERY === 0 ? timer : null;
     engine.encodeTick(enc, this.solverParams, timed);
     enc.copyBufferToBuffer(buffers.poses, 0, this.posesCurr, 0, bytes);
+    const { impacts } = engine;
+    if (this.watching.report) impacts?.encodeReport(enc, tick);
     if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick, this.scene.follow);
     timed?.resolve(enc);
     device.queue.submit([enc.finish()]);
 
+    void impacts?.collect().then((list) => { if (this.watching.report) this.hear(list); });
     void timed?.collect().then((gpu) => { if (gpu) this.latest = { ...this.latest, gpu: this.averaged(gpu) }; });
     void engine.stats.collect().then((m) => { if (m && this.engine === engine) this.receive(m); });
+  }
+
+  watchImpacts(wanted: { picture: boolean; report: boolean }): void {
+    this.watching = { ...wanted };
+    if (!wanted.report) this.heard = [];
+    void this.listen(this.engine);
+  }
+
+  takeImpacts(): readonly Impact[] { return this.heard.splice(0); }
+
+  /** Starts or stops looking for impacts, as somebody wants to know or not. */
+  private async listen(engine: Engine): Promise<void> {
+    const wanted = (): boolean => !this.destroyed && this.engine === engine && (this.watching.picture || this.watching.report);
+    if (wanted() && !engine.impacts) {
+      const pass = await ImpactPass.create(this.device, engine.buffers, this.matterWords);
+      if (!wanted() || engine.impacts) pass.destroy();
+      else engine.impacts = pass;
+    } else if (!wanted() && engine.impacts) {
+      engine.impacts.destroy();
+      engine.impacts = null;
+    }
+  }
+
+  private hear(list: readonly RawImpact[]): void {
+    const side = (body: number): ImpactSide => ({
+      body, matter: this.matters[body]?.matter ?? 'none', size: this.sizes[body] ?? 0, mass: this.isDynamic(body) ? this.bodies[body]!.mass : 0,
+    });
+    for (const { bodyA, bodyB, ...rest } of list) this.heard.push({ ...rest, a: side(bodyA), b: side(bodyB) });
+    if (this.heard.length > MOST_IMPACTS) this.heard.splice(0, this.heard.length - MOST_IMPACTS);
   }
 
   private receive(m: Measurement): void {
@@ -264,6 +316,7 @@ export class GpuWorld implements SimWorld {
     this.engine = engine;
     this.generation++;
     old.destroy();
+    void this.listen(engine);
   }
 
   // ------------------------------------------------------------------------------------------------------------------ handling
@@ -357,7 +410,11 @@ export class GpuWorld implements SimWorld {
     };
     write(buffers.bodies, body, BODY_WORDS, (w) => packBody(w, 0, desc, boundingRadius(solid)));
     write(buffers.colliders, collider, COLLIDER_WORDS, (w) => packCollider(w, 0, solid));
-    const material = this.addMaterial(spec.material ?? { color: [0.75, 0.72, 0.66] });
+    const look: MaterialDesc = spec.material ?? { color: [0.75, 0.72, 0.66] };
+    const material = this.addMaterial(look);
+    this.matters[body] = { matter: matterOf(look, density), material };
+    this.sizes[body] = boundingRadius(solid);
+    queue.writeBuffer(this.matterWords, body * 4, new Uint32Array([matterWord(this.matters[body])]));
     write(this.visuals, visual, VISUAL_WORDS, (w) => packVisual(w, 0, { body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], material }));
 
     const { u } = buffers.paramWords;
@@ -504,7 +561,7 @@ export class GpuWorld implements SimWorld {
     this.engine.destroy();
     this.timer?.destroy();
     this.surfaces.forEach(destroySurface);
-    for (const b of [this.posesPrev, this.posesCurr, this.visuals, this.materials]) b.destroy();
+    for (const b of [this.posesPrev, this.posesCurr, this.visuals, this.materials, this.matterWords]) b.destroy();
   }
 
   private isDynamic(body: number): boolean { return this.bodies[body]?.motion === 'dynamic' && !this.removed.has(body); }
@@ -623,10 +680,13 @@ export class GpuWorld implements SimWorld {
         const { bvh, leaves, colliders, paramWords: { u } } = world.engine.buffers;
         return { nodes: bvh, leaves, colliders, leafCount: u[PARAMS.bvhLeafCount]!, colliderCount: u[PARAMS.colliderCount]! };
       },
+      get impacts() { return world.engine.impacts && { buffer: world.engine.impacts.list, capacity: IMPACT_CAPACITY }; },
       groundY,
     };
   }
 }
+
+const matterWord = ({ matter, material }: BodyMatter): number => (matterCode(matter) << 12) | (material < 0 ? 0xfff : Math.min(material, 0xffe));
 
 const touches = (link: Pick<JointDesc, 'bodyA' | 'bodyB'>, body: number): boolean => link.bodyA === body || link.bodyB === body;
 

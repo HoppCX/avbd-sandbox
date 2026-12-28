@@ -1,6 +1,7 @@
 #import "types"
 #import "math"
 #import "exclusions"
+#import "break_log"
 // Edits of joints and springs that need the current poses, which only the GPU knows: cutting, clearing up after removed bodies,
 // and fitting a new link to where its two bodies are at this moment. And one that the CPU works out: the mass that hangs on each link.
 
@@ -18,6 +19,7 @@ struct Edit {
 @group(0) @binding(5) var<storage, read_write> springs: array<Spring>;
 @group(0) @binding(6) var<storage, read> masses: array<f32>;   // joints, then springs
 @group(0) @binding(7) var<storage, read_write> adjacency: array<atomic<u32>>;
+@group(0) @binding(8) var<storage, read_write> breaks: array<atomic<u32>>;
 
 const REF_ACCELERATION: f32 = $REF_ACCELERATION;
 
@@ -58,6 +60,7 @@ fn cutJoints(@builtin(global_invocation_id) gid: vec3u) {
   // centre of a static body can be anywhere and is left out.
   let middle = anchor(j.bodyA, j.rA);
   if ((dynamic(j.bodyA) && crossesBlade(poses[j.bodyA].p.xyz, middle)) || (dynamic(j.bodyB) && crossesBlade(middle, poses[j.bodyB].p.xyz))) {
+    if ((j.flags & JF_BROKEN) == 0u) { logBreak(gid.x); }
     breakJoint(gid.x);
   }
 }
@@ -66,7 +69,10 @@ fn cutJoints(@builtin(global_invocation_id) gid: vec3u) {
 fn cutSprings(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= params.springCount) { return; }
   let s = springs[gid.x];
-  if (crossesBlade(anchor(s.bodyA, s.rA), anchor(s.bodyB, s.rB))) { springs[gid.x].flags = s.flags | SF_BROKEN; }
+  if ((s.flags & SF_BROKEN) == 0u && crossesBlade(anchor(s.bodyA, s.rA), anchor(s.bodyB, s.rB))) {
+    springs[gid.x].flags = s.flags | SF_BROKEN;
+    logBreak(LOG_SPRING | gid.x);
+  }
 }
 
 @compute @workgroup_size(64)
