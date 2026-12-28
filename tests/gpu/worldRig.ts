@@ -40,7 +40,7 @@ export async function run(world: GpuWorld, ticks: number, input: SceneRuntime['i
   for (let i = 0; i < ticks; i++) {
     const tick = from + i;
     world.scene.update?.({
-      tick, time: tick * world.params.dt, input, field: (e) => world.field(e), spawn: (s) => void world.spawn(s),
+      tick, time: tick * world.params.dt, input, watched: world.watched, field: (e) => world.field(e), spawn: (s) => void world.spawn(s),
       setBodyVelocity: (b, l, a) => world.setBodyVelocity(b, l, a), setMotorSpeed: (j, s) => world.setMotorSpeed(j, s),
     });
     world.step();

@@ -364,7 +364,7 @@ export class App {
 
   private runtime(world: SimWorld, dt: number): SceneRuntime {
     return {
-      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive,
+      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive, ...(world.watched && { watched: world.watched }),
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
       spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event),
     };

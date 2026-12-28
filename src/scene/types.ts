@@ -219,6 +219,8 @@ export interface SceneRuntime {
   spawn(spec: SpawnSpec): void;
   /** One-off velocity change to everything in a sphere. Calling it every tick with strength = a dt gives a steady wind. */
   field(event: FieldEvent): void;
+  /** Where the bodies that the camera follows or waits for were a few ticks ago (SimWorld.watched). Empty until that is known. */
+  readonly watched?: ReadonlyMap<number, Vec3>;
   /** -1..1 values from WASD / arrows / on-screen pad. */
   readonly input: { x: number; y: number; action: boolean };
 }
