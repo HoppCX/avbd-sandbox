@@ -37,6 +37,8 @@ const READOUT_PERIOD = 0.125;
 const OVERFLOW_PATIENCE = 3;
 /** A device lost again this soon after a restart (ms) will not be saved by another one. */
 const RELAPSE = 20_000;
+/** Milliseconds between attempts to get a device back. While the driver restarts there may be none. */
+const RETRIES = [500, 1500, 4000];
 /** Beyond two device pixels per CSS pixel the cost quadruples and nobody sees the difference. */
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
@@ -175,26 +177,39 @@ export class App {
   /** The device is gone, with everything on it: driver reset, another tab, a laptop switching graphics cards. */
   private async recover(message: string): Promise<void> {
     console.error(`WebGPU device lost: ${message}`);
-    const again = performance.now() - this.restartedAt < RELAPSE;
-    this.restartedAt = performance.now();
+    // Phones take the graphics card from pages in the background. That is no fault of the scene, and there is no use in asking before the page is back.
+    const away = document.hidden;
+    const again = !away && performance.now() - this.restartedAt < RELAPSE;
+    if (!away) this.restartedAt = performance.now();
     this.loop.stop();
     this.recorder.stop();
     this.tools.clear();
     this.world?.destroy();
     this.world = null;
     this.renderer = null;
+    this.gpu?.device.destroy(); // gives the memory back at once
     this.gpu = null;
     if (again) {
+      this.state.loading.value = null;
       this.state.status.value = { kind: 'failed', reason: 'The graphics device stopped responding twice in a row. The scene may be too heavy for it.' };
       return;
     }
     this.state.loading.value = { label: 'Reconnecting to the graphics device', progress: null };
-    try {
-      await this.connect();
-    } catch (e) {
-      this.giveUp(e);
-      return;
+    await visible();
+    for (const pause of [...RETRIES, 0]) {
+      try {
+        await this.connect();
+        break;
+      } catch (e) {
+        if (pause === 0) {
+          this.giveUp(new Error('The graphics device was lost and did not come back.', { cause: e }));
+          return;
+        }
+        await new Promise((r) => setTimeout(r, pause));
+      }
     }
+    // Lost once more meanwhile: that recovery has taken over.
+    if (!this.gpu) return;
     this.loop.start();
     if (this.request) await this.load(this.request, this.camera.describe());
     this.state.notice.value = { text: 'The graphics device was lost. The scene has been started again.', tone: 'warning' };
@@ -561,6 +576,17 @@ export class App {
     this.state.notice.value = { text: `There is no plate called \u201c${id.slice(0, 40)}\u201d. The index has all of them.`, tone: 'warning' };
   }
 }
+
+/** Resolves when somebody can see the page. */
+const visible = (): Promise<void> => new Promise((resolve) => {
+  const look = (): void => {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', look);
+    resolve();
+  };
+  document.addEventListener('visibilitychange', look);
+  look();
+});
 
 /** Lets the browser show what has changed before a long computation. Hidden tabs do not paint, hence the timer. */
 const nextPaint = (): Promise<void> => new Promise((resolve) => {
