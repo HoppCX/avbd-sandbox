@@ -2,6 +2,7 @@
 // Useful for working on layout and type without a GPU. `window.ui` exposes the state to scripts that take screenshots.
 import type { AppActions, AppState, LabModel } from '../../app/state.ts';
 import { DESIGN_ASPECT } from '../../app/camera.ts';
+import { sideNames } from '../../app/compare.ts';
 import { measureInsets } from '../../app/clearance.ts';
 import { createState, presentScene, stateActions } from '../../app/state.ts';
 import type { SimStats } from '../../sim/types.ts';
@@ -61,6 +62,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     renameWorld: () => undefined,
     turnPiece: () => undefined,
     copyPiece: () => undefined,
+    compare: (rival) => void (state.compare.value = rival && { rival, names: sideNames(state.params.value, rival) }),
     drive: () => undefined,
     restart: () => location.reload(),
   };

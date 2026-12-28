@@ -8,6 +8,8 @@
 //   post       bloom, tone curve, outline, dither, then the overlays at canvas resolution
 //
 // The pipelines are compiled in the background, except those that prepare() and render() find missing. A frame leaves out what is not there yet.
+//
+// Two worlds can share the picture (split.ts). Everything before `post` then runs twice, the second time in the part of the second world.
 
 import { areCompiled, compiled, compileNow, type Pending } from '../gpu/compile.ts';
 import type { GpuContext } from '../gpu/device.ts';
@@ -24,6 +26,8 @@ import {
   type PassPipelines, type SceneLayouts, type ScenePipelines,
 } from './pipelines.ts';
 import { PostStage } from './post.ts';
+import { SplitStage, splitParts, type Part, type Split, type Strip } from './split.ts';
+import type { SplitTitles } from './split-titles.ts';
 import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
 import type { TracedLighting } from './traced.ts';
@@ -79,6 +83,22 @@ interface Targets {
   mask: { resolved: GPUTextureView; ms: GPUTextureView | null } | null;
 }
 
+/** What is drawn of a world. */
+interface Counts { visuals: number; springs: number; ground: boolean }
+/** The part of the picture that belongs to the first or the second world. */
+type Area = Part & { side: 0 | 1 };
+
+/**
+ * Colours that end up in `resolved`, by way of a multisampled texture if there is one. Of two worlds the first leaves its samples to the second,
+ * whose pass resolves the picture of both. `covered`: the pass paints every pixel of its part, and the other part of `resolved` still holds the
+ * picture before this one, which light between neighbours is taken from.
+ */
+function attachment(ms: GPUTextureView | null, resolved: GPUTextureView, area: Area | null, covered = false): GPURenderPassColorAttachment {
+  const loadOp: GPULoadOp = area?.side === 1 || (area && covered && !ms) ? 'load' : 'clear';
+  if (!ms) return { view: resolved, loadOp, storeOp: 'store' };
+  return area?.side === 0 ? { view: ms, loadOp, storeOp: 'store' } : { view: ms, resolveTarget: resolved, loadOp, storeOp: 'discard' };
+}
+
 export class Renderer {
   private readonly frame = createFrameStruct();
   private readonly context: GPUCanvasContext;
@@ -91,6 +111,9 @@ export class Renderer {
   /** Shadow cascades. Traced lighting has no use for their 50 MB. */
   private shadows: { map: GPUTexture; cascades: readonly GPUTextureView[] } | null = null;
   private world: RenderWorld | null = null;
+  /** The second world, and what it takes to draw it. */
+  private rival: RenderWorld | null = null;
+  private split: SplitStage | null = null;
   private extent = NOWHERE;
   /** The scene texture holds a picture, and one of a world that has just been replaced. */
   private drawn = false;
@@ -117,7 +140,7 @@ export class Renderer {
     private readonly gpu: GpuContext, private readonly canvas: HTMLCanvasElement,
     private readonly frameBuffer: GPUBuffer, private readonly palette: GPUBuffer, private readonly noMask: GPUTexture,
     private readonly frameGroup: GPUBindGroup, private readonly stages: Stages,
-    private readonly layouts: SceneLayouts, format: GPUTextureFormat,
+    private readonly layouts: SceneLayouts, private readonly format: GPUTextureFormat,
   ) {
     const context = canvas.getContext('webgpu');
     if (!context) throw new Error('The canvas has no WebGPU context.');
@@ -205,9 +228,20 @@ export class Renderer {
     return this.compiling;
   }
 
-  /** `extent` (reveal.ts) sets the order in which the pieces of the scene arrive. */
-  setWorld(world: RenderWorld | null, extent: Extent = NOWHERE): void {
+  /** Compiles what a second world takes. Call before setWorld() with two. */
+  prepareSplit(): Promise<void> {
+    this.split ??= new SplitStage(this.gpu.device, this.frame.words * 4, this.format);
+    return compileNow(this.split.needs());
+  }
+
+  /** `extent` (reveal.ts) sets the order in which the pieces of the scene arrive. `rival` is the same scene in another state, see FrameInput.split. */
+  setWorld(world: RenderWorld | null, extent: Extent = NOWHERE, rival: RenderWorld | null = null): void {
     this.world = world;
+    this.rival = rival;
+    if (!rival) {
+      this.split?.destroy();
+      this.split = null;
+    }
     this.extent = extent;
     this.before = null;
     this.leaving = true;
@@ -227,9 +261,10 @@ export class Renderer {
   /** Returns false if nothing can be drawn yet. What is only partly compiled is drawn without that part; see `missing`. */
   render(asked: FrameInput): boolean {
     const { device } = this.gpu;
-    const { instances, surfaces, visibility, source, post, overlay } = this.stages;
+    const { instances, surfaces, post, overlay } = this.stages;
     this.last = asked;
-    const traced = this.tracing(asked);
+    const divided = this.split && this.rival && asked.split && this.has(this.split.needs()) ? { stage: this.split, rival: this.rival, at: asked.split } : null;
+    const traced = divided ? null : this.tracing(asked);
     const plan = this.plan(asked, traced !== null);
     if (!plan) return false;
     const { shadows, ambientOcclusion, gathers, bloom } = plan;
@@ -241,37 +276,41 @@ export class Renderer {
     const camera = cameraFrame(input.camera, this.canvas.width / this.canvas.height);
     const shadowRes = SHADOW_RESOLUTION * (input.quality ?? FULL_QUALITY).shadows;
     const cascades = fitCascades(camera, sun, shadowRes);
-    const visualCount = this.world?.visualCount ?? 0;
-    const springCount = plan.springs ? this.world!.springCount : 0;
-    // From below, the ground would hide everything above it.
-    const groundY = this.world && this.world.groundY !== null && camera.eye[1] > this.world.groundY ? this.world.groundY : null;
     const enc = device.createCommandEncoder({ label: 'frame' });
     this.holdPicture(enc, targets, input.reveal);
-    const look = [view.theme, view.colorMode].join();
-    writeFrame(this.frame, input, {
-      camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
-      shadowRes, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
-      span: this.scale.update(view.colorMode, input.time), held: targets.held !== null, before: gathers && this.before?.look === look ? this.before.camera : null,
-    });
+    const look = [view.theme, view.colorMode].join(), span = this.scale.update(view.colorMode, input.time);
+    const before = gathers && this.before?.look === look ? this.before.camera : null;
+    const describe = (world: RenderWorld | null, part?: Part): Counts => {
+      const visuals = world?.visualCount ?? 0, springs = world && plan.springs ? world.springCount : 0;
+      // From below, the ground would hide everything above it.
+      const groundY = world && world.groundY !== null && camera.eye[1] > world.groundY ? world.groundY : null;
+      writeFrame(this.frame, input, {
+        camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
+        shadowRes, visualCount: visuals, springCount: springs, groundY, bvhLeaves: world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
+        span, held: targets.held !== null, before, ...(part ? { part } : {}),
+      });
+      return { visuals, springs, ground: groundY !== null };
+    };
+    const parts = divided ? splitParts(divided.at.at, targets.width) : null;
+    const counts = describe(this.world, parts?.[0]);
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
       world: this.world!, insts: instances.insts!, skin: plan.surfaces ? surfaces.skin : null, targets: targets.visibility, samples: targets.samples,
-      camera, sun, ground: groundY !== null, shadows, ambientOcclusion, still: input.still ?? false,
+      camera, sun, ground: counts.ground, shadows, ambientOcclusion, still: input.still ?? false,
     });
     this.keepShadows(shadows && !traced ? shadowRes : 0);
 
     overlay.prepare(enc, input);
+    // Two worlds share the scale of the first, or their colours would not mean the same.
     if (this.world) this.scale.measure(enc, this.world.bodyInfo);
-    instances.encodeCulling(enc, visualCount, springCount, this.timer?.begin());
     this.withSurfaces = plan.surfaces;
-    if (plan.surfaces) surfaces.encodeSkin(enc);
-    traced?.encodeScene(enc);
-    const scene = this.stages.scene[targets.samples];
-    this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, groundY !== null, traced?.keys);
-    this.encodeShadows(enc);
-    visibility.encode(enc, traced, source, targets.samples, { shadows, ambientOcclusion, gathers });
-    this.encodeLit(enc, targets, scene, groundY !== null);
-    if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets.mask, scene);
+    this.encodeWorld(enc, input, targets, traced, plan, counts, 0, parts);
+    if (divided) {
+      const second = describe(divided.rival, parts![1]);
+      device.queue.writeBuffer(divided.stage.frame, 0, this.frame.f);
+      enc.copyBufferToBuffer(divided.stage.frame, 0, this.frameBuffer, 0, this.frameBuffer.size);
+      this.encodeWorld(enc, input, targets, null, plan, second, 1, parts);
+    }
     if (bloom) post.encodeBloom(enc);
 
     const final = enc.beginRenderPass({
@@ -279,7 +318,8 @@ export class Renderer {
       colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }],
     });
     post.present(final);
-    overlay.draw(final, input);
+    if (divided) this.drawDivider(final, input, divided.stage, divided.at);
+    else overlay.draw(final, input);
     final.end();
     this.timer?.resolve(enc);
     device.queue.submit([enc.finish()]);
@@ -291,10 +331,40 @@ export class Renderer {
     return true;
   }
 
-  /** PNG of the latest frame. A WebGPU canvas can only be read in the task that drew it, so the frame is drawn again. */
-  capture(): Promise<Blob> {
-    if (!this.last) return Promise.reject(new Error('Nothing has been rendered yet.'));
-    if (!this.render(this.last)) return Promise.reject(new Error('Nothing can be drawn yet.'));
+  /** Everything up to the lit scene, for one world. With `parts` it covers its own part of the targets and leaves the other as it is. */
+  private encodeWorld(enc: GPUCommandEncoder, input: FrameInput, targets: Targets, traced: TracedLighting | null, plan: Plan, counts: Counts, side: 0 | 1, parts: readonly Part[] | null): void {
+    const { instances, surfaces, visibility, source } = this.stages;
+    const scene = this.stages.scene[targets.samples];
+    const area = parts && { ...parts[side]!, side };
+    instances.side = surfaces.side = side;
+    instances.encodeCulling(enc, counts.visuals, counts.springs, side === 0 ? this.timer?.begin() : undefined);
+    if (this.withSurfaces) surfaces.encodeSkin(enc);
+    traced?.encodeScene(enc);
+    this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, counts.ground, area?.work, traced?.keys);
+    this.encodeShadows(enc);
+    visibility.encode(enc, traced, source, targets.samples, plan);
+    this.encodeLit(enc, targets, scene, counts.ground, area);
+    if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets, targets.mask, scene, area);
+  }
+
+  /** The marks of both worlds, each on its side, and the line between them. */
+  private drawDivider(pass: GPURenderPassEncoder, input: FrameInput, stage: SplitStage, split: Split): void {
+    const { width, height } = this.canvas;
+    splitParts(split.at, width).forEach(({ own }, side) => {
+      pass.setScissorRect(own.x, 0, own.width, height);
+      this.stages.overlay.draw(pass, input, side as 0 | 1);
+    });
+    pass.setScissorRect(0, 0, width, height);
+    stage.draw(pass, split, [width, height], width / (this.canvas.clientWidth || width), input.view.theme);
+  }
+
+  /** PNG of the latest frame, with the names of two worlds in it. A WebGPU canvas can only be read in the task that drew it, so the frame is drawn again. */
+  capture(titles: SplitTitles | null = null): Promise<Blob> {
+    const { last } = this;
+    if (!last) return Promise.reject(new Error('Nothing has been rendered yet.'));
+    const drawn = this.render(last.split ? { ...last, split: { ...last.split, titles } } : last);
+    this.last = last;
+    if (!drawn) return Promise.reject(new Error('Nothing can be drawn yet.'));
     return new Promise((resolve, reject) => {
       this.canvas.toBlob((blob) => { if (blob) resolve(blob); else reject(new Error('The browser could not encode the image.')); }, 'image/png');
     });
@@ -304,7 +374,7 @@ export class Renderer {
   thumbnail(width: number, height: number, x: number, y: number): Promise<ImageBitmap> | null {
     const { last, canvas } = this;
     if (!last) return null;
-    this.render({ ...last, lines: [], spheres: [], highlight: -1, blade: null });
+    this.render({ ...last, split: null, lines: [], spheres: [], highlight: -1, blade: null });
     this.last = last;
     const share = 0.92 * Math.min(canvas.width / width, canvas.height / height), w = share * width, h = share * height;
     const from = (at: number, size: number, cut: number): number => Math.max(0, Math.min(size - cut, at * size - cut / 2));
@@ -318,6 +388,7 @@ export class Renderer {
     this.traced?.destroy();
     this.releaseTargets();
     this.keepShadows(0);
+    this.split?.destroy();
     this.timer?.destroy();
     this.scale.destroy();
     this.noMask.destroy();
@@ -367,14 +438,13 @@ export class Renderer {
 
   /** Bind groups follow the world's generation. Buffers are compared too, so a world may also just swap two of them. */
   private bindWorld(): void {
-    const w = this.world;
-    if (!w) return;
-    const buffers = [w.posesPrev, w.posesCurr, w.bodies, w.visuals, w.materials, w.bodyInfo, w.springs, w.bvh?.nodes, w.joints?.buffer, w.surfaces];
-    if (this.bound?.generation === w.generation && this.bound.buffers.every((b, i) => b === buffers[i])) return;
-    this.stages.instances.setWorld(w);
-    this.stages.surfaces.setWorld(w);
-    this.stages.overlay.setWorld(w);
-    this.bound = { generation: w.generation, buffers };
+    if (!this.world) return;
+    const worlds = this.rival ? [this.world, this.rival] : [this.world];
+    const generation = worlds.reduce((sum, w) => sum + w.generation, 0);
+    const buffers = worlds.flatMap((w) => [w.posesPrev, w.posesCurr, w.bodies, w.visuals, w.materials, w.bodyInfo, w.springs, w.bvh?.nodes, w.joints?.buffer, w.surfaces]);
+    if (this.bound?.generation === generation && this.bound.buffers.length === buffers.length && this.bound.buffers.every((b, i) => b === buffers[i])) return;
+    for (const stage of [this.stages.instances, this.stages.surfaces, this.stages.overlay]) stage.setWorld(...worlds);
+    this.bound = { generation, buffers };
   }
 
   /** The traced lighting when it is wanted and possible. Worlds without a BVH, like those of the solver lab, keep the shadow maps. */
@@ -495,11 +565,12 @@ export class Renderer {
     this.stages.source.setShadowMap(this.shadows?.map ?? null);
   }
 
-  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], ground: boolean, keys?: GPUTextureView): void {
+  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], ground: boolean, strip?: Strip, keys?: GPUTextureView): void {
     const pass = enc.beginRenderPass({
       label: 'depth', colorAttachments: keys ? [{ view: keys, loadOp: 'clear', storeOp: 'store' }] : [],
       depthStencilAttachment: { view: targets.depth, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
+    if (strip) pass.setScissorRect(strip.x, 0, strip.width, targets.height);
     this.drawScene(pass, VIEW_CAMERA, pipelines);
     if (ground) this.drawFlat(pass, pipelines.ground, GROUND_VERTICES);
     pass.end();
@@ -516,14 +587,13 @@ export class Renderer {
     });
   }
 
-  private encodeLit(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, ground: boolean): void {
+  private encodeLit(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, ground: boolean, area: Area | null): void {
     const pass = enc.beginRenderPass({
       label: 'lit',
-      colorAttachments: [targets.color
-        ? { view: targets.color, resolveTarget: targets.scene, loadOp: 'clear', storeOp: 'discard' }
-        : { view: targets.scene, loadOp: 'clear', storeOp: 'store' }],
+      colorAttachments: [attachment(targets.color, targets.scene, area, true)],
       depthStencilAttachment: { view: targets.depth, depthReadOnly: true },
     });
+    if (area) pass.setScissorRect(area.own.x, 0, area.own.width, targets.height);
     pass.setBindGroup(2, this.stages.visibility.sample);
     this.drawFlat(pass, scene.lit.backdrop, 3);
     if (ground) this.drawFlat(pass, scene.lit.ground, GROUND_VERTICES);
@@ -531,11 +601,9 @@ export class Renderer {
     pass.end();
   }
 
-  private encodeMask(enc: GPUCommandEncoder, { resolved, ms }: NonNullable<Targets['mask']>, scene: ScenePipelines): void {
-    const pass = enc.beginRenderPass({
-      label: 'outline mask',
-      colorAttachments: [ms ? { view: ms, resolveTarget: resolved, loadOp: 'clear', storeOp: 'discard' } : { view: resolved, loadOp: 'clear', storeOp: 'store' }],
-    });
+  private encodeMask(enc: GPUCommandEncoder, { height }: Targets, { resolved, ms }: NonNullable<Targets['mask']>, scene: ScenePipelines, area: Area | null): void {
+    const pass = enc.beginRenderPass({ label: 'outline mask', colorAttachments: [attachment(ms, resolved, area)] });
+    if (area) pass.setScissorRect(area.own.x, 0, area.own.width, height);
     this.stages.instances.draw(pass, VIEW_HIGHLIGHT, scene.mask);
     pass.end();
   }

@@ -18,7 +18,8 @@
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2i(frame.viewport.xy);
   let at = vec2i(id.xy);
-  if (any(at >= size)) { return; }
+  // The lit pass looks at the neighbours of a pixel too, but what is further away belongs to the other world.
+  if (any(at >= size) || f32(at.x) < frame.region.z - 2.0 || f32(at.x) >= frame.region.w + 2.0) { return; }
   let z = textureLoad(depth, at, 0).r;
   let n = textureLoad(normals, at, 0).xyz;
   let p = worldAt(pixelNdc(vec2f(at) + frame.depthSample.xy), z);

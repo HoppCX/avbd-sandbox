@@ -327,6 +327,12 @@ export class OrbitCamera {
     return { origin: this.state().eye, direction: v3.normalize(v3.addScaled(v3.addScaled(forward, right, nx), up, ny)) };
   }
 
+  /** How far from the left edge a direction from the eye appears, 0..1. The way back from ray(). */
+  across(direction: Vec3): number {
+    const { right, forward } = this.basis();
+    return 0.5 + (0.5 * v3.dot(direction, right) * this.height) / (v3.dot(direction, forward) * Math.tan(this.fov / 2) * this.width);
+  }
+
   /** CSS pixels per metre at the target. */
   pixelsPerMetre(): number { return this.height / (2 * Math.tan(this.fov / 2) * this.now.distance * this.stepBack()); }
 

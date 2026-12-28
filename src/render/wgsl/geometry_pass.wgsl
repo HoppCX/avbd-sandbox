@@ -14,7 +14,7 @@ fn point(at: vec2i, z: f32) -> vec3f { return worldAt(pixelNdc(vec2f(at) + frame
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let at = vec2i(id.xy);
-  if (any(at >= vec2i(frame.viewport.xy))) { return; }
+  if (any(at >= vec2i(frame.viewport.xy)) || !inRegion(at.x)) { return; }
   let z = load(at);
   // Clamped so that it survives the half-float copies downstream; nothing real is 60 km away.
   textureStore(outDepth, at, vec4f(min(viewDepth(z), 6e4)));

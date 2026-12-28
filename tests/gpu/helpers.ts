@@ -54,3 +54,24 @@ export function testCanvas(device: GPUDevice, width: number, height: number) {
   };
   return { canvas: canvas as unknown as HTMLCanvasElement, read };
 }
+
+/** Keeps account of the buffers and textures of a device from now on. Call stop() in the end. */
+export function trackMemory(device: GPUDevice) {
+  const live = new Map<object, number>(), original = { createBuffer: device.createBuffer, createTexture: device.createTexture };
+  const track = <T extends GPUBuffer | GPUTexture>(made: T, bytes: number): T => {
+    live.set(made, bytes);
+    const destroy = made.destroy.bind(made);
+    made.destroy = () => { live.delete(made); destroy(); };
+    return made;
+  };
+  device.createBuffer = (d) => track(original.createBuffer.call(device, d), d.size);
+  device.createTexture = (d) => {
+    const texture = original.createTexture.call(device, d);
+    return track(texture, texture.width * texture.height * texture.depthOrArrayLayers * texture.sampleCount * 8);
+  };
+  return {
+    get count(): number { return live.size; },
+    get bytes(): number { return [...live.values()].reduce((a, b) => a + b, 0); },
+    stop: (): void => void Object.assign(device, original),
+  };
+}

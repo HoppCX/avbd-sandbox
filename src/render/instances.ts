@@ -41,7 +41,9 @@ export class InstanceStage {
   private readonly meshInfo: GPUBuffer;
   private readonly slotBuffer: GPUBuffer;
   private pool: { capacity: number; insts: GPUBuffer; codes: GPUBuffer; list: GPUBuffer } | null = null;
-  private groups: WorldGroups | null = null;
+  private bound: readonly (WorldGroups | null)[] = [];
+  /** Which of the two worlds is being drawn. The buffers behind the draws serve one after the other. */
+  side: 0 | 1 = 0;
 
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly palette: GPUBuffer,
@@ -93,12 +95,12 @@ export class InstanceStage {
 
   springNeeds(): Kernel[] { return [this.kernels.springs]; }
 
-  setWorld(world: RenderWorld | null): void {
-    if (!world) { this.groups = null; return; }
-    const { device, frame, layouts } = this;
-    const springCapacity = world.springs ? Math.floor(world.springs.size / (SPRING_WORDS * 4)) : 0;
-    const capacity = Math.max(1, Math.floor(world.visuals.size / VISUAL_BYTES) + springCapacity);
-    if (this.pool?.capacity !== capacity) {
+  private get groups(): WorldGroups | null { return this.bound[this.side] ?? null; }
+
+  setWorld(...worlds: readonly (RenderWorld | null)[]): void {
+    const { device } = this;
+    const capacity = Math.max(1, ...worlds.map((world) => (world ? Math.floor(world.visuals.size / VISUAL_BYTES) + (world.springs ? Math.floor(world.springs.size / (SPRING_WORDS * 4)) : 0) : 0)));
+    if (worlds.some((world) => world) && this.pool?.capacity !== capacity) {
       this.releasePool();
       const make = (label: string, size: number): GPUBuffer =>
         device.createBuffer({ label, size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
@@ -109,8 +111,12 @@ export class InstanceStage {
         list: make('visible instances', capacity * VIEWS * 4),
       };
     }
-    const { insts, codes, list } = this.pool;
-    this.groups = {
+    this.bound = worlds.map((world) => world && this.bindWorld(world));
+  }
+
+  private bindWorld(world: RenderWorld): WorldGroups {
+    const { device, frame, layouts } = this, { insts, codes, list } = this.pool!;
+    return {
       resolve: bind(device, layouts.resolve, [frame, this.palette, world.visuals, world.materials, world.posesPrev, world.posesCurr, world.bodies, world.bodyInfo, insts]),
       springs: world.springs ? bind(device, layouts.springs, [frame, world.springs, world.materials, world.posesPrev, world.posesCurr, world.bodies, insts, this.palette]) : null,
       cull: bind(device, layouts.cull, [frame, this.meshInfo, insts, codes, this.counts, this.draws, list]),

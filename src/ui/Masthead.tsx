@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
 import type { SceneDef } from '../scene/types.ts';
+import { CompareOffer } from './Compare.tsx';
 import { RecordingButton } from './Colophon.tsx';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
@@ -45,6 +46,7 @@ export function Masthead(): JSX.Element {
             </button>
           </h2>
           {!small && open && <CaptionText def={def} />}
+          <CompareOffer />
         </div>
       )}
       {small

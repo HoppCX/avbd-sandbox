@@ -1,4 +1,5 @@
 import type { Vec3 } from '../scene/types.ts';
+import type { Split } from './split.ts';
 
 export type ColorMode = 'material' | 'solver-color' | 'speed' | 'load' | 'error';
 export type Lighting = 'raster' | 'traced';
@@ -79,6 +80,8 @@ export interface FrameInput {
   /** Seconds since this world was first shown. Until REVEAL_SECONDS (reveal.ts) its scene is arriving; Infinity when it is all there. */
   reveal: number;
   view: ViewSettings;
+  /** Where the first world ends and the second begins, if the renderer has been given two. */
+  split?: Split | null;
   /** Everything at its best where absent. */
   quality?: Readonly<Quality>;
   /** Outlined body, or -1. */
