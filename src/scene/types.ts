@@ -138,9 +138,11 @@ export interface SpringDesc {
   material: number;
 }
 
-/** Stable Neo-Hookean tetrahedron over four particle bodies. Rest shape comes from the initial positions. */
+/** Stable Neo-Hookean tetrahedron over four particle bodies. */
 export interface TetDesc {
   bodies: [number, number, number, number];
+  /** Corners of the shape without stress, for a body that starts out deformed. Default: the initial positions. */
+  rest?: [Vec3, Vec3, Vec3, Vec3];
   /** Lame parameters in Pa. */
   mu: number;
   lambda: number;

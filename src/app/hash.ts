@@ -1,5 +1,6 @@
 // The address bar as a save game: #scene=cards&o.levels=12&p.iterations=20&c=0,1,0,9,0.4,0.2
 import type { CameraDesc, SceneOption, SolverParams, Vec3 } from '../scene/types.ts';
+import { MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
 
 export interface HashState {
   scene: string | null;
@@ -8,18 +9,7 @@ export interface HashState {
   camera: CameraDesc | null;
 }
 
-const NUMBERS = [
-  'dt', 'substeps', 'iterations', 'alpha', 'contactAlpha', 'beta', 'gamma', 'kStart', 'kMax', 'vbdStiffness', 'frictionScale', 'linearDamping', 'angularDamping', 'contactSlop',
-] as const satisfies readonly (keyof SolverParams)[];
 const FLAGS = ['stiffnessRescaling', 'postStabilize'] as const satisfies readonly (keyof SolverParams)[];
-/** The ranges of the sliders, and a little more for the two counts. Links typed by hand must not be able to hang the browser or blow up a scene. */
-export const LIMITS: Readonly<Record<(typeof NUMBERS)[number], readonly [number, number]>> = {
-  dt: [1 / 1000, 1 / 15], substeps: [1, 40], iterations: [1, 500], alpha: [0, 1], contactAlpha: [0, 1], beta: [0, 1000], gamma: [0, 0.999], kStart: [0.001, 1000],
-  kMax: [1, 1e12], vbdStiffness: [1e2, 1e9], frictionScale: [0, 2], linearDamping: [0, 10], angularDamping: [0, 10], contactSlop: [0, 0.1],
-};
-/** m/s^2, each way along each axis. */
-const MOST_GRAVITY = 25;
-
 const short = (x: number): string => String(Number(x.toPrecision(5)));
 
 /** `params` should hold only what differs from the scene's own values. */
@@ -53,9 +43,9 @@ function readParam(params: Partial<SolverParams>, name: string, text: string, va
   if (name === 'method' && (text === 'avbd' || text === 'vbd')) params.method = text;
   else if (name === 'gravity' && values.length === 3) params.gravity = values.map((g) => Math.min(MOST_GRAVITY, Math.max(-MOST_GRAVITY, g))) as Vec3;
   else for (const key of FLAGS) if (key === name && (text === '0' || text === '1')) params[key] = text === '1';
-  for (const key of NUMBERS) {
+  for (const key of Object.keys(PARAM_LIMITS) as (keyof typeof PARAM_LIMITS)[]) {
     if (key !== name || values.length !== 1) continue;
-    const [lo, hi] = LIMITS[key];
+    const [lo, hi] = PARAM_LIMITS[key];
     if (values[0]! < 0) continue;
     const x = Math.min(hi, Math.max(lo, values[0]!));
     params[key] = key === 'substeps' || key === 'iterations' ? Math.round(x) : x;

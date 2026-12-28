@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrbitCamera } from '../../src/app/camera.ts';
 import { sceneInsets, type Rect } from '../../src/app/clearance.ts';
-import { changed, decodeHash, encodeHash, LIMITS, snap } from '../../src/app/hash.ts';
+import { changed, decodeHash, encodeHash, snap } from '../../src/app/hash.ts';
 import { legendFor } from '../../src/app/legend.ts';
 import { advance, Loop } from '../../src/app/loop.ts';
 import { fileName, formatFor } from '../../src/app/recorder.ts';
 import * as v3 from '../../src/math/vec.ts';
 import type { CameraDesc } from '../../src/scene/types.ts';
-import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
+import { DEFAULT_PARAMS, PARAM_LIMITS } from '../../src/sim/defaults.ts';
 import { PARAMS } from '../../src/ui/params.tsx';
 
 describe('links', () => {
@@ -32,7 +32,7 @@ describe('links', () => {
       .toEqual({ alpha: 1, gamma: 0.999, kStart: 0.001, frictionScale: 2, gravity: [0, -25, 0] });
     for (const p of PARAMS) {
       if (p.id === 'gravity') continue;
-      const [lo, hi] = LIMITS[p.id as keyof typeof LIMITS];
+      const [lo, hi] = PARAM_LIMITS[p.id as keyof typeof PARAM_LIMITS];
       expect(lo, p.id).toBe(p.scale.min);
       if (p.id === 'iterations' || p.id === 'substeps') expect(hi, p.id).toBeGreaterThanOrEqual(p.scale.max);
       else expect(hi, p.id).toBe(p.scale.max);

@@ -1802,7 +1802,7 @@ function rotateInto(q: RealArray, at: number, v: Vec3, out: Float64Array): void 
 }
 
 function makeTet(desc: TetDesc, scene: SceneDesc, precision: Precision): TetState | null {
-  const at = (i: number): Vec3 => scene.bodies[desc.bodies[i]].pos;
+  const at = (i: number): Vec3 => desc.rest?.[i] ?? scene.bodies[desc.bodies[i]].pos;
   const Dm = fromColumns(sub(at(1), at(0)), sub(at(2), at(0)), sub(at(3), at(0)));
   const det = determinant(Dm);
   if (Math.abs(det) < 1e-12) return null;

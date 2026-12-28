@@ -202,8 +202,9 @@ export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly
 /** Returns false for a degenerate (zero-volume) element, which is skipped. Orientation is fixed by swapping two vertices. */
 export function packTet(w: Words, at: number, t: TetDesc, bodies: readonly BodyDesc[]): boolean {
   let [i0, i1, i2, i3] = t.bodies;
+  const corner = (body: number): Vec3 => t.rest?.[t.bodies.indexOf(body)] ?? bodies[body]!.pos;
   const sub = (a: number, b: number): Vec3 => {
-    const p = bodies[a]!.pos, q = bodies[b]!.pos;
+    const p = corner(a), q = corner(b);
     return [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
   };
   const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
