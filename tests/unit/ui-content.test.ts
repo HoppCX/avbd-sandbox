@@ -13,7 +13,7 @@ import { loadNeighbour, matchShortcut, SHORTCUTS, type KeyPress } from '../../sr
 
 const actionStub = (): AppActions => ({
   loadScene: vi.fn(), setOption: vi.fn(), setParam: vi.fn(), resetParams: vi.fn(), setView: vi.fn(), setTool: vi.fn(), setToolOptions: vi.fn(),
-  togglePlay: vi.fn(), step: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
+  togglePlay: vi.fn(), step: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
   toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(),
 });
 

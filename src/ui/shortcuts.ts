@@ -36,6 +36,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Space, K', what: 'Pause or continue', group: 'Time', match: [' ', 'k'], run: (_, a) => a.togglePlay() },
   { keys: '.', what: 'Advance a single step', group: 'Time', match: ['.'], run: (_, a) => a.step() },
   { keys: 'R', what: 'Reset the scene', group: 'Time', match: ['r'], run: (_, a) => a.reset() },
+  { keys: 'U', what: 'Sound on or off', group: 'Time', match: ['u'], run: (s, a) => a.setSound(!s.sound.value) },
 
   tool('G', 'grab', 'Grab and pull'),
   tool('T', 'throw', 'Throw a ball'),

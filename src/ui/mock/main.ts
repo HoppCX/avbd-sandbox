@@ -39,6 +39,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
       tick();
     },
     reset: () => load(state.scene.value?.id ?? ''),
+    setSound: (on) => void (state.sound.value = on),
     resetCamera: () => say('The camera is back where it started.'),
     shareLink: () => say('Link copied.'),
     saveImage: () => say('Picture saved.'),

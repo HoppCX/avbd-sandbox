@@ -252,6 +252,8 @@ export interface AppState {
 
   playing: Signal<boolean>;
   speed: Signal<Speed>;
+  /** The visitor wants to hear the world. Remembered between visits. */
+  sound: Signal<boolean>;
   /** Seconds recorded so far, or null when not recording. */
   recording: Signal<number | null>;
 
@@ -302,6 +304,7 @@ export interface AppActions {
   /** Rebuilds the scene with its current options and parameters. */
   reset(): void;
   setSpeed(speed: Speed): void;
+  setSound(on: boolean): void;
   resetCamera(): void;
 
   /** Copies a link that restores the scene, options, parameters and camera, and reports through `notice`. */
@@ -341,6 +344,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     toolOptions: signal<Readonly<ToolOptions>>(DEFAULT_TOOL_OPTIONS),
     playing: signal(true),
     speed: signal<Speed>(1),
+    sound: signal(false),
     recording: signal<number | null>(null),
     stats: signal<Readonly<SimStats>>(EMPTY_STATS),
     fps: signal(0),

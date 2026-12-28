@@ -27,6 +27,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback |
 | `src/render/*` | WebGPU renderer |
 | `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
+| `src/audio/*` | Sound: the synthesiser and what it is told of the world |
 | `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
 | `tests/unit`, `tests/gpu` | Node tests; in-browser WebGPU tests (SwiftShader when there is no GPU) |
 
@@ -338,6 +339,18 @@ until `SimWorld.watchImpacts` asks for them, and the kernels are compiled only t
 - Filters reach as far as the penumbra is wide (distance of the caster times the size of the sun) and retreat as rays add up. After 250 rays per
   pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`. `FrameInput.still` tells that nothing
   moves, which allows four times as many rays per frame.
+
+## Sound
+
+Off until the visitor switches it on; before that nothing is loaded and no audio device is opened. `src/audio/strikes.ts` turns the impacts of a tick into
+strikes: loudness from the energy (4.4 dB for ten times as much), place from the camera, the ten loudest one by one and the rest as one rumble. A body that
+has just struck rests for 0.07 s. `synth.ts` plays them on the audio thread (`worklet.ts`), all of it computed there and nothing recorded:
+
+- A struck solid is a bank of up to eight resonators, driven by the change of a contact force that rises and falls like sin^2. Frequencies, decays and the
+  duration of the contact follow from substance, size and speed (`timbres.ts`). Noise bands and gliding sines add crumbling, cloth, air, floors and blasts.
+- 48 voices; the quietest gives way within 4 ms. A small room, a highpass at 32 Hz, then a slow compressor and a limiter that knows the next 160 samples, so
+  that no peak passes the ceiling and a thousand bricks are a deep rumble. In slow motion everything is lower and longer.
+- `Synth` needs no browser. `tests/unit/audio.test.ts` renders with it and checks levels, offsets, decays, spectra and clicks.
 
 ## Testing
 

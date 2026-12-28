@@ -53,6 +53,7 @@ export function Transport(): JSX.Element {
         <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />
         <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
         <SpeedControl />
+        <SoundButton />
       </div>
       <div class="transport-tools" role="group" aria-label="Tools">
         {TOOLS.map((t) => (
@@ -67,6 +68,13 @@ export function Transport(): JSX.Element {
       {open && <ToolSlip key={tool} info={TOOLS.find((t) => t.id === tool)!} dock={dock} />}
     </div>
   );
+}
+
+/** Off until it is asked for. */
+function SoundButton(): JSX.Element {
+  const { state, actions } = useUi();
+  const on = state.sound.value;
+  return <IconButton icon={on ? 'sound' : 'silence'} label={on ? 'Sound off' : 'Sound on'} shortcut="U" pressed={on} onClick={() => actions.setSound(!on)} />;
 }
 
 /** A native select: five rarely changed values, and it works everywhere. The label over it shows the fraction. */

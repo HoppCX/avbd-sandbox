@@ -1,5 +1,7 @@
 // The application: owns the device, the running world, the renderer, the camera and the tools, and answers the interface.
 import { effect } from '@preact/signals';
+import { Sound, rememberSound, soundRemembered } from '../audio/sound.ts';
+import type { Ear } from '../audio/strikes.ts';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
 import { GpuWorld } from '../gpu/world.ts';
 import { FIGURES } from '../lab/figures.ts';
@@ -53,6 +55,7 @@ export class App {
   readonly input: Input;
   readonly actions: AppActions;
   readonly governor = new Governor();
+  readonly sound = new Sound();
   readonly loop: Loop;
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
@@ -103,6 +106,11 @@ export class App {
       requestAnimationFrame(() => this.frameLab());
     });
     window.addEventListener('hashchange', () => this.followHash());
+    state.sound.value = soundRemembered();
+    effect(() => {
+      this.sound.set(state.sound.value);
+      this.watchImpacts();
+    });
     effect(() => {
       const { colorMode } = effectiveView(state);
       state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies);
@@ -251,6 +259,8 @@ export class App {
     // The same moment from the same angle, but of another world.
     this.shown = '';
     old?.destroy();
+    this.sound.clear();
+    this.watchImpacts();
     this.tickCount = 0;
     this.seenTick = 0;
     this.companion = null;
@@ -322,7 +332,14 @@ export class App {
     };
   }
 
+  /** Impacts cost the graphics card a little, so the world only looks for them while somebody listens. */
+  private watchImpacts(): void { this.world?.watchImpacts?.({ picture: false, report: this.state.sound.peek() }); }
+
   // -------------------------------------------------------------------------------------------------------------------- frame
+
+  private ear(): Ear {
+    return { eye: this.camera.state().eye, right: this.camera.basis().right, focus: this.camera.focusDistance, rate: this.state.speed.value };
+  }
 
   private draw(alpha: number, dt: number): boolean {
     const { state, world, renderer } = this;
@@ -367,6 +384,7 @@ export class App {
 
   private report(dt: number): void {
     const { state, world } = this;
+    if (world?.takeImpacts && state.sound.value) this.sound.hear(world.takeImpacts(), this.ear(), world.params.dt);
     this.frameTime += (dt - this.frameTime) * 0.08;
     if (world && world.stats.tick !== this.seenTick) {
       this.seenTick = world.stats.tick;
@@ -462,6 +480,10 @@ export class App {
       },
       setParam: (key, value) => setParams({ [key]: value }),
       resetParams: () => setParams(state.plateParams.value),
+      setSound: (on) => {
+        state.sound.value = on;
+        rememberSound(on);
+      },
       step: () => {
         state.playing.value = false;
         this.tick();
