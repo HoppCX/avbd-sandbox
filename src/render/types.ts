@@ -34,6 +34,23 @@ export interface CameraState {
   fov: number;
 }
 
+/**
+ * How much of the picture the graphics card has time for. src/app/governor.ts turns these down in steps too small to notice when frames would
+ * otherwise come late. It never touches ViewSettings, which belong to the person.
+ */
+export interface Quality {
+  /** Sides of the internal picture as a share of what `renderScale` asks for, 0.5 .. 1. */
+  scale: number;
+  /** Work spent on soft shadows: 1 is a full shadow map with all its samples, 0.5 a quarter of the texels and half the samples. */
+  shadows: 1 | 0.5;
+  /** Work spent on ambient occlusion: 1 looks in two directions per pixel, 0.5 in one. */
+  occlusion: 1 | 0.5;
+  /** Share of the particles that may be drawn, 0 .. 1. */
+  particles: number;
+}
+
+export const FULL_QUALITY: Readonly<Quality> = { scale: 1, shadows: 1, occlusion: 1, particles: 1 };
+
 /** Things the app wants drawn on top of the scene: tool feedback, link previews, blast radius. */
 export interface GizmoLine { a: Vec3; b: Vec3; color: Vec3; width: number }
 export interface GizmoSphere { center: Vec3; radius: number; color: Vec3; alpha: number }
@@ -47,6 +64,8 @@ export interface FrameInput {
   /** Nothing in the picture has changed since the previous frame. Traced lighting then finishes it sooner. */
   still?: boolean;
   view: ViewSettings;
+  /** Everything at its best where absent. */
+  quality?: Readonly<Quality>;
   /** Outlined body, or -1. */
   highlight: number;
   lines: readonly GizmoLine[];

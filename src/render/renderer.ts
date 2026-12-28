@@ -24,7 +24,7 @@ import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
 import { FrameTimer } from './timer.ts';
 import { TracedLighting } from './traced.ts';
-import type { FrameInput } from './types.ts';
+import { FULL_QUALITY, type FrameInput } from './types.ts';
 import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
 const SHADOW_RESOLUTION = 2048;
@@ -176,21 +176,22 @@ export class Renderer {
     const { view } = input;
     const { sun } = THEMES[view.theme].lighting;
     const camera = cameraFrame(input.camera, this.canvas.width / this.canvas.height);
-    const cascades = fitCascades(camera, sun, SHADOW_RESOLUTION);
+    const shadowRes = SHADOW_RESOLUTION * (input.quality ?? FULL_QUALITY).shadows;
+    const cascades = fitCascades(camera, sun, shadowRes);
     const visualCount = this.world?.visualCount ?? 0;
     const springCount = this.world?.springs ? this.world.springCount : 0;
     // From below, the ground would hide everything above it.
     const groundY = this.world && this.world.groundY !== null && camera.eye[1] > this.world.groundY ? this.world.groundY : null;
     writeFrame(this.frame, input, {
       camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
-      shadowRes: SHADOW_RESOLUTION, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null,
+      shadowRes, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null,
     });
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
       world: this.world!, insts: instances.insts!, skin: surfaces.skin, targets: targets.visibility, samples: targets.samples,
       camera, sun, ground: groundY !== null, shadows: view.shadows, ambientOcclusion: view.ambientOcclusion, still: input.still ?? false,
     });
-    this.keepShadows(view.shadows && !traced);
+    this.keepShadows(view.shadows && !traced ? shadowRes : 0);
 
     const enc = device.createCommandEncoder({ label: 'frame' });
     overlay.prepare(enc, input);
@@ -233,7 +234,7 @@ export class Renderer {
     this.destroyed = true;
     this.traced?.destroy();
     this.releaseTargets();
-    this.keepShadows(false);
+    this.keepShadows(0);
     this.timer?.destroy();
     this.noMask.destroy();
     this.frameBuffer.destroy();
@@ -273,7 +274,7 @@ export class Renderer {
 
   private ensureTargets(input: FrameInput): Targets {
     const { canvas, gpu: { device } } = this;
-    const [width, height] = internalSize([canvas.width, canvas.height], input.view.renderScale, this.most, device.limits.maxTextureDimension2D);
+    const [width, height] = internalSize([canvas.width, canvas.height], input.view.renderScale, this.most, device.limits.maxTextureDimension2D, input.quality?.scale);
     const samples = input.view.antialias ? 4 : 1;
     if (this.targets?.width !== width || this.targets.height !== height || this.targets.samples !== samples) {
       this.releaseTargets();
@@ -334,13 +335,14 @@ export class Renderer {
     this.onShortage?.(width, height);
   }
 
-  private keepShadows(wanted: boolean): void {
-    if (wanted === (this.shadows !== null)) return;
+  /** `resolution` in texels along each side, 0 to give the maps back. */
+  private keepShadows(resolution: number): void {
+    if (resolution === (this.shadows?.map.width ?? 0)) return;
     this.shadows?.map.destroy();
     this.shadows = null;
-    if (wanted) {
+    if (resolution > 0) {
       const map = this.gpu.device.createTexture({
-        label: 'shadow cascades', size: [SHADOW_RESOLUTION, SHADOW_RESOLUTION, CASCADES], format: DEPTH_FORMAT,
+        label: 'shadow cascades', size: [resolution, resolution, CASCADES], format: DEPTH_FORMAT,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       });
       this.shadows = { map, cascades: Array.from({ length: CASCADES }, (_, i) => map.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })) };

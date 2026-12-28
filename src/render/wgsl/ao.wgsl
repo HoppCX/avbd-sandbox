@@ -1,4 +1,4 @@
-// Ground-truth ambient occlusion (Jimenez, Wu, Pesce, Jarabo 2016) at half resolution: for each of two screen-space slices,
+// Ground-truth ambient occlusion (Jimenez, Wu, Pesce, Jarabo 2016) at half resolution: for each of one or two screen-space slices,
 // find the horizons on both sides and integrate the cosine-weighted visible arc between them in closed form.
 #import "render/common"
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -6,7 +6,6 @@
 @group(0) @binding(2) var normals: texture_2d<f32>;
 @group(0) @binding(3) var outAo: texture_storage_2d<rgba16float, write>;
 
-const SLICES: u32 = 2u;
 const STEPS: u32 = 6u;
 
 fn tile(at: vec2u) -> vec2f {
@@ -44,9 +43,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let radius = radiusPx / pxPerMetre;
   let noise = tile(id.xy);
 
+  let slices = u32(frame.effort.z);
   var visible = 0.0;
-  for (var s = 0u; s < SLICES; s++) {
-    let phi = (f32(s) + noise.x) * PI / f32(SLICES);
+  for (var s = 0u; s < slices; s++) {
+    let phi = (f32(s) + noise.x) * PI / f32(slices);
     let dir = vec3f(cos(phi), sin(phi), 0.0);
     let ortho = dir - dot(dir, v) * v;
     let axis = normalize(cross(dir, v));
@@ -77,5 +77,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let arc = (cos(gamma) + 2.0 * h0 * sinG - cos(2.0 * h0 - gamma)) + (cos(gamma) + 2.0 * h1 * sinG - cos(2.0 * h1 - gamma));
     visible += weight * 0.25 * arc;
   }
-  textureStore(outAo, id.xy, vec4f(saturate(visible / f32(SLICES)), 0.0, z, 0.0));
+  // One slice alone may see more than all of the sky and the next one less, so nothing is cut off before the blur has averaged them.
+  textureStore(outAo, id.xy, vec4f(visible / f32(slices), 0.0, z, 0.0));
 }

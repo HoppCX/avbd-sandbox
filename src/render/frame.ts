@@ -3,7 +3,7 @@
 import { hexToLinear, type Rgb } from './color.ts';
 import { CASCADES, type CameraFrame, type Cascade } from './math.ts';
 import { THEMES, voidRadiance } from './theme.ts';
-import type { ColorMode, FrameInput } from './types.ts';
+import { FULL_QUALITY, type ColorMode, type FrameInput } from './types.ts';
 import { UniformStruct } from './uniforms.ts';
 
 /** Views that the culling pass serves: camera, shadow cascades, and the hovered body for the outline. */
@@ -47,6 +47,8 @@ export function createFrameStruct() {
     pool: 'vec4f', // inner, outer radius; haze start, haze end
     ink: 'vec4f', // w = grid strength
     accent: 'vec4f',
+    /** Samples per pixel: blocker search and filter of the shadows, directions of the occlusion. See Quality. */
+    effort: 'vec4f',
     alpha: 'f32',
     time: 'f32',
     exposure: 'f32',
@@ -119,6 +121,8 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('pool', [light.pool[0] * cam.focus, light.pool[1] * cam.focus, cam.focus * 2, Math.max(60, cam.focus * 14)]);
   out.set('ink', [...hexToLinear(theme.ink), light.grid]);
   out.set('accent', [...hexToLinear(theme.accent), 0]);
+  const { shadows, occlusion } = input.quality ?? FULL_QUALITY;
+  out.set('effort', [12 * shadows, 16 * shadows, 2 * occlusion, 0]);
   // The occlusion radius follows the size of what is being looked at, so a card house and a tower both read as solid.
   const aoRadius = Math.min(2.5, Math.max(0.03, cam.focus * 0.07));
   out.set('alpha', [Math.min(1, Math.max(0, input.alpha)), input.time, input.view.exposure, aoRadius, light.bloom, s.shadowRes]);

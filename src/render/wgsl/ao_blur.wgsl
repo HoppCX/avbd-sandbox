@@ -30,5 +30,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       total += w;
     }
   }
-  textureStore(outAo, at, vec4f(sum / total, 0.0, z, 0.0));
+  textureStore(outAo, at, vec4f(saturate(sum / total), 0.0, z, 0.0));
 }

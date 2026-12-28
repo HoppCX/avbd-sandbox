@@ -13,6 +13,7 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
 import { OrbitCamera, type Insets } from './camera.ts';
 import { measureInsets } from './clearance.ts';
+import { Governor } from './governor.ts';
 import { changed, decodeHash, encodeHash, snap } from './hash.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
@@ -51,6 +52,7 @@ export class App {
   readonly tools: Tools;
   readonly input: Input;
   readonly actions: AppActions;
+  readonly governor = new Governor();
   readonly loop: Loop;
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
@@ -334,9 +336,10 @@ export class App {
     this.report(dt);
     const view = effectiveView(state);
     const { highlight, lines, spheres } = this.tools;
+    const { quality } = this.governor;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
+    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, quality, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
     this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
     this.shown = picture;
     if (this.resting) {
@@ -346,7 +349,7 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    renderer.render({ camera, alpha, time: performance.now() / 1000, view, highlight, lines, spheres, still: this.repeats > 0 });
+    renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, still: this.repeats > 0 });
     return true;
   }
 

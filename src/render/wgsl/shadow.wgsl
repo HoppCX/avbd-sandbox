@@ -9,8 +9,6 @@
 @group(0) @binding(4) var shadowNearest: sampler;
 @group(0) @binding(5) var outShadow: texture_storage_2d<rgba16float, write>;
 
-const SEARCH_TAPS: u32 = 12u;
-const FILTER_TAPS: u32 = 16u;
 /// Widest penumbra, as a share of the cascade's half width (about 26 texels at 2048).
 const MAX_RADIUS: f32 = 0.026;
 
@@ -72,22 +70,24 @@ fn compareAt(c: u32, r: Receiver, uv: vec2f) -> f32 {
 fn softShadow(c: u32, r: Receiver, turn: f32) -> f32 {
   let uvPerMetre = vec2f(0.5, -0.5) / r.extent;
   let widest = MAX_RADIUS * r.extent;
+  let searchTaps = u32(frame.effort.x);
+  let filterTaps = u32(frame.effort.y);
   var blockers = 0.0;
   var gapSum = 0.0;
-  for (var i = 0u; i < SEARCH_TAPS; i++) {
-    let at = floor((r.uv + vogel(i, SEARCH_TAPS, turn) * widest * uvPerMetre) * frame.shadowRes);
+  for (var i = 0u; i < searchTaps; i++) {
+    let at = floor((r.uv + vogel(i, searchTaps, turn) * widest * uvPerMetre) * frame.shadowRes);
     let gap = planeDepth(r, at + 0.5) - textureLoad(shadowMap, clamp(vec2i(at), vec2i(0), vec2i(i32(frame.shadowRes) - 1)), c, 0);
     if (gap > 0.0) { blockers += 1.0; gapSum += gap; }
   }
   if (blockers == 0.0) { return compareAt(c, r, r.uv); }
   // The search disc is at least as wide as any filter, so a fully blocked search means full shadow.
-  if (blockers == f32(SEARCH_TAPS)) { return 0.0; }
+  if (blockers == f32(searchTaps)) { return 0.0; }
   let radius = clamp(gapSum / blockers * r.range * frame.sun.w, 1.1 * r.texel, widest);
   var sum = 0.0;
-  for (var i = 0u; i < FILTER_TAPS; i++) {
-    sum += compareAt(c, r, r.uv + vogel(i, FILTER_TAPS, turn) * radius * uvPerMetre);
+  for (var i = 0u; i < filterTaps; i++) {
+    sum += compareAt(c, r, r.uv + vogel(i, filterTaps, turn) * radius * uvPerMetre);
   }
-  return sum / f32(FILTER_TAPS);
+  return sum / f32(filterTaps);
 }
 
 @compute @workgroup_size(8, 8)
