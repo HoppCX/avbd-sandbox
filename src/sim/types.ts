@@ -140,8 +140,8 @@ export interface SimWorld {
   /** Live dynamic bodies. */
   readonly bodyCount: number;
   readonly stats: SimStats;
-  /** Where scene.follow was when `stats` was measured. */
-  readonly followed?: Vec3 | null;
+  /** Where the bodies were that the camera follows (scene/shots.ts), when `stats` was measured. Empty before that. */
+  readonly watched?: ReadonlyMap<number, Vec3>;
   setParams(patch: Partial<SolverParams>): void;
   /** Records and submits one tick (params.substeps substeps). */
   step(): void;

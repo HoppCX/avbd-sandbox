@@ -13,7 +13,7 @@ import { PIGMENT, paint, paints } from './common.ts';
 /** Heights of the plinth and of the domino deck, and the two lanes in z. */
 export const PLINTH = 0.3;
 const DECK = 3.2;
-const FRONT = 0.5;
+export const FRONT = 0.5;
 const BACK = -1.35;
 
 const UP: Vec3 = [0, 1, 0];
@@ -152,7 +152,7 @@ const DOMINOES = { count: 14, first: 0.22, growth: 1.135, x: CRANK[0] + 0.17 };
 const DECK_END = -0.3;
 
 /** Each slab is an eighth larger than the one before, so that the last weighs five hundred times as much as the first. */
-export function dominoes(b: SceneBuilder, p: Palette): { first: number; last: number } {
+export function dominoes(b: SceneBuilder, p: Palette): void {
   const left = CRANK[0] - 0.2;
   b.box([(DECK_END - left) / 2, 0.05, 0.42], { at: [(DECK_END + left) / 2, DECK - 0.05, FRONT], motion: 'static', friction: 0.8, material: p.timber });
   for (const x of [left + 0.15, -2.6, DECK_END - 0.15]) {
@@ -162,18 +162,16 @@ export function dominoes(b: SceneBuilder, p: Palette): { first: number; last: nu
   }
   const { count, first, growth } = DOMINOES;
   const sweep = [PIGMENT.cerulean, PIGMENT.teal, PIGMENT.verdigris, PIGMENT.sage];
-  const bodies: number[] = [];
   let { x } = DOMINOES;
   for (let i = 0; i < count; i++) {
     const tall = first * growth ** i;
     const t = (i / (count - 1)) * (sweep.length - 1.001);
     const k = Math.floor(t);
-    bodies.push(b.box([0.065 * tall, tall / 2, 0.25 * tall], {
+    b.box([0.065 * tall, tall / 2, 0.25 * tall], {
       at: [x, DECK + tall / 2, FRONT], density: 700, friction: 0.6, material: paint(b, v3.lerp([...sweep[k]!], [...sweep[k + 1]!], t - k), { roughness: 0.4 }),
-    }));
+    });
     x += 0.44 * tall;
   }
-  return { first: bodies[0]!, last: bodies[count - 1]! };
 }
 
 // ------------------------------------------------------------------------------------------------------------------------- 3. lift
@@ -182,7 +180,7 @@ const LIFT = { bucket: 0.1, wheel: 0.45, axle: 5.3, travel: 2.15, rim: DECK - 0.
 const PASSENGER = 0.12;
 
 /** The last slab rolls an iron ball into a bucket. It goes down and, over a wheel, pulls up a platform with a ball a fortieth as heavy. */
-export function lift(b: SceneBuilder, p: Palette): { iron: number; bucket: number; passenger: number } {
+export function lift(b: SceneBuilder, p: Palette): { iron: number; passenger: number } {
   const { bucket: x, wheel: radius, axle, travel, rim, platform: floor } = LIFT;
   const world = b.anchorBody();
   const r = 0.2;
@@ -249,7 +247,7 @@ export function lift(b: SceneBuilder, p: Palette): { iron: number; bucket: numbe
 
   // A coil under the bucket lets it down gently.
   b.spring(world, [x, PLINTH, FRONT], bucket, [x, rim - depth, FRONT], { stiffness: 120, damping: 1000, radius: 0.016, material: p.lift });
-  return { iron, bucket, passenger };
+  return { iron, passenger };
 }
 
 // ------------------------------------------------------------------------------------------------------ 4. trampoline and big wheel
@@ -294,7 +292,7 @@ export function trampoline(b: SceneBuilder, p: Palette): void {
 }
 
 /** A motor turns the wheel all the time. Its paddles take the ball from the tray, carry it over the top and let it roll out on the far side. */
-export function bigWheel(b: SceneBuilder, p: Palette): { wheel: number } {
+export function bigWheel(b: SceneBuilder, p: Palette): void {
   const { x, y, radius, speed, paddles } = WHEEL;
   const world = b.anchorBody();
   const end = x - radius - 0.03, begin = end - 0.68;
@@ -330,7 +328,6 @@ export function bigWheel(b: SceneBuilder, p: Palette): { wheel: number } {
   b.hinge(world, wheel, [x, y, FRONT], [0, 0, 1], { motor: { speed: -speed, maxTorque: 400 } });
   for (const side of [-1, 1]) b.box([0.05, (y - PLINTH) / 2 + 0.05, 0.03], { at: [x, (y + PLINTH) / 2, FRONT + side * 0.3], motion: 'static', material: p.dark });
   b.visual(world, { type: 'cylinder', radius: 0.035, halfLength: 0.36 }, { pos: [x, y, FRONT], rot: ALONG_Z, material: p.brass });
-  return { wheel };
 }
 
 // --------------------------------------------------------------------------------------------------------------- 5. jelly and latch
@@ -339,7 +336,7 @@ const GATE: Vec3 = [6.68, 1.95, FRONT];
 const JELLY = 0.26;
 
 /** The ball falls into the cup of a lever. The other end lifts a finger that has kept a jelly from sliding down its slope. */
-export function jellyGate(b: SceneBuilder, p: Palette): { gate: number; jelly: number } {
+export function jellyGate(b: SceneBuilder, p: Palette): { gate: number } {
   const [x, y, z] = GATE;
   const cup = -0.36, reach = 0.74;
   const gate = b.compound([
@@ -364,8 +361,8 @@ export function jellyGate(b: SceneBuilder, p: Palette): { gate: number; jelly: n
     ...[-1, 1].map((side) => bar(v3.add(v3.addScaled(under, along, -0.36), [0, 0.08, side * 0.3]), v3.add(v3.addScaled(under, along, 0.24), [0, 0.08, side * 0.3]), WIRE)),
   ], { at: [0, 0, 0], motion: 'static', friction: 0, material: p.timber });
   for (const side of [-1, 1]) b.capsule(0.03, (under[1] - PLINTH) / 2, { at: [under[0] - 0.28, (under[1] + PLINTH) / 2, z + side * 0.25], motion: 'static', material: p.timber });
-  const jelly = b.softBlob({ center: at, sphere: JELLY - 0.03, cells: 3, density: 150, mu: 9000, lambda: 30000, damping: 0.02, material: p.jelly, friction: 0.7, radius: 0.03 });
-  return { gate, jelly: jelly.at(1, 1, 1) };
+  b.softBlob({ center: at, sphere: JELLY - 0.03, cells: 3, density: 150, mu: 9000, lambda: 30000, damping: 0.02, material: p.jelly, friction: 0.7, radius: 0.03 });
+  return { gate };
 }
 
 // --------------------------------------------------------------------------------------------------------------------- 6. trebuchet
@@ -377,7 +374,7 @@ const TREBUCHET = { pivot: 2.45, long: 2.95, short: 0.95, hang: 0.5, weight: 260
  * The jelly lands on a tread. It turns a shaft that runs to the back lane, where a hook has held down the arm of a trebuchet. The
  * pull of the arm goes through the axis of the shaft, so however heavy the counterweight is, a light push frees it.
  */
-export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; arm: number; stone: number } {
+export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: number } {
   const world = b.anchorBody();
   const { pivot, long, short, hang, weight: heavy, stone: load, release } = TREBUCHET;
   const beside = 0.17, peg = 0.03, arm = 0.34;
@@ -433,7 +430,7 @@ export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; arm: num
     }
   }
   b.visual(world, { type: 'cylinder', radius: 0.05, halfLength: 0.56 }, { pos: axle, rot: ALONG_Z, material: p.brass });
-  return { hook, arm: beam, stone };
+  return { hook, stone };
 }
 
 // -------------------------------------------------------------------------------------------------------------------------- 7. tower
@@ -442,7 +439,7 @@ const TOWER = { x: -2.5, z: BACK - 0.1, storeys: 3, storey: 1.15, half: [0.66, 0
 const CRATE = { levels: 6, slat: 0.05, pitch: 0.15 };
 
 /** A crate full of balls on slender legs. Its slats are welded to the corner posts just firmly enough to hold the balls in. */
-export function tower(b: SceneBuilder, p: Palette, count: number): { balls: number[] } {
+export function tower(b: SceneBuilder, p: Palette, count: number): { post: number; balls: number[] } {
   const { x, z, storeys, storey, half: [hx, hz] } = TOWER;
   const skin = 0.0005;
   let y = PLINTH;
@@ -499,5 +496,5 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { balls: numb
       density: 350, friction: 0.3, material: sweep[(5 * n + 3 * j) % sweep.length]!,
     }));
   }
-  return { balls };
+  return { post: posts[1]!, balls };
 }

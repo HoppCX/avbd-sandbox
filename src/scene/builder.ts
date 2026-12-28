@@ -15,6 +15,7 @@ import type {
   SceneDesc,
   SceneRuntime,
   Shape,
+  ShotDesc,
   SolverParams,
   SpringDesc,
   SpringMode,
@@ -299,6 +300,7 @@ export class SceneBuilder {
   private cameraDesc: CameraDesc = { target: [0, 1, 0], distance: 10, yaw: 0.6, pitch: 0.35 };
   private overrides: Partial<SolverParams> = {};
   private followed: number | undefined;
+  private readonly shots: ShotDesc[] = [];
   private headroomSlots: number | undefined;
   private families = 0;
   private worldAnchor = -1;
@@ -323,6 +325,11 @@ export class SceneBuilder {
   /** Lets the camera travel with a body. */
   follow(body: number): void {
     this.followed = body;
+  }
+
+  /** Adds a shot to what the camera shows by itself. */
+  shot(shot: ShotDesc): void {
+    this.shots.push(shot);
   }
 
   params(patch: Partial<SolverParams>): void {
@@ -858,6 +865,7 @@ export class SceneBuilder {
     };
     if (scripts.length > 0) scene.update = (rt) => scripts.forEach((run) => run(rt));
     if (this.followed !== undefined) scene.follow = this.followed;
+    if (this.shots.length > 0) scene.shots = this.shots;
     if (this.headroomSlots !== undefined) scene.spawnHeadroom = this.headroomSlots;
     validateScene(scene);
     return scene;
@@ -1046,7 +1054,9 @@ export function validateScene(scene: SceneDesc): void {
       for (const k of s.tearSprings) if (k !== NO_TEAR) index(k, scene.springs.length, `${what} tear spring`);
     }
   });
-  const c = scene.camera;
-  finite([...c.target, c.distance, c.yaw, c.pitch, c.fov ?? 1], 'camera');
-  positive(c.distance, 'camera distance');
+  for (const c of [scene.camera, ...(scene.shots ?? []).map((s) => s.camera)]) {
+    finite([...c.target, c.distance, c.yaw, c.pitch, c.fov ?? 1], 'camera');
+    positive(c.distance, 'camera distance');
+  }
+  for (const s of scene.shots ?? []) for (const body of [s.cue.body, s.follow ?? s.cue.body]) index(body, n, 'shot');
 }

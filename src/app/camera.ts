@@ -31,6 +31,8 @@ export class OrbitCamera {
   private now = copy(this.home);
   private fov = DEFAULT_FOV;
   private exact = false;
+  /** Somebody has taken the camera from whatever leads it. */
+  private held = false;
   private fling = { yaw: 0, pitch: 0 };
   /** Canvas size in CSS pixels. */
   private width = 1;
@@ -50,6 +52,7 @@ export class OrbitCamera {
   /** Jumps to a scene's opening view. `exact`: the view has been fitted to this window already. */
   frame(desc: CameraDesc, exact = false): void {
     this.exact = exact;
+    this.held = false;
     const { target, distance, yaw, pitch } = desc;
     this.home = { target: [...target], distance, yaw, pitch };
     this.fov = desc.fov ?? DEFAULT_FOV;
@@ -86,8 +89,9 @@ export class OrbitCamera {
       || Math.min(turned, 2 * Math.PI - turned) > 0.35 || Math.abs(goal.pitch - home.pitch) > 0.35;
   }
 
-  /** Glides back to the opening view, the short way round. */
+  /** Glides back to the opening view, the short way round, or to the action where the scene leads the camera. */
   reset(): void {
+    this.held = false;
     this.goal = copy(this.home);
     this.goal.yaw += Math.round((this.now.yaw - this.home.yaw) / (2 * Math.PI)) * 2 * Math.PI;
     this.fling = { yaw: 0, pitch: 0 };
@@ -98,12 +102,14 @@ export class OrbitCamera {
 
   /** Goes to a described view without making it the scene's own. */
   jump(desc: CameraDesc): void {
+    this.held = true;
     this.goal = { target: [...desc.target], distance: desc.distance, yaw: desc.yaw, pitch: desc.pitch };
     this.now = copy(this.goal);
   }
 
   /** Drag by CSS pixels. */
   orbit(dx: number, dy: number): void {
+    this.held = true;
     const rate = 0.0055;
     this.goal.yaw -= dx * rate;
     this.goal.pitch = clampPitch(this.goal.pitch + dy * rate);
@@ -117,6 +123,7 @@ export class OrbitCamera {
 
   /** Moves the scene with the cursor, as if held at the depth of the target. */
   pan(dx: number, dy: number): void {
+    this.held = true;
     const { right, up } = this.basis();
     const metres = 1 / this.pixelsPerMetre();
     this.goal.target = this.above(v3.addScaled(v3.addScaled(this.goal.target, right, -dx * metres), up, dy * metres));
@@ -124,6 +131,7 @@ export class OrbitCamera {
 
   /** Scales the distance. The point under the cursor stays where it is on the screen: the ground there, or a point as far away as the target. */
   dolly(factor: number, x: number, y: number): void {
+    this.held = true;
     const { target, distance } = this.goal;
     const next = Math.min(2000, Math.max(0.25, distance * factor));
     const applied = next / distance;
@@ -143,12 +151,14 @@ export class OrbitCamera {
 
   /** Moves the target through the scene: +x right, +y up, +z forward along the view, in units per second of its own size. */
   fly(x: number, y: number, z: number, dt: number): void {
+    this.held = true;
     const { right, forward } = this.basis();
     const speed = Math.max(1, this.goal.distance) * 0.9 * dt;
     this.goal.target = this.above(v3.addScaled(v3.addScaled(v3.addScaled(this.goal.target, right, x * speed), forward, z * speed), [0, 1, 0], y * speed));
   }
 
   focus(point: Vec3): void {
+    this.held = true;
     this.goal.target = [...point];
     this.goal.distance = Math.min(this.goal.distance, Math.max(1.5, this.goal.distance * 0.55));
   }
@@ -157,6 +167,12 @@ export class OrbitCamera {
   carry(by: Vec3): void {
     for (const o of [this.home, this.goal]) o.target = v3.add(o.target, by);
     this.carried = v3.add(this.carried, by);
+  }
+
+  /** Shows what the scene wants to be seen. Once somebody has taken the camera, only the way home leads there. */
+  lead(view: CameraDesc): void {
+    this.home = { target: [...view.target], distance: view.distance, yaw: view.yaw, pitch: view.pitch };
+    if (!this.held) this.goal = copy(this.home);
   }
 
   update(dt: number): void {

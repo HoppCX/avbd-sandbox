@@ -7,9 +7,10 @@ import type { ManifoldSlot } from './adjacency.ts';
 import { dispatchCounted, mostManifolds } from './dispatch.ts';
 
 const RECORD_BYTES = 32;
-/** The result, the counters, and the position of one body. */
-const POSITION_AT = RECORD_BYTES + CNT.COUNT * 4;
-const SAMPLE_BYTES = POSITION_AT + 16;
+/** The result, the counters, and the positions of a few bodies. */
+const POSITIONS_AT = RECORD_BYTES + CNT.COUNT * 4;
+const MOST_WATCHED = 16;
+const SAMPLE_BYTES = POSITIONS_AT + MOST_WATCHED * 16;
 /** Readbacks in flight. When the GPU is further behind than this, samples are skipped rather than queued. */
 const RING = 4;
 
@@ -24,15 +25,15 @@ export interface Measurement {
   maxSpeed: number;
   /** The counter block, indexed by CNT. */
   counters: Uint32Array;
-  /** Position of the body given to encode(). */
-  position: Vec3;
+  /** Where the bodies given to encode() were. */
+  positions: ReadonlyMap<number, Vec3>;
 }
 
 /** Reduces the state of the scene to a handful of numbers on the GPU and hands them to the CPU without waiting for them. */
 export class StatsPass {
   private readonly free: GPUBuffer[] = [];
   private readonly staging: GPUBuffer[] = [];
-  private pending: { buffer: GPUBuffer; tick: number } | null = null;
+  private pending: { buffer: GPUBuffer; tick: number; watched: readonly number[] } | null = null;
   private destroyed = false;
 
   private constructor(
@@ -69,7 +70,7 @@ export class StatsPass {
   }
 
   /** Records a measurement of the substep whose contacts are in `slot`, unless every staging buffer is still in flight. */
-  encode(enc: GPUCommandEncoder, slot: ManifoldSlot, tick: number, follow = 0): void {
+  encode(enc: GPUCommandEncoder, slot: ManifoldSlot, tick: number, bodies: readonly number[] = []): void {
     const buffer = this.free.pop() ?? (this.staging.length < RING ? this.addStaging() : undefined);
     if (!buffer) return;
     const u = this.buffers.paramWords.u;
@@ -89,8 +90,9 @@ export class StatsPass {
     pass.end();
     enc.copyBufferToBuffer(this.records, 0, buffer, 0, RECORD_BYTES);
     enc.copyBufferToBuffer(this.buffers.counters, 0, buffer, RECORD_BYTES, CNT.COUNT * 4);
-    enc.copyBufferToBuffer(this.buffers.poses, follow * POSE_WORDS * 4, buffer, POSITION_AT, 16);
-    this.pending = { buffer, tick };
+    const watched = bodies.slice(0, MOST_WATCHED);
+    watched.forEach((body, i) => enc.copyBufferToBuffer(this.buffers.poses, body * POSE_WORDS * 4, buffer, POSITIONS_AT + 16 * i, 16));
+    this.pending = { buffer, tick, watched };
   }
 
   /** Call after the submit that contains encode(). Resolves to null when nothing was recorded or the world is gone. */
@@ -98,7 +100,7 @@ export class StatsPass {
     const { pending } = this;
     this.pending = null;
     if (!pending) return null;
-    const { buffer, tick } = pending;
+    const { buffer, tick, watched } = pending;
     try {
       await buffer.mapAsync(GPUMapMode.READ);
     } catch {
@@ -112,7 +114,7 @@ export class StatsPass {
     return {
       tick, maxPenetration: r[0]!, maxJointError: r[1]!, meanJointError: r[3]! > 0 ? r[2]! / r[3]! : 0, kineticEnergy: r[4]!, brokenJoints: r[5]!,
       maxSpeed: r[6]!, counters: new Uint32Array(bytes, RECORD_BYTES, CNT.COUNT),
-      position: [...new Float32Array(bytes, POSITION_AT, 3)] as Vec3,
+      positions: new Map(watched.map((body, i) => [body, [...new Float32Array(bytes, POSITIONS_AT + 16 * i, 3)] as Vec3])),
     };
   }
 

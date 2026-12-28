@@ -201,6 +201,15 @@ export interface CameraDesc {
   fov?: number;
 }
 
+/** One shot of a scene that is worth following with the camera. */
+export interface ShotDesc {
+  /** The shot begins when this body has moved so far from where it was built, metres. */
+  cue: { body: number; moved: number };
+  /** Where to look from. With `follow`, the target is measured from that body. */
+  camera: CameraDesc;
+  follow?: number;
+}
+
 /** Runtime handle passed to scripted scenes. Implemented by the app over whichever world is running. */
 export interface SceneRuntime {
   readonly time: number;
@@ -237,6 +246,8 @@ export interface SceneDesc {
   camera: CameraDesc;
   /** A body the camera travels with, for scenes with a vehicle. */
   follow?: number;
+  /** What the camera shows by itself, in the order of the story, until somebody takes it over. Before the first cue it is `camera`. */
+  shots?: ShotDesc[];
   /** Overrides on DEFAULT_PARAMS. */
   params: Partial<SolverParams>;
   /** Runs once per tick, before the step. */

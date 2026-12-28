@@ -15,6 +15,7 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
 import { OrbitCamera, type Insets } from './camera.ts';
 import { measureInsets } from './clearance.ts';
+import { Director } from './director.ts';
 import { Governor } from './governor.ts';
 import { changed, decodeHash, encodeHash, snap } from './hash.ts';
 import { Input } from './input.ts';
@@ -76,6 +77,8 @@ export class App {
   private frameTime = 1 / 60;
   /** Last known position of the body the camera travels with. */
   private companion: Vec3 | null = null;
+  /** Moves the camera through a scene that has shots. */
+  private director: Director | null = null;
   /** What the latest picture showed, and how many identical ones came before it. */
   private shown = '';
   private repeats = 0;
@@ -264,6 +267,8 @@ export class App {
     this.tickCount = 0;
     this.seenTick = 0;
     this.companion = null;
+    // Whoever has asked for less motion keeps the view of the whole.
+    this.director = world.scene.shots && !matchMedia('(prefers-reduced-motion: reduce)').matches ? new Director(world.scene) : null;
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
     this.camera.setInsets(this.insets());
@@ -346,6 +351,7 @@ export class App {
     // The window has moved to another screen, or the page was zoomed.
     if (window.devicePixelRatio !== this.density) this.resize();
     this.input.update(dt);
+    if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, dt));
     this.camera.setInsets(this.insets());
     this.camera.update(dt);
     this.tools.update(dt);
@@ -389,9 +395,10 @@ export class App {
     if (world && world.stats.tick !== this.seenTick) {
       this.seenTick = world.stats.tick;
       state.history.push(this.seenTick * world.params.dt, world.stats);
-      if (world.followed) {
-        if (this.companion) this.camera.carry(v3.sub(world.followed, this.companion));
-        this.companion = world.followed;
+      const { follow } = world.scene, followed = follow === undefined ? undefined : world.watched?.get(follow);
+      if (followed) {
+        if (this.companion) this.camera.carry(v3.sub(followed, this.companion));
+        this.companion = followed;
       }
     }
     // The world enlarges full buffers by itself within a moment. If that does not help, the person should know.

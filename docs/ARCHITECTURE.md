@@ -324,6 +324,14 @@ until `SimWorld.watchImpacts` asks for them, and the kernels are compiled only t
 - The other 64 are for joints and springs. The kernels that break or cut a link write its index into `breaks`, so nobody has to search for them.
 - What a body is made of (`src/sim/matter.ts`) follows from its look and density. Records carry it together with the material.
 
+### A scene that leads the camera
+
+A scene may list `shots` (`SceneBuilder.shot`): a view, fixed or travelling with a body, and a cue, which is a body that has moved some way from where it was
+built. The world copies the positions of these bodies (`src/scene/shots.ts`, at most 16) into its regular measurement and offers them as `SimWorld.watched`.
+`src/app/director.ts` picks the latest shot whose cue has come and swings the camera over. Cues lie in the scene and not on the clock, so the camera keeps up with
+slow motion, goes back when the scene does, and waits if the visitor stops the machine. Any move of the camera by hand ends it (`OrbitCamera.lead`), the way
+home takes it up again, and with reduced motion the view of the whole stays.
+
 ### Traced lighting
 
 `ViewSettings.lighting = 'traced'` replaces shadow maps and screen-space occlusion by rays (`src/render/traced.ts`, `trace-scene.ts`,

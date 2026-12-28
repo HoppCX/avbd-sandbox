@@ -1,5 +1,6 @@
 import { solidProperties } from '../scene/builder.ts';
 import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
+import { watchedBodies } from '../scene/shots.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
 import type { FieldEvent, GpuPhase, Impact, ImpactSide, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
@@ -55,8 +56,10 @@ interface SpawnPool {
 export class GpuWorld implements SimWorld {
   readonly scene: SceneDesc;
   readonly render: RenderWorld;
-  followed: Vec3 | null = null;
+  watched: ReadonlyMap<number, Vec3> = new Map();
   private readonly device: GPUDevice;
+  /** Bodies the camera wants to know about. */
+  private readonly followed: readonly number[];
   private readonly timer: PhaseTimer | null;
   private readonly posesPrev: GPUBuffer;
   private readonly posesCurr: GPUBuffer;
@@ -125,6 +128,7 @@ export class GpuWorld implements SimWorld {
     this.device = device;
     this.scene = scene;
     this.solverParams = params;
+    this.followed = watchedBodies(scene);
     this.surfaces = surfaces;
     this.surfaceDescs = scene.surfaces;
     this.timer = gpu.timestamps ? new PhaseTimer(device) : null;
@@ -209,7 +213,7 @@ export class GpuWorld implements SimWorld {
     enc.copyBufferToBuffer(buffers.poses, 0, this.posesCurr, 0, bytes);
     const { impacts } = engine;
     if (this.watching.report) impacts?.encodeReport(enc, tick);
-    if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick, this.scene.follow);
+    if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick, this.followed);
     timed?.resolve(enc);
     device.queue.submit([enc.finish()]);
 
@@ -255,7 +259,7 @@ export class GpuWorld implements SimWorld {
       colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds > 0, maxPenetration: m.maxPenetration,
       maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
     };
-    if (this.scene.follow !== undefined) this.followed = m.position;
+    this.watched = m.positions;
     this.setLimit(c[CNT.COLORS]!);
     if (m.brokenJoints > 0) this.torn = true;
     void this.masses.follow(m.brokenJoints, this.engine.links);
