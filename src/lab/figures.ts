@@ -65,7 +65,7 @@ const figure2: FigureDef = {
   id: 'lab-fig2',
   figure: 'Fig. 2',
   title: 'Two springs, one stiff, one soft',
-  caption: 'Three blocks on two springs whose stiffnesses differ 10,000 times. The soft upper spring should barely stretch.',
+  caption: 'Three blocks on two springs whose stiffnesses differ 10,000 times. The soft upper one should hardly stretch, and with five iterations of AVBD it does not. VBD needs thirty substeps to come close.',
   hint: 'VBD walks the blocks toward equilibrium one at a time, and the stiff spring between them holds each back. The numbers are the longest stretch so far.',
   build: springTriple,
   variants: inRow(2.2, [
@@ -130,7 +130,7 @@ const figure4: FigureDef = {
   id: 'lab-fig4',
   figure: 'Fig. 4',
   title: 'A bridge of stiff and soft springs',
-  caption: 'Eight blocks strung between two fixed ones, on springs alternating 10,000:1. The bridge should hang almost level.',
+  caption: 'Eight blocks strung between two fixed ones, on springs alternating 10,000:1. The bridge should hang almost level: with AVBD it does after 5 iterations, with VBD not after 100.',
   hint: 'The reference is AVBD with 300 iterations per step, which agrees with 10,000 of VBD. The numbers are the deepest sag so far.',
   build: springBridge,
   variants: bridges([
@@ -287,8 +287,7 @@ const figure9: FigureDef = {
   id: 'lab-fig9',
   figure: 'Fig. 9',
   title: 'Heavy balls on a chain',
-  caption: 'Two balls, each 1,000 times as heavy as a link, hang from a chain over a bar. The chain has to carry them both.',
-  hint: 'The numbers are the largest stretch so far. Once a ball lies on the floor its chain goes slack, so the end of the film says nothing about it.',
+  caption: 'Two balls, each 1,000 times as heavy as a link, hang from a chain over a bar. AVBD and VBD carry them. With sequential impulse and XPBD the chain is pulled through the bar within two seconds.',
   build: chainOverBar,
   variants: inRow(1.9, [
     { label: 'Seq. impulse, 20 iterations', short: 'SI 20', method: 'si', params: { iterations: 20 }, color: VIOLET },
@@ -329,7 +328,7 @@ const figure10: FigureDef = {
   id: 'lab-fig10',
   figure: 'Fig. 10',
   title: 'A stack that grows upward',
-  caption: 'Each box is 1.7 times the size of the one below, so the smallest carries thousands of times its own weight.',
+  caption: 'Each box is 1.7 times the size of the one below, so the smallest carries thousands of times its own weight. Sequential impulse crushes it, and the stack comes down. With AVBD it stands.',
   build: growingStack,
   variants: inRow(4.6, [
     { label: 'Seq. impulse, 20 iterations', short: 'SI 20', method: 'si', params: { iterations: 20 }, color: VIOLET },
@@ -363,7 +362,7 @@ const figure11: FigureDef = {
   id: 'lab-fig11',
   figure: 'Fig. 11',
   title: 'Friction, side by side',
-  caption: 'Blocks leave a line at 5 m/s with friction from 0.15 to 0.8. Both solvers should stop each one in the same place.',
+  caption: 'Blocks leave a line at 5 m/s with friction from 0.15 to 0.8. Here the methods agree: both stop each block in the same place.',
   build: slidingRow,
   variants: inRow(6.6, [
     { label: 'Seq. impulse, 4 iterations', short: 'SI 4', method: 'si', params: { iterations: 4 }, color: VIOLET },
