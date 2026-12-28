@@ -9,6 +9,8 @@ const ACROSS = 0.6;
 const USEFUL = 0.3;
 /** Scenes leave about this share of their frame empty at the side. */
 const MARGIN = 0.1;
+/** A scene gives way to the notes until it has this share of its size, and this share of the window's width. */
+const SMALLEST = 0.8, ROOMY = 0.7;
 
 const isAcross = (r: Rect, width: number): boolean => r.right - r.left > ACROSS * width;
 
@@ -30,8 +32,10 @@ export function sceneInsets(port: { width: number; height: number }, work: reado
   const frame = Math.min(width - left - right, DESIGN_ASPECT * height);
   const spare = width - left - right - frame;
   const column = Math.max(0, ...notes.filter((n) => !isAcross(n, width)).map((n) => n.right)) - left - MARGIN * frame;
-  const shift = Math.max(spare / 2, Math.min(column, 0.75 * spare));
-  return { left: left + shift, top, right: right + spare - shift, bottom };
+  // Without enough of that the scene rather gets a little smaller than have the notes printed over it.
+  const give = Math.max(0, Math.min(frame * (1 - SMALLEST), width - left - right - spare - ROOMY * width));
+  const shift = Math.max(spare / 2, Math.min(column, Math.max(0.75 * spare, give > 0 ? spare + give : 0)));
+  return { left: left + shift, top, right: right + Math.max(0, spare - shift), bottom };
 }
 
 /** A sheet that is pulled up beyond this share of the window lies over the scene. Making room for all of it would leave a stamp. */

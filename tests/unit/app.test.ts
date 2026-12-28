@@ -355,8 +355,15 @@ describe('the room for a scene', () => {
     expect(middle({ width: 2560 }, sceneInsets({ width: 2560, height: 1300 }, [], [caption]))).toBe(1280);
     const port = { width: 1440, height: 850 }, insets = sceneInsets(port, [], [caption]);
     expect(middle(port, insets)).toBeGreaterThan(740);
-    // Without getting any smaller for it.
-    expect(port.width - insets.left - insets.right).toBeCloseTo(1.45 * port.height, 6);
+    // Hardly any smaller for it.
+    expect(port.width - insets.left - insets.right).toBeGreaterThan(0.95 * 1.45 * port.height);
+  });
+
+  it('makes room for the caption in a window that has none to spare', () => {
+    const port = { width: 1200, height: 750 }, insets = sceneInsets(port, [], [box(20, 14, 350, 240)]);
+    // All but the margin that scenes leave empty anyway.
+    expect(insets.left).toBeGreaterThan(250);
+    expect(port.width - insets.left - insets.right).toBeGreaterThan(0.8 * 1.45 * port.height);
   });
 
   it('lies between the caption and the sheet on a phone', () => {
