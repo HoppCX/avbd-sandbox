@@ -206,9 +206,9 @@ export class LabController {
   /** Rough widths of the sub-captions: the serif label with its "(a) ", and the note, which leaves room for the longest number. */
   private widths(port: Viewport): number[] {
     const { quote } = this.figure.def, note = quote ? 6.8 * (quote.noun.length + (quote.stat === 'max' ? 13 : 8)) : 0;
-    // In its narrow layout (src/ui/media.ts) the interface shows only the letters.
-    const letters = port.width <= 720 || port.height <= 520;
-    return this.model.variants.map((v) => Math.max(26 + (letters ? 0 : 6.8 * v.label.length), note));
+    // In its narrow layout (src/ui/media.ts) the interface shows the short names.
+    const small = port.width <= 720 || port.height <= 520;
+    return this.model.variants.map((v) => Math.max(26 + 6.8 * (small ? v.short : v.label).length, note));
   }
 
   /** Lines over which the sub-captions have to be spread so that neighbours on one line do not run into each other. */
