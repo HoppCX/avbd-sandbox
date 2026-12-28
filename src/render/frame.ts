@@ -71,6 +71,8 @@ export function createFrameStruct() {
     colorMode: 'u32',
     visualCount: 'u32',
     springCount: 'u32',
+    /** Places for chips after the springs, see particles.ts. */
+    chipCount: 'u32',
     highlight: 'u32',
     /** BVH overlay: leaf count and first level drawn. */
     bvhLeaves: 'u32',
@@ -87,6 +89,7 @@ export interface FrameState {
   shadowRes: number;
   visualCount: number;
   springCount: number;
+  chipCount: number;
   groundY: number | null;
   bvhLeaves: number;
   /** See ColorScale.update(). */
@@ -160,5 +163,5 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   const flags = (input.view.shadows && !s.traced ? FF.SHADOWS : 0) | (input.view.ambientOcclusion ? FF.AO : 0) | (input.view.bloom ? FF.BLOOM : 0)
     | (s.before && input.view.ambientOcclusion ? FF.BOUNCE : 0)
     | (s.groundY !== null ? FF.GROUND : 0) | (input.highlight >= 0 ? FF.OUTLINE : 0);
-  out.setU('flags', [flags, COLOR_MODES[input.view.colorMode], s.visualCount, s.springCount, input.highlight >>> 0, s.bvhLeaves]);
+  out.setU('flags', [flags, COLOR_MODES[input.view.colorMode], s.visualCount, s.springCount, s.chipCount, input.highlight >>> 0, s.bvhLeaves]);
 }

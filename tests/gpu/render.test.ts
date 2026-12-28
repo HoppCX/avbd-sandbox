@@ -37,13 +37,13 @@ async function cull(source: SyntheticWorld, frameInput: FrameInput) {
   const cascades = fitCascades(camera, THEMES.day.lighting.sun, 2048);
   writeFrame(frame, frameInput, {
     camera, cascades, size: [1600, 1000], canvas: [1600, 1000], samples: 4, shadowRes: 2048,
-    visualCount: world.visualCount, springCount: world.springCount, groundY: world.groundY, bvhLeaves: 1, extent: { origin: [0, 0, 0], length: 1, radius: 1 },
+    visualCount: world.visualCount, springCount: world.springCount, chipCount: 0, groundY: world.groundY, bvhLeaves: 1, extent: { origin: [0, 0, 0], length: 1, radius: 1 },
   });
   const stage = InstanceStage.create(device, uniform(frame.f), uniform(packPalette()));
   await compiled(device);
   stage.setWorld(world);
   const enc = device.createCommandEncoder();
-  stage.encodeCulling(enc, world.visualCount, world.springCount);
+  stage.encodeCulling(enc, world.visualCount, world.springCount, null);
   device.queue.submit([enc.finish()]);
   const { insts, list, draws } = stage.debug!;
   const out = { insts: await readBuffer(device, insts), list: new Uint32Array(await readBuffer(device, list)), draws: new Uint32Array(await readBuffer(device, draws)) };

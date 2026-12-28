@@ -34,6 +34,8 @@ export interface Lighting {
   /** Radiance of the ground in full light, and how much more of each colour there is at the middle of the pool. */
   ground: Rgb;
   heart: Rgb;
+  /** Of the dust that the ground gives. */
+  dust: Rgb;
   /** Radii of the pool of light on the ground, in multiples of the size of the scene. */
   pool: [number, number];
   /** How much the sheet mirrors, as a multiple of what varnish would. */
@@ -67,6 +69,7 @@ export const THEMES: Readonly<Record<ThemeName, Theme>> = {
       bounce: [0.37, 0.35, 0.315],
       ground: toneMapInverse(hexToLinear(DAY_BACKGROUND)),
       heart: [0, 0, 0],
+      dust: [0.6, 0.57, 0.52],
       pool: [9, 32],
       gloss: 0.4,
       grid: 0.42,
@@ -88,6 +91,7 @@ export const THEMES: Readonly<Record<ThemeName, Theme>> = {
       bounce: [0.1, 0.088, 0.085],
       ground: [0.044, 0.056, 0.098],
       heart: [0.75, 0.45, 0.2],
+      dust: [0.4, 0.4, 0.44],
       pool: [0.6, 4.2],
       gloss: 1,
       grid: 0.2,

@@ -32,6 +32,8 @@ export interface RenderWorld {
   readonly bvh: { nodes: GPUBuffer; leaves: GPUBuffer; colliders: GPUBuffer; leafCount: number; colliderCount: number } | null;
   /** Height of the visible ground plane, or null for none. */
   readonly groundY: number | null;
+  /** Ticks simulated so far, the length of one, and gravity downwards in m/s^2. Absent where nothing is thrown up. */
+  readonly clock?: { readonly tick: number; readonly tickSeconds: number; readonly gravity: number };
   /**
    * Impact[] (wgsl/impact.wgsl), rewritten every tick with what struck or gave way in it; most entries are empty. Null while nobody has asked for it
    * with SimWorld.watchImpacts, or where the world has none.
@@ -266,6 +268,8 @@ export interface SimWorld {
    * it is asked to; the list appears a moment later, when its kernels are compiled.
    */
   watchImpacts?(wanted: { picture: boolean; report: boolean }): void;
+  /** Called while a tick is recorded, after its last pass, for whoever has to read render.impacts in time. */
+  onTick?: ((enc: GPUCommandEncoder) => void) | null;
   /** What happened since the last call, a few frames late. */
   takeImpacts?(): readonly Impact[];
   /** Absent in worlds that cannot go back. */

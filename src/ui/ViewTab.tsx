@@ -9,7 +9,7 @@ import { linearScale, logScale } from './scales.ts';
 
 type Toggle = { [K in keyof ViewSettings]: ViewSettings[K] extends boolean ? K : never }[keyof ViewSettings];
 
-const QUALITY: readonly [Toggle, string][] = [['shadows', 'Shadows'], ['ambientOcclusion', 'Ambient occlusion'], ['antialias', 'Antialiasing'], ['bloom', 'Bloom']];
+const QUALITY: readonly [Toggle, string][] = [['shadows', 'Shadows'], ['ambientOcclusion', 'Ambient occlusion'], ['antialias', 'Antialiasing'], ['bloom', 'Bloom'], ['particles', 'Dust and sparks']];
 const OVERLAYS: readonly [Toggle, string][] = [['overlayContacts', 'Contact points and forces'], ['overlayJoints', 'Joint frames'], ['overlayBvh', 'Bounding volume tree']];
 const COLOUR_MODES: readonly Choice<ColorMode>[] = [
   { value: 'material', label: 'Material' },

@@ -18,9 +18,10 @@ import type { RenderWorld } from '../sim/types.ts';
 import { packPalette, type Span } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
 import { allocate, B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
-import { InstanceStage } from './instances.ts';
+import { CHIPS, InstanceStage } from './instances.ts';
 import { CASCADES, type CameraFrame, cameraFrame, fitCascades, internalSize } from './math.ts';
 import { OverlayStage } from './overlay.ts';
+import type { Call, ParticleStage } from './particles.ts';
 import {
   DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, scenePipelines, sceneSources, shadowPipelines,
   type PassPipelines, type SceneLayouts, type ScenePipelines,
@@ -84,7 +85,7 @@ interface Targets {
 }
 
 /** What is drawn of a world. */
-interface Counts { visuals: number; springs: number; ground: boolean }
+interface Counts { visuals: number; springs: number; ground: boolean; particles: ParticleStage | null }
 /** The part of the picture that belongs to the first or the second world. */
 type Area = Part & { side: 0 | 1 };
 
@@ -109,7 +110,7 @@ export class Renderer {
   private most = MOST_PIXELS;
   private targets: Targets | null = null;
   /** Shadow cascades. Traced lighting has no use for their 50 MB. */
-  private shadows: { map: GPUTexture; cascades: readonly GPUTextureView[] } | null = null;
+  private shadows: { map: GPUTexture; all: GPUTextureView; cascades: readonly GPUTextureView[] } | null = null;
   private world: RenderWorld | null = null;
   /** The second world, and what it takes to draw it. */
   private rival: RenderWorld | null = null;
@@ -125,6 +126,8 @@ export class Renderer {
   private before: { camera: CameraFrame; look: string } | null = null;
   private traced: TracedLighting | null = null;
   private compiling: Promise<void> | null = null;
+  private particles: ParticleStage | null = null;
+  private compilingParticles = false;
   /** The latest frame asked for traced lighting, but its pipelines were not ready. */
   private awaitsTracing = false;
   /** What the latest frame lacks, because it was not compiled. */
@@ -234,6 +237,26 @@ export class Renderer {
     return compileNow(this.split.needs());
   }
 
+  /** Records what the blows of a tick throw up, into the encoder of that tick, after its last pass. */
+  tick(enc: GPUCommandEncoder): void {
+    const { quality = FULL_QUALITY, view } = this.last ?? {};
+    this.particles?.encodeTick(enc, quality.particles, THEMES[view?.theme ?? 'day'].lighting.dust);
+  }
+
+  /** Dust that a tool raises, with the next tick. */
+  raise(call: Call): void { this.particles?.call(call); }
+
+  /** Compiles dust and sparks in the background, behind everything a scene needs to be seen and to move. */
+  prepareParticles(): void {
+    if (this.compilingParticles) return;
+    this.compilingParticles = true;
+    import('./particles.ts').then(({ ParticleStage }) => ParticleStage.create(this.gpu.device, this.frameBuffer, this.layouts.frame, this.layouts.visibility)).then((stage) => {
+      if (this.destroyed) return stage.destroy();
+      stage.setWorld(this.world);
+      this.particles = stage;
+    }, (reason: unknown) => console.error('Dust and sparks are not available:', reason));
+  }
+
   /** `extent` (reveal.ts) sets the order in which the pieces of the scene arrive. `rival` is the same scene in another state, see FrameInput.split. */
   setWorld(world: RenderWorld | null, extent: Extent = NOWHERE, rival: RenderWorld | null = null): void {
     this.world = world;
@@ -247,6 +270,7 @@ export class Renderer {
     this.leaving = true;
     this.scale.reset();
     this.bound = null;
+    this.particles?.setWorld(world);
     if (!world) for (const stage of [this.stages.instances, this.stages.surfaces, this.stages.overlay]) stage.setWorld(null);
   }
 
@@ -280,16 +304,19 @@ export class Renderer {
     this.holdPicture(enc, targets, input.reveal);
     const look = [view.theme, view.colorMode].join(), span = this.scale.update(view.colorMode, input.time);
     const before = gathers && this.before?.look === look ? this.before.camera : null;
+    // Whoever compares two worlds wants to see both.
+    const moment = input.moment ?? this.world?.clock?.tick ?? 0;
+    const particles = !divided && view.particles && view.colorMode === 'material' && this.particles?.active(moment) ? this.particles : null;
     const describe = (world: RenderWorld | null, part?: Part): Counts => {
       const visuals = world?.visualCount ?? 0, springs = world && plan.springs ? world.springCount : 0;
       // From below, the ground would hide everything above it.
       const groundY = world && world.groundY !== null && camera.eye[1] > world.groundY ? world.groundY : null;
       writeFrame(this.frame, input, {
         camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
-        shadowRes, visualCount: visuals, springCount: springs, groundY, bvhLeaves: world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
+        shadowRes, visualCount: visuals, springCount: springs, chipCount: particles ? CHIPS : 0, groundY, bvhLeaves: world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
         span, held: targets.held !== null, before, ...(part ? { part } : {}),
       });
-      return { visuals, springs, ground: groundY !== null };
+      return { visuals, springs, ground: groundY !== null, particles };
     };
     const parts = divided ? splitParts(divided.at.at, targets.width) : null;
     const counts = describe(this.world, parts?.[0]);
@@ -299,6 +326,7 @@ export class Renderer {
       camera, sun, ground: counts.ground, shadows, ambientOcclusion, still: input.still ?? false,
     });
     this.keepShadows(shadows && !traced ? shadowRes : 0);
+    particles?.prepare(moment, input.quality?.particles ?? 1, THEMES[view.theme].lighting.dust);
 
     overlay.prepare(enc, input);
     // Two worlds share the scale of the first, or their colours would not mean the same.
@@ -337,13 +365,15 @@ export class Renderer {
     const scene = this.stages.scene[targets.samples];
     const area = parts && { ...parts[side]!, side };
     instances.side = surfaces.side = side;
-    instances.encodeCulling(enc, counts.visuals, counts.springs, side === 0 ? this.timer?.begin() : undefined);
+    instances.encodeCulling(enc, counts.visuals, counts.springs, counts.particles, side === 0 ? this.timer?.begin() : undefined);
     if (this.withSurfaces) surfaces.encodeSkin(enc);
     traced?.encodeScene(enc);
     this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, counts.ground, area?.work, traced?.keys);
     this.encodeShadows(enc);
     visibility.encode(enc, traced, source, targets.samples, plan);
     this.encodeLit(enc, targets, scene, counts.ground, area);
+    counts.particles?.encodePlaces(enc, this.shadows?.all ?? null);
+    counts.particles?.draw(enc, targets.scene, targets.width, targets.height, visibility.sample);
     if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets, targets.mask, scene, area);
   }
 
@@ -386,6 +416,7 @@ export class Renderer {
     for (const stage of [instances, surfaces, visibility, post, overlay]) stage.destroy();
     this.destroyed = true;
     this.traced?.destroy();
+    this.particles?.destroy();
     this.releaseTargets();
     this.keepShadows(0);
     this.split?.destroy();
@@ -560,7 +591,7 @@ export class Renderer {
         label: 'shadow cascades', size: [resolution, resolution, CASCADES], format: DEPTH_FORMAT,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       });
-      this.shadows = { map, cascades: Array.from({ length: CASCADES }, (_, i) => map.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })) };
+      this.shadows = { map, all: map.createView({ dimension: '2d-array' }), cascades: Array.from({ length: CASCADES }, (_, i) => map.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })) };
     }
     this.stages.source.setShadowMap(this.shadows?.map ?? null);
   }

@@ -519,6 +519,23 @@ speed 0 gives way by a fraction of a millimetre per second) and magnets (`grip`:
 and welds what it finds within reach). `src/app/chase.ts` keeps the camera behind a body followed with `follow(body, true)`; whoever turns the view has it for
 as long as the hand is on it and a few seconds longer. `tests/machines.ts` drives a scene on the CPU solver.
 
+### Dust, chips and sparks
+
+`src/render/particles.ts`, `wgsl/particles*.wgsl`, fetched and compiled in the background. Rings of 4096 puffs of dust, 2048 chips and 1024 sparks, written by the GPU from the list of impacts, in the
+encoder of the tick itself (`SimWorld.onTick`, `Renderer.tick`).
+
+- A particle is written once and never again. Where it is at any moment is a formula of how it set out: air drag and sinking for dust, parabolas with up
+  to four bounces for chips and sparks. So slow motion, pausing and going back in time only need another moment (`FrameInput.moment`), and a frame reads
+  the particles without moving any. When time goes on from an earlier moment, `forget` strikes out what set out after it.
+- A blow asks for dust, chips and sparks by substance, energy and speed. `settle` weighs what all blows together ask for against what fades meanwhile,
+  so a ring never overtakes itself and a long collapse gets as much as a short one per second. `Quality.particles` scales the same share.
+- Chips are instances behind the visuals and springs and share culling, shadows, occlusion and shading. Under traced lighting they take the light of the ground
+  below them and cast no shadow.
+- Dust is lit once per puff (one shadow map lookup), gathered at half resolution with weighted blending, so without sorting, and laid over the lit picture by
+  depth. Each puff counts by the way the view passes through its ball before it meets something solid, which leaves no edges.
+- While nothing has been thrown up for six seconds none of this runs. The heads of the rings come back a few frames late, so a first blow shows its dust after
+  about 50 ms.
+
 ### Traced lighting
 
 `ViewSettings.lighting = 'traced'` replaces shadow maps and screen-space occlusion by rays (`src/render/traced.ts`, `trace-scene.ts`,

@@ -7,7 +7,10 @@ import { VIEWS } from './frame.ts';
 import { BUCKETS, FIRST_BUCKET, buildMeshLibrary } from './geometry.ts';
 import { B, COMPUTE, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { renderWgsl } from './modules.ts';
+import type { ParticleStage } from './particles.ts';
 
+/** Places kept behind visuals and springs for what blows chip off, see particles.ts. */
+export const CHIPS = 2048;
 const INST_BYTES = 64;
 const VISUAL_BYTES = 64;
 const DRAWS = BUCKETS * VIEWS;
@@ -99,7 +102,7 @@ export class InstanceStage {
 
   setWorld(...worlds: readonly (RenderWorld | null)[]): void {
     const { device } = this;
-    const capacity = Math.max(1, ...worlds.map((world) => (world ? Math.floor(world.visuals.size / VISUAL_BYTES) + (world.springs ? Math.floor(world.springs.size / (SPRING_WORDS * 4)) : 0) : 0)));
+    const capacity = Math.max(1, ...worlds.map((world) => (world ? Math.floor(world.visuals.size / VISUAL_BYTES) + (world.springs ? Math.floor(world.springs.size / (SPRING_WORDS * 4)) : 0) + CHIPS : 0)));
     if (worlds.some((world) => world) && this.pool?.capacity !== capacity) {
       this.releasePool();
       const make = (label: string, size: number): GPUBuffer =>
@@ -124,11 +127,12 @@ export class InstanceStage {
     };
   }
 
-  encodeCulling(enc: GPUCommandEncoder, visualCount: number, springCount: number, timestampWrites?: GPUComputePassTimestampWrites): void {
+  /** `particles` are given while there may be chips, and then have CHIPS places after the springs. */
+  encodeCulling(enc: GPUCommandEncoder, visualCount: number, springCount: number, particles: ParticleStage | null, timestampWrites?: GPUComputePassTimestampWrites): void {
     enc.clearBuffer(this.counts);
     const pass = enc.beginComputePass({ label: 'cull', timestampWrites });
     if (this.groups) {
-      const total = visualCount + springCount;
+      const total = visualCount + springCount + (particles ? CHIPS : 0);
       const run = (kernel: Kernel, bindGroup: GPUBindGroup, items: number): void => {
         // Without springs, theirs may not even be compiled.
         if (items <= 0) return;
@@ -138,6 +142,7 @@ export class InstanceStage {
       };
       run(this.kernels.resolve, this.groups.resolve, visualCount);
       if (this.groups.springs) run(this.kernels.springs, this.groups.springs, springCount);
+      particles?.encodeChips(pass, this.pool!.insts);
       run(this.kernels.classify, this.groups.cull, total);
       run(this.kernels.args, this.groups.cull, 1);
       run(this.kernels.scatter, this.groups.cull, total);
@@ -159,7 +164,7 @@ export class InstanceStage {
     }
   }
 
-  /** Every instance of the frame, as encodeCulling() resolves it: visuals first, springs right after them. */
+  /** Every instance of the frame, as encodeCulling() resolves it: visuals first, springs right after them, then chips. */
   get insts(): GPUBuffer | null { return this.pool?.insts ?? null; }
 
   /** For tests: the buffers behind the draws. */

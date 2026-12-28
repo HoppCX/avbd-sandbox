@@ -110,6 +110,7 @@ export class GpuWorld implements SimWorld {
   private readonly matterWords: GPUBuffer;
   /** Radius of a sphere around every body. */
   private readonly sizes: number[];
+  onTick: ((enc: GPUCommandEncoder) => void) | null = null;
   private watching = { picture: false, report: false };
   private heard: Impact[] = [];
 
@@ -246,6 +247,7 @@ export class GpuWorld implements SimWorld {
     const timed = timer?.ready && tick % this.timingEvery === 0 ? timer : null;
     engine.encodeTick(enc, this.solverParams, timed, timed ? undefined : this.span?.whole());
     enc.copyBufferToBuffer(engine.buffers.poses, 0, this.posesCurr, 0, bytes);
+    this.onTick?.(enc);
     const { impacts } = engine;
     if (this.watching.report) impacts?.encodeReport(enc, tick);
     if (tick % STATS_EVERY === 0) engine.stats.encode(enc, engine.slot, tick, this.followed);
@@ -1032,6 +1034,10 @@ export class GpuWorld implements SimWorld {
       get bvh() {
         const { bvh, leaves, colliders, paramWords: { u } } = world.engine.buffers;
         return { nodes: bvh, leaves, colliders, leafCount: u[PARAMS.bvhLeafCount]!, colliderCount: u[PARAMS.colliderCount]! };
+      },
+      get clock() {
+        const { dt, gravity } = world.solverParams;
+        return { tick: world.tick, tickSeconds: dt, gravity: -gravity[1] };
       },
       get impacts() {
         const { impacts } = world.engine;

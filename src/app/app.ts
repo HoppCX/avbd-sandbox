@@ -244,6 +244,7 @@ export class App {
     state.sound.value = soundRemembered();
     effect(() => {
       this.sound.set(state.sound.value);
+      void state.view.value.particles;
       this.watchImpacts();
     });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.returnedAt = performance.now(); });
@@ -701,6 +702,7 @@ export class App {
     // The same moment from the same angle, but of another world.
     this.shown = '';
     old?.destroy();
+    if (world.watchImpacts) world.onTick = (enc) => { if (this.dusty) this.renderer?.tick(enc); };
     this.sound.clear();
     this.watchImpacts();
     this.tickCount = 0;
@@ -905,8 +907,14 @@ export class App {
     };
   }
 
-  /** Impacts cost the graphics card a little, so the world only looks for them while somebody listens. */
-  private watchImpacts(): void { this.world?.watchImpacts?.({ picture: false, report: this.state.sound.peek() }); }
+  /** The figures of the Lab are diagrams, and nothing in a diagram raises dust. Nor between two worlds that somebody wants to compare. */
+  private get dusty(): boolean { return this.lab === null && !(this.world instanceof TwinWorld) && this.state.view.peek().particles; }
+
+  /** Impacts cost the graphics card a little, so the world only looks for them while somebody watches or listens. */
+  private watchImpacts(): void {
+    if (this.dusty) this.renderer?.prepareParticles();
+    this.world?.watchImpacts?.({ picture: this.dusty, report: this.state.sound.peek() });
+  }
 
   // -------------------------------------------------------------------------------------------------------------------- frame
 
@@ -954,7 +962,9 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    this.frame = { camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal };
+    // Dust has no memory but its own clock.
+    const moment = at ?? (this.tickCount > 0 ? (world?.render.clock?.tick ?? 0) - 1 + alpha : 0);
+    this.frame = { camera, alpha, split, moment, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal };
     const drawn = renderer.render(this.frame);
     if (drawn) {
       this.dissolve();
