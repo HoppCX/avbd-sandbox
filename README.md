@@ -103,9 +103,12 @@ npm test            # unit tests in Node: CPU solvers, scenes, mathematics, inte
 npm run test:gpu    # shaders and engine in a headless Chromium; slow without a graphics card
 npm run test:e2e    # a walk through the application the way a person would use it
 npm run lint
+node tools/tour.mjs            # loads every plate and runs it for a moment
+node tools/monkey.mjs 7 120    # clicks, types and changes scenes at random for two minutes, from seed 7
 ```
 
-The browser tests need Playwright's Chromium (`npx playwright install chromium`).
+The browser tests need Playwright's Chromium (`npx playwright install chromium`). With `BUILT=1` the tools use the build in `dist/` instead of the
+development server. [.github/workflows/gpu.yml](.github/workflows/gpu.yml) runs all of this for every pull request, on machines without a graphics card.
 
 ## Source
 
