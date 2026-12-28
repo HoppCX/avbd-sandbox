@@ -138,8 +138,8 @@ all the same.
 
 Here a joint normally starts with a stiffness that suits its load (deviation 2), which hides most of what beta, gamma and the iterations do. So
 this figure counts k_start and beta in one unit for all joints, as Eq. 12 and 19 are written (`stiffnessUnit` in `src/cpu/world.ts`). beta = 10 means
-something only together with the masses, which the paper does not state: the unit, 5e5 N/m for links of 4 kg, is fitted to its curves. One number cannot fit all of them by
-accident. Deepest point of the ball in per cent of the chain, the paper's read off its plot:
+something only together with the masses, which the paper does not state: the unit, 5e5 N/m for links of 4 kg, is fitted by eye to its curves,
+one number for all of them. Deepest point of the ball in per cent of the chain, the paper's read off its plot:
 
 | | beta 1 | beta 10 | alpha 1, at the end | gamma 0 | gamma 0.25 | gamma 0.75 | 2 iterations | 5 | 10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -152,8 +152,8 @@ k_start = 0.1 of these units. With ten times more or less only the curves of bet
 
 - **Side by side comparisons** of Figs. 5, 6, 12 and 13. Those are GPU scenes here, with a switch between AVBD and VBD only; XPBD and sequential
   impulse exist on the CPU and appear in the Lab figures.
-- **alpha = 0 on the hanging chain** (Fig. 15). "Explosive" in the paper too, but its ball swings within bounds. Here it is flung up by a chain that then is too stiff
-  to move, and stays there.
+- **alpha = 0 on the hanging chain** (Fig. 15). In the paper the ball swings by half the length of the chain to either side of its start, here it leaps twice as far, mostly
+  upward. The stiffness is bounded by kMax = 5e6 N/m in this one figure. With 1e10 the ball jumps by 40 m from one tick to the next. The other three curves hardly change.
 - **gamma = 0.25 and 0.75** (Fig. 15) hold the ball higher in the paper.
 - **The bridge of Fig. 4 in the Lab** follows the drawing. Gap, rest length and damping are our choice, since the paper does not state them, and the reference
   is AVBD with 300 iterations, which agrees with VBD at 10,000.

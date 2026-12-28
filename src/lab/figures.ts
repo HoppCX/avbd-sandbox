@@ -390,12 +390,15 @@ interface Sweep {
   caption: string;
   /** Metres above the start. */
   yRange: readonly [number, number];
+  /** What has to stay in view, metres above the floor. */
+  top?: number;
+  params?: Partial<SolverParams>;
 }
 
 /** The hanging pendulum of Fig. 7 with one parameter at four values. As in the paper, the plot shows how far the ball strays from its start. */
-function sweep({ key, symbol, values, caption, yRange }: Sweep): FigureDef {
+function sweep({ key, symbol, values, caption, yRange, top = 167, params: extra }: Sweep): FigureDef {
   const colors = [BLUE, GREEN, OCHRE, RED];
-  const params: Partial<SolverParams> = { ...PAPER_PARAMS };
+  const params: Partial<SolverParams> = { ...PAPER_PARAMS, ...extra };
   delete params[key];
   return {
     id: `lab-fig15-${key}`,
@@ -411,7 +414,7 @@ function sweep({ key, symbol, values, caption, yRange }: Sweep): FigureDef {
       values.map((value, i) => ({ label: `${symbol} = ${value}`, short: `${symbol} ${value}`, method: 'avbd', params: { [key]: value }, color: colors[i]!, ours: false })),
     ),
     camera: { yaw: 0, pitch: 0.03, fov: 0.55 },
-    bounds: { min: [-10, 0, -10], max: [10, 167, 10] },
+    bounds: { min: [-10, 0, -10], max: [10, top, 10] },
     plot: { metric: { kind: 'drop', of: 'ball' }, title: 'Height of the ball', yLabel: 'metres from the start', yScale: 'linear', yFactor: -1, yRange },
     quote: { metric: { kind: 'drop', of: 'ball' }, stat: 'max', noun: 'drop' },
     duration: 10,
@@ -432,8 +435,10 @@ export const FIGURES: readonly FigureDef[] = [
     caption: 'How fast the penalty stiffness grows while a joint is open. With β = 1 the ball drops by eight metres before the chain, 100 m long, takes its weight. With 100 it drops by one.',
   }),
   sweep({
-    key: 'alpha', symbol: 'α', values: [0, 0.75, 0.95, 1], yRange: [-50, 125],
-    caption: 'How much of the old error each step leaves alone. At 0 all of it is corrected at once, which flings the ball away. At 1 none is, so the errors add up and the ball slowly sinks.',
+    key: 'alpha', symbol: 'α', values: [0, 0.75, 0.95, 1], yRange: [-60, 140], top: 195,
+    // With α = 0 the errors, and with them the stiffness, grow without end. Without this bound the ball would jump to and fro from one tick to the next.
+    params: { kMax: 5e6 },
+    caption: 'How much of the old error each step leaves alone. At 0 all of it is corrected at once, which makes the ball leap up and down. At 1 none is, so the errors add up and the ball slowly sinks.',
   }),
   sweep({
     key: 'gamma', symbol: 'γ', values: [0, 0.25, 0.75, 0.99], yRange: [-50, 5],

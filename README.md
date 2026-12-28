@@ -63,8 +63,8 @@ Not reproduced, or different on purpose:
 
 - **Side by side with other methods.** The paper compares solvers in Figs. 5, 6, 12 and 13 as well. Here those are GPU scenes with a switch
   between AVBD and VBD only; the XPBD and sequential impulse baselines run on the processor in the Lab figures.
-- **Fig. 15** (parameter tests): with `alpha = 0` the hanging ball is flung up and stays there instead of swinging within bounds, and with
-  `gamma` between 0 and 0.99 it sinks further than in the paper.
+- **Fig. 15** (parameter tests): with `alpha = 0` the hanging ball leaps twice as far as in the paper, and with `gamma` between 0 and
+  0.99 it sinks further.
 - **Choices of our own** where the paper is silent or did not work for us: how large a starting stiffness is, the Hessian of sliding
   friction, `alpha = 0.99` for contacts, the colouring priority, a 4-ary tree for the broadphase. All are listed in
   [docs/FIDELITY.md](docs/FIDELITY.md#deliberate-deviations).
