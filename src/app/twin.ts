@@ -133,15 +133,16 @@ export class TwinWorld implements SimWorld {
 
 interface TwinMark extends Mark { readonly of: readonly [Mark, Mark] }
 
-/** The past of both, as far back as both remember. */
-class TwinPast implements Past {
+/** The past of both, as far back as both remember. If the memory was enough for that of one only, there is none: one must not go back without the other. */
+export class TwinPast implements Past {
   constructor(private readonly a: Past, private readonly b: Past) {}
 
   get first(): number { return Math.max(this.a.first, this.b.first); }
-  get last(): number { return this.a.last; }
+  get last(): number { return Math.min(this.a.last, this.b.last); }
   get at(): number | null { return this.a.at; }
   get alpha(): number { return this.a.alpha; }
   show(at: number): void {
+    if (this.last < this.first) return;
     this.a.show(at);
     this.b.show(at);
   }
