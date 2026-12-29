@@ -29,7 +29,7 @@ const inDepth = (spacing: number, variants: readonly Omit<VariantDef, 'offset'>[
   variants.map((v, i) => ({ ...v, offset: [0, 0, (i - (variants.length - 1) / 2) * spacing] }));
 
 const surface = (b: SceneBuilder, color: Vec3, roughness = 0.45): number => b.material({ color, roughness, metalness: 0.25 });
-const fixture = (b: SceneBuilder): number => b.material({ color: [0.2, 0.2, 0.22], roughness: 0.6 });
+const fixture = (b: SceneBuilder): number => b.material({ color: [0.3, 0.305, 0.33], roughness: 0.6 });
 
 // ---------------------------------------------------------------------------------------------------------------- Fig. 2
 
