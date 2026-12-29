@@ -34,6 +34,7 @@ export const setupOf = (scene: SceneDesc): Setup | undefined => setups.get(scene
 /** The exercises as entries of the catalogue. */
 export const EXERCISE_PLATES: readonly SceneDef[] = EXERCISES.map((e) => ({
   id: e.id, title: e.title, category: 'exercises', caption: `${e.goal}. ${e.text}`, hint: e.hint, ...(e.keys && { keys: e.keys }), ...(e.still && { still: true }),
+  late: { here: exercisesHere, fetch: fetchExercises },
   build: () => {
     const work = works?.[e.id];
     if (!work) throw new Error(`The exercise ${e.id} has not been fetched.`);

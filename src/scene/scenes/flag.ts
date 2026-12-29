@@ -7,7 +7,7 @@ import { SceneBuilder, clothBending } from '../builder.ts';
 import type { SceneDef, SceneOption, Vec3 } from '../types.ts';
 import { floor, paint, present, read } from './common.ts';
 
-const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s)', min: 0, max: 16, step: 1, value: 10, live: true };
+const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s)', min: 0, max: 14, step: 1, value: 10, live: true };
 
 const SEGMENTS = 20;
 const SEGMENT = 0.3;
@@ -20,7 +20,7 @@ const THICK = 0.006;
 /** N/m of its threads. */
 const STRETCH = 8000;
 /** Flexural rigidity, N m. As stiff as canvas: softer cloth rolls up more tightly in a storm than cells of this size can show. */
-const RIGIDITY = 1e-2;
+const RIGIDITY = 8e-3;
 /** Bending stiffness of the pole joints, N m/rad. */
 const POLE_STIFFNESS = 25_000;
 
@@ -58,7 +58,7 @@ export const flag: SceneDef = {
       v: [0, SPACING, 0],
       nx: COLUMNS,
       ny: ROWS,
-      mass: 1.8,
+      mass: 1.7,
       radius: THICK,
       stretch: STRETCH,
       shear: 1200,

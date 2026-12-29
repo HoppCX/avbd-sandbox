@@ -403,4 +403,6 @@ export interface SceneDef {
   /** Opens with time standing still. */
   still?: boolean;
   build(options: Record<string, number>): SceneDesc;
+  /** The scene comes in a file of its own, and build() works once that is here: src/scene/late.ts. */
+  late?: { here(): boolean; fetch(): Promise<void> };
 }

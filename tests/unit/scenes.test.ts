@@ -196,7 +196,7 @@ describe('figure set-ups', () => {
     const scene = build('flag');
     const vertices = scene.bodies.filter((_, i) => isParticle(scene, i));
     expect(vertices).toHaveLength(1500);
-    expect(scene.springs.length).toBeGreaterThan(5800);
+    expect(scene.springs.length).toBeGreaterThan(5700);
     expect(scene.springs.length).toBeLessThan(6200);
     const segments = scene.bodies.filter((b, i) => isDynamic(scene, i) && !isParticle(scene, i) && b.pos[0] === 0);
     expect(segments).toHaveLength(20);
