@@ -1,4 +1,5 @@
 // Ray casting against the bodies of a figure, on the poses the page already has.
+import { hullOf } from '../math/hull.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import type { Quat, SceneDesc, Shape, Vec3 } from '../scene/types.ts';
@@ -70,12 +71,38 @@ function rayCapsule(o: Vec3, d: Vec3, r: number, halfLength: number): LocalHit |
   return best;
 }
 
+/** What is left of the ray between planes, each a normal and how far it is from the origin. */
+function rayPlanes(o: Vec3, d: Vec3, planes: readonly { normal: Vec3; offset: number }[], grow: number): LocalHit | null {
+  let enter = -Infinity, leave = Infinity, n: Vec3 = [0, 0, 0];
+  for (const { normal, offset } of planes) {
+    const gap = offset + grow - v3.dot(normal, o), speed = v3.dot(normal, d);
+    if (Math.abs(speed) < 1e-12) {
+      if (gap < 0) return null;
+    } else if (speed > 0) leave = Math.min(leave, gap / speed);
+    else if (gap / speed > enter) { enter = gap / speed; n = normal; }
+  }
+  return enter < 0 || enter > leave ? null : { t: enter, n };
+}
+
+/** Solid cylinder along Y. */
+function rayCylinder(o: Vec3, d: Vec3, r: number, halfLength: number): LocalHit | null {
+  const ends = rayPlanes(o, d, [{ normal: [0, 1, 0], offset: halfLength }, { normal: [0, -1, 0], offset: halfLength }], 0);
+  const a = d[0] * d[0] + d[2] * d[2], b = o[0] * d[0] + o[2] * d[2], c = o[0] * o[0] + o[2] * o[2] - r * r, q = b * b - a * c;
+  const inside = (t: number): boolean => Math.hypot(o[0] + t * d[0], o[2] + t * d[2]) <= r;
+  if (ends && inside(ends.t)) return ends;
+  if (a < 1e-12 || q < 0) return null;
+  const t = (-b - Math.sqrt(q)) / a;
+  return t >= 0 && Math.abs(o[1] + t * d[1]) <= halfLength ? { t, n: [(o[0] + t * d[0]) / r, 0, (o[2] + t * d[2]) / r] } : null;
+}
+
 /** `grow` widens the shape on all sides. */
 function rayShape(o: Vec3, d: Vec3, s: Shape, grow: number): LocalHit | null {
   switch (s.type) {
     case 'box': return rayBox(o, d, [s.half[0] + grow, s.half[1] + grow, s.half[2] + grow]);
     case 'sphere': return raySphere(o, d, [0, 0, 0], s.radius + grow);
     case 'capsule': return rayCapsule(o, d, s.radius + grow, s.halfLength);
+    case 'cylinder': return rayCylinder(o, d, s.radius + grow, s.halfLength + grow);
+    case 'hull': return rayPlanes(o, d, hullOf(s.points).faces, grow);
     case 'plane': return d[1] < -1e-9 && o[1] >= 0 ? { t: -o[1] / d[1], n: [0, 1, 0] } : null;
   }
 }

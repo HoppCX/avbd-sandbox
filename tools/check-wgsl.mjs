@@ -58,6 +58,12 @@ const { shaders, problems } = await withPaperGpu({}, async (open) => {
       await ready();
       const all = thorough.includes(id);
       if (all) app.world?.watchImpacts?.({ picture: true, report: true });
+      if (id === 'wall') {
+        // Cylinders and hulls have kernels that are compiled when the first of them comes.
+        const cube = Array.from({ length: 8 }, (_, i) => /** @type {[number, number, number]} */ ([i & 1 ? 0.1 : -0.1, i & 2 ? 0.1 : -0.1, i & 4 ? 0.1 : -0.1]));
+        app.world.spawn({ shape: { type: 'cylinder', radius: 0.1, halfLength: 0.1 }, pos: [0, 9, 0] });
+        app.world.spawn({ shape: { type: 'hull', points: cube }, pos: [1, 9, 0] });
+      }
       await advance(2);
       if (!all) continue;
       for (const overlay of /** @type {const} */ (['overlayBvh', 'overlayContacts', 'overlayJoints'])) actions.setView(overlay, true);

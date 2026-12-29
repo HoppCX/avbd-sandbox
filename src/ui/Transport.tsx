@@ -142,9 +142,12 @@ const DENSITY_SCALE = logScale(10, 20_000);
 const RADIUS_SCALE = logScale(0.2, 50);
 const STRENGTH_SCALE = logScale(0.5, 100);
 
+/** What walls are built of, and below it what rolls or lies about. */
 const shapes: readonly Choice<ToolOptions['spawn']['shape']>[] = [
   { value: 'box', label: 'Cube', icon: 'box' }, { value: 'brick', label: 'Brick', icon: 'brick' }, { value: 'plank', label: 'Plank', icon: 'plank' },
-  { value: 'plate', label: 'Plate', icon: 'plate' }, { value: 'sphere', label: 'Sphere', icon: 'sphere' }, { value: 'capsule', label: 'Capsule', icon: 'capsule' },
+  { value: 'plate', label: 'Plate', icon: 'plate' }, { value: 'wedge', label: 'Wedge', icon: 'wedge' }, { value: 'pyramid', label: 'Pyramid', icon: 'pyramid' },
+  { value: 'sphere', label: 'Sphere', icon: 'sphere' }, { value: 'capsule', label: 'Capsule', icon: 'capsule' }, { value: 'drum', label: 'Drum', icon: 'drum' },
+  { value: 'coin', label: 'Coin', icon: 'coin' }, { value: 'gem', label: 'Gem', icon: 'gem' }, { value: 'rock', label: 'Rock', icon: 'rock' },
 ];
 const fields: readonly Choice<ToolOptions['blast']['kind']>[] = [
   { value: 'blast', label: 'Blast', icon: 'blast' }, { value: 'attract', label: 'Attract', icon: 'attract' },

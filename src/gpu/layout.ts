@@ -3,6 +3,8 @@
 
 import type { BendDesc, BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
+import { hullOf, hullRadius, hullReach, hullTriangles } from '../math/hull.ts';
+import { HullTable } from './hulls.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { NUMERICS } from '../sim/defaults.ts';
 
@@ -15,7 +17,7 @@ export const TRIANGLE_BIT = 0x20000000;
 
 export const PF = { VBD: 1, RESCALE: 2, POST_STABILIZE: 4 } as const;
 export const BF = { DYNAMIC: 1, KINEMATIC: 2, PARTICLE: 4, DEAD: 8 } as const;
-export const SHAPE = { BOX: 0, SPHERE: 1, CAPSULE: 2, PLANE: 3 } as const;
+export const SHAPE = { BOX: 0, SPHERE: 1, CAPSULE: 2, PLANE: 3, CYLINDER: 4, HULL: 7 } as const;
 export const JF = {
   LIN_X: 1, LIN_Y: 2, LIN_Z: 4, SLIDER_LIMIT: 8, ANG_SHIFT: 4,
   HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024, COLLIDE: 2048,
@@ -54,7 +56,7 @@ export const PARAMS = {
   triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58, drift: 60,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yr: 12, inertia: 16, radius: 19, flags: 20 } as const;
-export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, rest: 18 } as const;
+export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, rest: 18, hull: 18, sizes: 19 } as const;
 export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
 export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
 export const JOINT = {
@@ -92,6 +94,8 @@ export function boundingRadius(c: ColliderDesc): number {
     case 'box': return Math.hypot(...c.shape.half);
     case 'sphere': return c.shape.radius;
     case 'capsule': return c.shape.radius + c.shape.halfLength;
+    case 'cylinder': return Math.hypot(c.shape.radius, c.shape.halfLength);
+    case 'hull': return hullRadius(c.shape.points);
     case 'plane': return Infinity;
   }
 }
@@ -127,15 +131,21 @@ export function packBody(w: Words, at: number, b: BodyDesc, radius: number): voi
   w.u[at + BODY.flags] = bodyFlags(b);
 }
 
-export function packCollider(w: Words, at: number, c: ColliderDesc): void {
+/** `hull` is where the record of its hull begins, in vec4f from the start of the collider buffer (HullStore). */
+export function packCollider(w: Words, at: number, c: ColliderDesc, hull = 0): void {
   const s = c.shape;
   w.f.set(c.pos, at + COLLIDER.lp);
-  w.f[at + COLLIDER.radius] = s.type === 'sphere' || s.type === 'capsule' ? s.radius : 0;
+  w.f[at + COLLIDER.radius] = 'radius' in s ? s.radius : 0;
   w.f.set(c.rot, at + COLLIDER.lq);
-  w.f.set(s.type === 'box' ? s.half : s.type === 'capsule' ? [0, s.halfLength, 0] : [0, 0, 0], at + COLLIDER.half);
+  w.f.set(s.type === 'box' ? s.half : s.type === 'hull' ? hullReach(s.points) : [0, 'halfLength' in s ? s.halfLength : 0, 0], at + COLLIDER.half);
   w.f[at + COLLIDER.bound] = big(boundingRadius(c));
   w.u[at + COLLIDER.body] = c.body;
-  w.u[at + COLLIDER.shape] = { box: SHAPE.BOX, sphere: SHAPE.SPHERE, capsule: SHAPE.CAPSULE, plane: SHAPE.PLANE }[s.type];
+  w.u[at + COLLIDER.shape] = { box: SHAPE.BOX, sphere: SHAPE.SPHERE, capsule: SHAPE.CAPSULE, plane: SHAPE.PLANE, cylinder: SHAPE.CYLINDER, hull: SHAPE.HULL }[s.type];
+  if (s.type === 'hull') {
+    const h = hullOf(s.points);
+    w.u[at + COLLIDER.hull] = hull;
+    w.u[at + COLLIDER.sizes] = (h.vertices.length | (h.faces.length << 8) | (h.edges.length << 16) | (hullTriangles(h) << 24)) >>> 0;
+  }
   w.u[at + COLLIDER.groupMask] = ((c.group & 0xffff) | ((c.mask & 0xffff) << 16)) >>> 0;
   w.u[at + COLLIDER.family] = c.family;
   w.f[at + COLLIDER.friction] = c.frictionStatic;
@@ -325,10 +335,13 @@ export interface PackedScene {
   liveTets: TetDesc[];
   mesh: SolidTriangles;
   triangles: Words;
+  /** The hulls of its colliders and visuals. */
+  hulls: HullTable;
 }
 
-/** Packs exactly the scene's own objects; capacity padding is the buffer owner's job. */
-export function packScene(scene: SceneDesc, h: number): PackedScene {
+/** Packs exactly the scene's own objects; capacity padding is the buffer owner's job. `hullBase`: where the records of hulls begin in the collider buffer, in vec4f. */
+export function packScene(scene: SceneDesc, h: number, hullBase = 0): PackedScene {
+  const hulls = new HullTable();
   const n = scene.bodies.length;
   const radius = new Float64Array(n);
   for (const c of scene.colliders) {
@@ -344,7 +357,8 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   const solid = scene.colliders.filter((c) => c.shape.type !== 'plane');
   const flat = scene.colliders.filter((c) => c.shape.type === 'plane');
   const colliders = new Words(solid.length * COLLIDER_WORDS), planes = new Words(flat.length * COLLIDER_WORDS);
-  solid.forEach((c, i) => packCollider(colliders, i * COLLIDER_WORDS, c));
+  solid.forEach((c, i) => packCollider(colliders, i * COLLIDER_WORDS, c, c.shape.type === 'hull' ? hullBase + hulls.add(c.shape.points) : 0));
+  for (const v of scene.visuals) if (v.shape.type === 'hull') hulls.add(v.shape.points);
   flat.forEach((c, i) => packCollider(planes, i * COLLIDER_WORDS, c));
   const mesh = solidTriangles(scene);
   if (mesh.count > 0) {
@@ -368,7 +382,7 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   bends.forEach((b, i) => packBend(tets, (liveTets.length + i) * TET_WORDS, b));
   return {
     poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
-    joints, springs, tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh),
+    joints, springs, tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh), hulls,
   };
 }
 

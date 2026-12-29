@@ -271,4 +271,21 @@ describe('picking', () => {
     expect(past(0.06)?.dynamic).toBe(true);
     expect(past(0.6)?.dynamic ?? false).toBe(false);
   });
+
+  it('meets the flat ends of a cylinder, its round side and the slope of a wedge', () => {
+    const b = new SceneBuilder();
+    b.cylinder(0.5, 1, { at: [0, 0, 0] });
+    b.hull([[-1, 0, -1], [1, 0, -1], [-1, 1, -1], [-1, 0, 1], [1, 0, 1], [-1, 1, 1]], { at: [5, 0, 0] });
+    const scene = b.build(), at = new Float32Array(scene.bodies.length * 8);
+    scene.bodies.forEach((d, i) => { at.set(d.pos, i * 8); at.set(d.rot, i * 8 + 4); });
+    const down = (x: number, z: number): ReturnType<typeof pickBody> => pickBody(scene, at, [x, 9, z], [0, -1, 0]);
+    expect(down(0.3, 0.3)).toMatchObject({ body: 0, distance: 8, normal: [0, 1, 0] });
+    expect(pickBody(scene, at, [-9, 0.9, 0], [1, 0, 0])).toMatchObject({ body: 0, distance: 8.5, normal: [-1, 0, 0] });
+    const slope = down(5, 0)!;
+    expect(slope.body).toBe(1);
+    slope.normal.forEach((x, k) => expect(x * Math.sqrt(5)).toBeCloseTo([1, 2, 0][k]!, 6));
+    // Forgives a little, but not a corner of the box around it.
+    expect(down(0.45, 0.45)).toBeNull();
+    expect(pickBody(scene, at, [0, 0, 0], [0, 1, 0])).toBeNull();
+  });
 });

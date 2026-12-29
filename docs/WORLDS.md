@@ -26,14 +26,16 @@ world that came by a link keeps the link in the address until something is built
 ## Placing pieces
 
 While time stands still, `src/app/building.ts` decides where a piece goes. It lies along the box or plane under the pointer in the most upright of the 24
-ways, touches it, and moves in steps of half its own size from the middle of the face, or flush with an edge. A stroke sets a row of touching pieces along
+ways, touches it, and moves in steps of half its own size from the middle of the face, or flush with an edge. The ends of drums and the faces of hulls
+count as boxes do: the square around the end, and the rectangle along the longest edge of the face. A hull has its own axes, not those it was drawn in, so
+`restOf` says how a wedge or a stone is turned when it lies flat, and it lines up by its ends, not by its centre of mass. A stroke sets a row of touching pieces along
 the axis that passes closest to the pointer on the screen: two along the surface, one away from it. Shift leaves the piece where the pointer is.
 The grab tool carries a body the same way, with all that hangs on it (`SimWorld.move`).
 
 ## The file
 
     "AVBD"    4 bytes
-    version   1 byte: 1, or 2 if the world has something that pages before version 2 do not know: see below
+    version   1 byte: the lowest that has all the world needs, see the end of this page
     content   compressed as zlib does it (RFC 1950), which adds a checksum
 
 In a link the file stands as base64 with `-` and `_` for `+` and `/` and without padding: `#world=QVZCRAF4...`. What comes after the `#` never leaves the
@@ -68,26 +70,38 @@ the others are in steps of sqrt(1/2) / 32767, or 0.00002 radians.
 A kind of body: u8 with the motion (0 dynamic, 1 static, 2 kinematic), 4 if it is one collider filled evenly, 8 if it looks as it collides, 16 if it has a
 gravity scale. Then f32 gravity scale; f32 density, or f32 mass and three f32 moments if it is dynamic, and a count of colliders; the colliders; and a count
 of materials, one for each collider, or a count of visible parts with their shape, place and material. A collider: u8 with the shape (0 box, 1 sphere, 2 capsule,
-3 plane) and flags for a place of its own (4), a second friction (8), a filter (16) and a family (32), each followed by its numbers in that order.
+3 plane, 4 cylinder, 6 hull; the third bit of that number is bit 6 of the byte) and flags for a place of its own (4), a second friction (8), a filter (16) and
+a family (32). Then the numbers of the shape, those of each flag in that order, with the first friction after the place. The numbers of a shape, all f32: box
+three half sizes; sphere radius; capsule and cylinder radius and half length; torus (5, only drawn) radius and that of the tube; hull a u8 with the number of
+its corners, 4 to 32, and x, y, z of each, around its centre of mass and along its principal axes.
 The kinds of joints and springs hold everything but the two bodies and, for springs, the rest length: `writeJointKind`, `writeSpringKind`.
 
 ## Reading what strangers send
 
 Every number is checked for its range when it is read, NaN and infinity fail that check, every index has to exist, and a list may not claim more entries than
-there are bytes left. Unpacking stops at 128 MB and `MOST` limits the counts, that of planes to what one uniform
-buffer holds. Whatever is wrong becomes a `WorldFormatError` with a sentence for the reader.
+there are bytes left. The points of a hull may be anything, so its faces are worked out while reading: points that are no corners are dropped, and what is flat
+or lies in another frame than its principal one is refused. That takes up to a millisecond each, the same hull only once, and there may be 4096 different ones,
+because each also has a record on the graphics card. Unpacking stops at 128 MB and `MOST` limits the counts, that of planes to what one uniform buffer holds. Whatever is wrong becomes a `WorldFormatError` with a sentence for the reader.
 The tests alter bytes at random: the result is either refused or passes `validateScene`.
 
 Writing and reading go in slices of a few milliseconds, so a running simulation keeps its frames.
 
 ## Changing the format
 
-Version 2 adds one column at the very end, the springs that a script may wind up or pay out. It is written only for worlds with ropes or rods of a
-scene with a script; all others are still version 1.
+A file is never read by guessing. A change that old pages cannot read raises the version; `decodeWorld` then has to know both. A world is written with the lowest
+version that has all it needs (`versionFor`): older pages go on opening what they can, and say of the rest that a newer page saved it. New parameters go to
+the end of `PARAMETERS`.
 
 A file is never read by guessing. A change that old pages cannot read raises the version; `decodeWorld` then has to know both. New parameters go to the end of
 `PARAMETERS`.
 
-Version 3 added bends, firm springs, the size, solidity and air of surfaces, sheer materials, wind and the density of the air. All of it is either behind a flag that older versions left at 0 or at
-the end, so one reader does for all. Bends follow the column of springs, which is therefore always there when a world has both an origin and bends. A world that has none of this is written as
-before, byte for byte, with the older version: pages that somebody has kept open can read it, and only of the others do they say that they need to be reloaded.
+| Version | New in it |
+| --- | --- |
+| 1 | |
+| 2 | a column at the very end: the springs that a script may wind up or pay out. Written only for worlds with ropes or rods of a scene with a script |
+| 3 | bends, firm springs, the size, solidity and air of surfaces, sheer materials, wind and the density of the air |
+| 4 | cylinders that collide, hulls |
+
+What is new is either behind a flag that older versions left at 0 or at the end, so one reader does for all. Bends follow the column of springs, which is therefore always there when a world has both
+an origin and bends. A world is written with the lowest version that has all it needs, byte for byte as before: pages that somebody has kept open can read it, and only of the others do they say
+that they need to be reloaded.

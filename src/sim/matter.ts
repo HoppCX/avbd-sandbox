@@ -1,4 +1,5 @@
 // What things are made of, as far as dust and sound care. Scenes only say how a body looks and how dense it is, which is enough to tell.
+import { hullMass, hullOf } from '../math/hull.ts';
 import type { MaterialDesc, SceneDesc } from '../scene/types.ts';
 
 /** The index is the code that the shaders know (wgsl/impact.wgsl). */
@@ -28,6 +29,7 @@ const volumeOf = (s: SceneDesc['visuals'][number]['shape']): number => {
     case 'capsule': return Math.PI * s.radius ** 2 * (2 * s.halfLength + (4 / 3) * s.radius);
     case 'cylinder': return 2 * Math.PI * s.radius ** 2 * s.halfLength;
     case 'torus': return 2 * Math.PI ** 2 * s.radius * s.tube ** 2;
+    case 'hull': return hullMass(hullOf(s.points)).volume;
     case 'plane': return 0;
   }
 };

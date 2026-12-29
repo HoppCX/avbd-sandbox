@@ -1,8 +1,10 @@
-import type { JointDesc, SceneDesc, SolverParams, SpringDesc } from '../scene/types.ts';
+import type { JointDesc, SceneDesc, Shape, SolverParams, SpringDesc } from '../scene/types.ts';
 import {
   AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
   POSE_WORDS, SPRING_WORDS, TET_WORDS, TRIANGLE_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
 } from './layout.ts';
+import { LARGEST_HULL } from '../math/hull.ts';
+import { HullTable } from './hulls.ts';
 
 export interface Capacities {
   bodies: number;
@@ -18,6 +20,8 @@ export interface Capacities {
   triangles: number;
   meshPairs: number;
   staticAdjacency: number;
+  /** vec4f for the records of hulls, behind the colliders in their buffer. */
+  hulls: number;
   /** Power of four >= colliders. */
   bvhLeaves: number;
   /** Slots of the table of last step's manifolds, a power of two. */
@@ -45,6 +49,18 @@ export interface CapacityHints {
 
 /** Links whose failure is remembered until the next tick. Beyond that they still break, but nobody hears of it. */
 export const BREAK_LOG = 1023;
+
+/**
+ * vec4f for the hulls that visitors add, 512 kB: two hundred rocks of different sizes in the world at once, or a thousand wedges. GpuWorld.keepHull uses
+ * the room of those that are gone again. No body needs more than LARGEST_HULL.
+ */
+const SPARE_HULLS = 32_768;
+
+function hullsIn(scene: SceneDesc): HullTable {
+  const table = new HullTable();
+  for (const { shape } of [...scene.colliders, ...scene.visuals]) if (shape.type === 'hull') table.add(shape.points);
+  return table;
+}
 
 const fitter = (maxBinding: number) => (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
 
@@ -77,10 +93,14 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
     manifolds,
     triangles, meshPairs: triangles > 0 ? fit(4096 + 6 * triangles, 2) : 0,
     staticAdjacency: 2 * joints + 2 * springs + 4 * tets,
+    hulls: hullsIn(scene).size + Math.min(SPARE_HULLS, spare * LARGEST_HULL),
     bvhLeaves: nextPow4(colliders),
     hash: nextPow2(manifolds * 2),
   };
 }
+
+/** Where the records of hulls begin in the collider buffer, in vec4f. */
+export const hullBase = (caps: Pick<Capacities, 'colliders'>): number => (caps.colliders * COLLIDER_WORDS) / 4;
 
 /** Owns every simulation buffer. Passes receive this object and bind what they need. */
 export class WorldBuffers {
@@ -123,19 +143,22 @@ export class WorldBuffers {
 
   readonly paramWords = new Words(PARAMS_WORDS);
   readonly packed: PackedScene;
+  /** Shapes that ask for kernels of their own. Once there has been one, there may always be another. */
+  readonly holds = { hulls: false, cylinders: false };
 
   constructor(readonly device: GPUDevice, readonly scene: SceneDesc, readonly caps: Capacities, params: SolverParams) {
     const S = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = (label: string, words: number, usage: number = S): GPUBuffer => device.createBuffer({ label, size: Math.max(16, words * 4), usage });
     const h = params.dt / params.substeps;
-    const packed = (this.packed = packScene(scene, h));
+    const packed = (this.packed = packScene(scene, h, hullBase(caps)));
     const n = scene.bodies.length;
+    for (const { shape } of scene.colliders) this.hold(shape);
 
     this.params = make('params', PARAMS_WORDS, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
     this.poses = make('poses', caps.bodies * 2 * POSE_WORDS);
     this.velocities = make('velocities', caps.bodies * VELOCITY_WORDS);
     this.bodies = make('bodies', caps.bodies * BODY_WORDS);
-    this.colliders = make('colliders', caps.colliders * COLLIDER_WORDS);
+    this.colliders = make('colliders', caps.colliders * COLLIDER_WORDS + caps.hulls * 4);
     this.planes = make('planes', caps.planes * COLLIDER_WORDS, S | GPUBufferUsage.UNIFORM);
     this.aabbs = make('aabbs', caps.colliders * AABB_WORDS);
     this.keys = make('keys', caps.bvhLeaves);
@@ -171,6 +194,7 @@ export class WorldBuffers {
     colliders.f.set(packed.colliders.f);
     for (let i = packed.colliderCount; i < caps.colliders; i++) colliders.u[i * COLLIDER_WORDS + COLLIDER.shape] = NONE;
     q.writeBuffer(this.colliders, 0, colliders.f);
+    if (packed.hulls.size > 0) q.writeBuffer(this.colliders, hullBase(caps) * 16, packed.hulls.data());
     q.writeBuffer(this.planes, 0, packed.planes.f);
     q.writeBuffer(this.joints, 0, packed.joints.f);
     q.writeBuffer(this.springs, 0, packed.springs.f);
@@ -208,6 +232,12 @@ export class WorldBuffers {
 
   /** For kernels that know about contacts with triangles. Those of worlds without solid surfaces are compiled without it. */
   get meshDefines(): { MESH: string } { return { MESH: String(this.caps.triangles > 0) }; }
+
+  /** Call for every collider that is added. */
+  hold(shape: Shape): void {
+    this.holds.hulls ||= shape.type === 'hull';
+    this.holds.cylinders ||= shape.type === 'cylinder';
+  }
 
   uploadParams(): void {
     this.device.queue.writeBuffer(this.params, 0, this.paramWords.f);

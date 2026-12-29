@@ -2,6 +2,7 @@ import { afterAll, expect } from 'vitest';
 import { WorldBuffers, bvhNodeCount, planCapacities, type Capacities } from '../../src/gpu/buffers.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { AABB_WORDS, PARAMS, POSE_WORDS } from '../../src/gpu/layout.ts';
+import { placedHull } from '../../src/math/hull.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import type { BodyDesc, ColliderDesc, Motion, Quat, SceneDesc, Shape, Vec3 } from '../../src/scene/types.ts';
 import { deviceErrors } from './helpers.ts';
@@ -29,10 +30,17 @@ export const conjugate = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
 export const add = (a: Vec3, b: Vec3, s = 1): Vec3 => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
 
 export function randomShape(r: Rng, size: number): Shape {
-  const kind = Math.floor(r() * 3);
+  const kind = Math.floor(r() * 5);
   if (kind === 0) return { type: 'box', half: [size * between(r, 0.2, 1), size * between(r, 0.2, 1), size * between(r, 0.2, 1)] };
   if (kind === 1) return { type: 'sphere', radius: size };
-  return { type: 'capsule', radius: size * between(r, 0.2, 0.6), halfLength: size * between(r, 0, 1) };
+  if (kind === 2) return { type: 'capsule', radius: size * between(r, 0.2, 0.6), halfLength: size * between(r, 0, 1) };
+  if (kind === 3) return { type: 'cylinder', radius: size * between(r, 0.1, 0.8), halfLength: size * between(r, 0.05, 0.6) };
+  return randomHull(r, size, 5 + Math.floor(r() * 12));
+}
+
+/** Of points near a sphere, so that most of them are corners. */
+export function randomHull(r: Rng, size: number, points: number): Shape {
+  return placedHull(Array.from({ length: points }, () => { const p = inCube(r, 1), n = Math.hypot(...p) || 1; return p.map((x) => (x / n) * size * between(r, 0.7, 1)) as Vec3; })).shape;
 }
 
 /** Minimal scene authoring for these tests. */

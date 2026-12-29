@@ -1,29 +1,10 @@
 // Ray tests for what is drawn but never collides, and the walk through the tree that holds it. Boxes, spheres and capsules come from
-// the shared module "raycast". All tests share its rule: a ray that starts inside a solid does not hit that solid.
+// the shared module "raycast", as do cylinders. All tests share its rule: a ray that starts inside a solid does not hit that solid.
 //
 // The importer provides `extraNodes: array<Aabb>` and `drawn: array<Drawn>`.
 #import "raycast"
+#import "ray_no_hull"
 #import "render/trace_surface"
-
-/// Range of distances inside the solid cylinder of radius r and half height h around Y; empty (x > y) when missed.
-fn cylinderSpan(o: vec3f, d: vec3f, r: f32, h: f32) -> vec2f {
-  let inverse = raySafeInverse(d);
-  let cap = vec2f(-h - o.y, h - o.y) * inverse.y;
-  var span = vec2f(min(cap.x, cap.y), max(cap.x, cap.y));
-  let a = dot(d.xz, d.xz);
-  let mid = -dot(o.xz, d.xz) / max(a, 1e-12);
-  let foot = o.xz + mid * d.xz;
-  let q = r * r - dot(foot, foot);
-  if (a < 1e-12) { return select(vec2f(1.0, 0.0), span, dot(o.xz, o.xz) < r * r); }
-  if (q < 0.0) { return vec2f(1.0, 0.0); }
-  let s = sqrt(q / a);
-  return vec2f(max(span.x, mid - s), min(span.y, mid + s));
-}
-
-fn rayCylinder(o: vec3f, d: vec3f, r: f32, h: f32) -> f32 {
-  let span = cylinderSpan(o, d, r, h);
-  return select(-1.0, span.x, span.x >= 0.0 && span.x <= span.y);
-}
 
 fn torusDistance(p: vec3f, ring: f32, tube: f32) -> f32 { return length(vec2f(length(p.xz) - ring, p.y)) - tube; }
 
@@ -77,7 +58,7 @@ fn rayDrawn(o: vec3f, d: vec3f, r: Drawn) -> f32 {
     case MESH_BOX: { return rayBox(lo, ld, r.c).w; }
     case MESH_SPHERE: { return raySphere(lo, ld, r.c.x).w; }
     case MESH_CAPSULE: { return rayCapsule(lo, ld, r.c.x, r.c.y).w; }
-    case MESH_CYLINDER: { return rayCylinder(lo, ld, r.c.x, r.c.y); }
+    case MESH_CYLINDER: { return rayCylinder(lo, ld, r.c.x, r.c.y).w; }
     case MESH_TORUS: { return rayWire(lo, ld, r.c, false); }
     case MESH_COIL: { return rayWire(lo, ld, r.c, true); }
     default: { return -1.0; }

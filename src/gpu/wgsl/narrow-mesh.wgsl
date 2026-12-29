@@ -1,6 +1,7 @@
 #import "contact-emit"
 #import "mesh"
 // Contacts of a box, sphere or capsule with a triangle of a solid surface. The mirror of src/cpu/triangle.ts and pairTriangle in src/cpu/contacts.ts.
+// The kernel is narrow-mesh-plain, or narrow-mesh-convex with cylinders and hulls as well; either has a convexTouch().
 //
 // A is the shape, B the triangle, and the normal points from A to B as everywhere. A contact names its point on the triangle by the weights of the three
 // corners. A corner or an edge belongs to several triangles, of which one answers for it. Positions are relative to the centre of mass of A.
@@ -15,8 +16,8 @@ const ADVANCES: u32 = 3u;
 /// How far ahead, in steps. One is not enough for what is still gathering speed.
 const HORIZON: f32 = 2.0;
 
-/// 8 corners of a box, 3 of the triangle, and 3 edges of the one with each of 3 of the other.
-const MOST: u32 = 20u;
+/// 8 corners of a box, 3 of the triangle, and 3 edges of the one with each of 3 of the other; or 32 corners of a hull and 3 + 3 of the triangle.
+const MOST: u32 = $CANDIDATES;
 struct Candidate { n: vec3f, depth: f32, at: vec3f, feature: u32, w: vec3f }
 var<private> candidates: array<Candidate, MOST>;
 var<private> found: u32;
@@ -322,6 +323,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       capsuleTouch(center, turned[1] * colliders[collider].half.y, size);
     } else if (shape == SHAPE_SPHERE) {
       roundPoint(center, size, 1u);
+    } else {
+      convexTouch(collider, center, turned, size, closed);
     }
     if (found == 0u) { return; }
     leading = 0u;

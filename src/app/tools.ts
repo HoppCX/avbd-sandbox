@@ -11,7 +11,7 @@ import type { ColliderDesc, Quat, SpawnSpec, Vec3 } from '../scene/types.ts';
 import type { Mark, PickHit, SimWorld } from '../sim/types.ts';
 import { ACCENTS } from '../ui/palette.ts';
 import { aim, evenly, flight } from './ballistics.ts';
-import { bodyAt, extentOfSolid, placeOn, rowTowards, solidOf, type Place, type Solid } from './building.ts';
+import { bodyAt, extentOfSolid, placeOn, restOf, rowTowards, solidOf, type Place, type Solid } from './building.ts';
 import type { OrbitCamera, Ray } from './camera.ts';
 import { Gizmos } from './gizmos.ts';
 import { DEFAULT_TOOL_OPTIONS, SPAWN_MATERIALS, type AppState, type ConfigurableTool, type ToolId, type ToolOptions } from './state.ts';
@@ -531,10 +531,10 @@ export class Tools {
 
   /** Where it would go on a surface. While time runs, a little off it and out of true. */
   private place(world: SimWorld, hit: PickHit): Place {
-    const { shape } = this.piece;
-    if (this.still) return placeOn(hit, world.part?.(hit.collider)?.collider ?? null, shape, this.turned, this.free);
+    const { shape } = this.piece, rest = restOf(this.state.toolOptions.value.spawn);
+    if (this.still) return placeOn(hit, world.part?.(hit.collider)?.collider ?? null, shape, quat.mul(this.turned, rest), this.free);
     const { turn, aside } = this.lay, size = extentOfSolid(shape), upright = this.turned[3] === 1;
-    const { pos, rot } = placeOn(hit, null, shape, upright ? [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] : this.turned, true);
+    const { pos, rot } = placeOn(hit, null, shape, quat.mul(upright ? [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] : this.turned, rest), true);
     return { pos: v3.add(v3.addScaled(pos, hit.normal, 0.05 * size), [aside[0] * size, 0.25 * size, aside[1] * size]), rot };
   }
 

@@ -98,6 +98,9 @@ export class Roster {
 
   // ------------------------------------------------------------------------------------------------------------------- bodies
 
+  /** Slots of the spawned bodies that are there, the oldest first. */
+  get oldest(): readonly number[] { return this.order; }
+
   /** The slot for the next spawned body, or -1 without any room. `evict`: it still holds the oldest one, which has to go first. */
   nextSlot(): { slot: number; evict: boolean } {
     const slot = this.free.at(-1) ?? (this.spawned.length < this.spare ? this.spawned.length : undefined);

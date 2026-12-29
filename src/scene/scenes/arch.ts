@@ -1,10 +1,9 @@
 // A semicircular masonry arch with no joints at all: it stands because its stones press on each other.
 //
-// A wedge cannot be a box, so each voussoir is two thin boxes lying flush with its two radial faces. Neighbouring stones
-// then meet face to face along the radial planes, exactly as cut stone does.
+// Each voussoir is a convex hull with two radial faces, so neighbouring stones meet face to face, exactly as cut stone does.
 
 import { SceneBuilder, type Part } from '../builder.ts';
-import type { SceneDef } from '../types.ts';
+import type { SceneDef, Vec3 } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import { PIGMENT, floor, integerOption, onAction, paint, paints, read } from './common.ts';
@@ -14,6 +13,7 @@ const INNER = 2.6;
 const THICKNESS = 0.5;
 const DEPTH = 0.9;
 const DENSITY = 2200;
+const ARCS = 3;
 
 export const arch: SceneDef = {
   id: 'arch',
@@ -34,25 +34,15 @@ export const arch: SceneDef = {
 
     const step = Math.PI / n;
     const gap = 0.0012 / INNER;
-    const middle = INNER + THICKNESS / 2;
-    const slab = INNER * Math.sin(step) * 0.92;
     const volume = (step / 2) * ((INNER + THICKNESS) ** 2 - INNER ** 2) * DEPTH;
 
     for (let i = 0; i < n; i++) {
-      const centre = (i + 0.5) * step;
-      const at: [number, number, number] = [middle * Math.cos(centre), middle * Math.sin(centre), 0];
-      const parts: Part[] = [1, -1].map((side) => {
-        // side +1 is the face at the lower angle; the slab lies toward the inside of the stone from it.
-        const face = centre - side * (step / 2 - gap / 2);
-        const offset = (side * slab) / 2;
-        return {
-          shape: { type: 'box', half: [THICKNESS / 2, slab / 2, DEPTH / 2 - (side < 0 ? 0.0005 : 0)] },
-          pos: [middle * Math.cos(face) - offset * Math.sin(face) - at[0], middle * Math.sin(face) + offset * Math.cos(face) - at[1], 0],
-          rot: quat.fromAxisAngle([0, 0, 1], face),
-        };
-      });
-      b.compound(parts, {
-        at,
+      // The curve of a stone inside and outside is drawn with ARCS straight pieces.
+      const points = Array.from({ length: ARCS + 1 }, (_, k) => i * step + gap / 2 + (k / ARCS) * (step - gap)).flatMap((angle) =>
+        [INNER, INNER + THICKNESS].flatMap((radius) =>
+          [-DEPTH / 2, DEPTH / 2].map((z): Vec3 => [radius * Math.cos(angle), radius * Math.sin(angle), z])));
+      b.hull(points, {
+        at: [0, 0, 0],
         mass: volume * DENSITY,
         friction: 0.8,
         material: i === (n - 1) / 2 ? keystone : rng.pick(mats),

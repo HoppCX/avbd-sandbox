@@ -3,6 +3,7 @@
 // Files and links come from strangers. Reading believes nothing: every count, index and number is checked before it is used, memory is only set
 // aside for what is really there, and whatever is wrong ends in a WorldFormatError with a sentence for the person who opened it.
 import { DEFAULT_PARAMS, MOST_GRAVITY, MOST_WIND, PARAM_LIMITS } from '../sim/defaults.ts';
+import { MOST_VERTICES, hullMass, hullOf, hullRadius } from '../math/hull.ts';
 import { solidProperties } from './builder.ts';
 import { Reader, Table, Writer } from './serial-bytes.ts';
 import { LARGEST_FILE, WorldFormatError } from './serial-limits.ts';
@@ -42,6 +43,8 @@ export const MOST = {
   bodies: 262_144, colliders: 524_288, visuals: 524_288, joints: 262_144, springs: 524_288, tets: 524_288, bends: 1_048_576, triangles: 1_048_576,
   /** Every solid is tested against every plane, and all planes go into one uniform buffer. */
   planes: 64,
+  /** Different ones. Every hull is checked, which takes up to a millisecond, and has a record of up to 5 kB on the graphics card. */
+  hulls: 4096,
   surfaces: 4096, materials: 4096, spare: 65_536, title: 200, memory: 65_536,
   /** Bytes, compressed and not. */
   file: LARGEST_FILE, content: 128 * 2 ** 20,
@@ -53,7 +56,7 @@ export const FASTEST = 2000;
 
 const MAGIC = [0x41, 0x56, 0x42, 0x44]; // AVBD
 /** The latest that is read. A world is written as the first in which everything it has could be said, so that pages which are still open can read it. */
-const VERSION = 3;
+const VERSION = 4;
 /** Steps of a position (m), of a velocity (m/s, rad/s) and of the small components of a rotation. */
 const PLACE = 2 ** -16;
 const PACE = 2 ** -10;
@@ -62,7 +65,7 @@ const TURN = Math.SQRT1_2 / 32767;
 const SLICE = 128;
 
 const MOTIONS: readonly Motion[] = ['dynamic', 'static', 'kinematic'];
-const SHAPES = ['box', 'sphere', 'capsule', 'plane', 'cylinder', 'torus'] as const satisfies readonly VisualShape['type'][];
+const SHAPES = ['box', 'sphere', 'capsule', 'plane', 'cylinder', 'torus', 'hull'] as const satisfies readonly VisualShape['type'][];
 const ANGULAR = ['free', 'fixed', 'hinge', 'cone'] as const satisfies readonly AngularMode['type'][];
 const SPRINGS: readonly SpringMode[] = ['spring', 'rope', 'rod'];
 /** The place in this list is what the file says, so new parameters go to the end. */
@@ -72,7 +75,8 @@ const PARAMETERS = [
 ] as const satisfies readonly (keyof SolverParams)[];
 
 const BODY = { MOTION: 3, SOLID: 4, AS_IT_COLLIDES: 8, GRAVITY: 16 } as const;
-const COLLIDER = { SHAPE: 3, PLACED: 4, FRICTIONS: 8, FILTER: 16, FAMILY: 32 } as const;
+/** The first four shapes are the first there were; the upper half of the number of a shape has gone where there was room. */
+const COLLIDER = { SHAPE: 3, PLACED: 4, FRICTIONS: 8, FILTER: 16, FAMILY: 32, MORE_SHAPE: 6 } as const;
 const STATE = { TURNED: 1, MOVING: 2, SPINNING: 4, LARGEST: 3 } as const;
 const JOINT = {
   X: 1, Y: 2, Z: 4, TRAVEL: 8, ANGULAR: 4, LIMIT: 64, MOTOR: 128, SOFT: 256, SOFT_TURN: 512, FORCE: 1024, TORQUE: 2048, COLLIDE: 4096,
@@ -94,13 +98,15 @@ function writeShape(w: Writer, s: VisualShape): void {
     case 'sphere': w.f32(s.radius); break;
     case 'capsule': case 'cylinder': w.f32(s.radius, s.halfLength); break;
     case 'torus': w.f32(s.radius, s.tube); break;
+    case 'hull': w.u8(s.points.length); for (const p of s.points) w.f32(...p); break;
     case 'plane': break;
   }
 }
 
 function writeCollider(w: Writer, c: ColliderDesc): void {
   const placed = isPlaced(c), filtered = c.group !== 1 || c.mask !== 0xffff, frictions = c.frictionDynamic !== c.frictionStatic;
-  w.u8(SHAPES.indexOf(c.shape.type) | (placed ? COLLIDER.PLACED : 0) | (frictions ? COLLIDER.FRICTIONS : 0) | (filtered ? COLLIDER.FILTER : 0) | (c.family ? COLLIDER.FAMILY : 0));
+  const shape = SHAPES.indexOf(c.shape.type);
+  w.u8((shape & COLLIDER.SHAPE) | ((shape >> 2) << COLLIDER.MORE_SHAPE) | (placed ? COLLIDER.PLACED : 0) | (frictions ? COLLIDER.FRICTIONS : 0) | (filtered ? COLLIDER.FILTER : 0) | (c.family ? COLLIDER.FAMILY : 0));
   writeShape(w, c.shape);
   if (placed) w.f32(...c.pos, ...c.rot);
   w.f32(c.frictionStatic);
@@ -369,20 +375,48 @@ function readRotation(r: Reader): Quat {
   return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
 }
 
-function readShape(r: Reader, type: VisualShape['type'] | undefined): VisualShape {
+type Points = Extract<ColliderDesc['shape'], { type: 'hull' }>['points'];
+/** The hulls read so far. What is the same in the file is one object in the scene. */
+type Hulls = Map<string, Points>;
+
+/** Around the centre of mass and along the principal axes, as placedHull makes them. A point that is no corner is dropped. */
+function readHull(r: Reader, known: Hulls): Points {
+  const count = r.u8();
+  r.check(count >= 4 && count <= MOST_VERTICES, 'a hull with an impossible number of corners');
+  const read = Array.from({ length: count }, () => readVec(r, FARTHEST, 'a corner of a hull')), key = read.join();
+  let points = known.get(key);
+  if (points) return points;
+  if (known.size >= MOST.hulls) throw new WorldFormatError(`This world is too large: it has more than ${MOST.hulls.toLocaleString('en')} different hulls.`);
+  points = read;
+  let sound = false;
+  try {
+    // Rounding may turn a corner that hardly was one into none, and leaving it out may do so to the next.
+    while (hullOf(points).vertices.length < points.length) points = hullOf(points).vertices;
+    const { volume, centroid, tensor } = hullMass(hullOf(points)), trace = tensor[0] + tensor[4] + tensor[8];
+    sound = volume > 1e-15 && Math.hypot(...centroid) < 1e-3 * hullRadius(points) && Math.abs(tensor[1]) + Math.abs(tensor[2]) + Math.abs(tensor[5]) < 1e-3 * trace;
+  } catch { /* flat */ }
+  r.check(sound, 'a hull that is none');
+  known.set(key, points);
+  return points;
+}
+
+function readShape(r: Reader, type: VisualShape['type'] | undefined, hulls: Hulls): VisualShape {
   switch (type) {
     case 'box': return { type, half: [readSize(r), readSize(r), readSize(r)] };
     case 'sphere': return { type, radius: readSize(r) };
     case 'capsule': case 'cylinder': return { type, radius: readSize(r), halfLength: readSize(r) };
     case 'torus': return { type, radius: readSize(r), tube: readSize(r) };
+    case 'hull': return { type, points: readHull(r, hulls) };
     case 'plane': return { type };
     default: r.check(false, 'an unknown shape'); return { type: 'plane' };
   }
 }
 
-function readCollider(r: Reader): Omit<ColliderDesc, 'body'> {
+function readCollider(r: Reader, hulls: Hulls): Omit<ColliderDesc, 'body'> {
   const flags = r.u8();
-  const shape = readShape(r, SHAPES[flags & COLLIDER.SHAPE]) as ColliderDesc['shape'];
+  const type = SHAPES[(flags & COLLIDER.SHAPE) | ((flags >> COLLIDER.MORE_SHAPE) << 2)];
+  r.check(type !== 'torus', 'a shape that cannot collide');
+  const shape = readShape(r, type, hulls) as ColliderDesc['shape'];
   const pos: Vec3 = flags & COLLIDER.PLACED ? readVec(r, FARTHEST, 'the place of a collider') : [0, 0, 0];
   const rot: Quat = flags & COLLIDER.PLACED ? readRotation(r) : [0, 0, 0, 1];
   const frictionStatic = r.f32(0, 100, 'friction');
@@ -397,7 +431,7 @@ interface Kind {
   visuals: Omit<VisualDesc, 'body'>[];
 }
 
-function readKind(r: Reader, materials: number): Kind {
+function* readKind(r: Reader, materials: number, hulls: Hulls): Generator<void, Kind> {
   const flags = r.u8();
   const motion = MOTIONS[flags & BODY.MOTION] ?? 'static';
   r.check((flags & BODY.MOTION) < MOTIONS.length, 'an unknown kind of motion');
@@ -406,7 +440,7 @@ function readKind(r: Reader, materials: number): Kind {
   const colliders: Kind['colliders'] = [];
   if (flags & BODY.SOLID) {
     const density = r.f32(1e-6, 1e9, 'a density');
-    const collider = readCollider(r);
+    const collider = readCollider(r, hulls);
     colliders.push(collider);
     r.check(motion === 'dynamic' && collider.shape.type !== 'plane', 'a body without mass has a density');
     if (collider.shape.type !== 'plane') {
@@ -419,7 +453,10 @@ function readKind(r: Reader, materials: number): Kind {
       body.mass = r.f32(1e-12, 1e15, 'a mass');
       body.inertia = [r.f32(0, 1e25, 'an inertia'), r.f32(0, 1e25, 'an inertia'), r.f32(0, 1e25, 'an inertia')];
     }
-    for (let n = r.length(MOST.colliders, 'colliders'); n > 0; n--) colliders.push(readCollider(r));
+    for (let n = r.length(MOST.colliders, 'colliders'); n > 0; n--) {
+      colliders.push(readCollider(r, hulls));
+      if (n % SLICE === 0 || hulls.size > 0) yield;
+    }
   }
   const { mass, inertia: [a, b, c] } = body;
   // What is so small that its mass or inertia is no ordinary number any more would come out of the solver as NaN.
@@ -431,9 +468,10 @@ function readKind(r: Reader, materials: number): Kind {
   else {
     for (let n = r.length(MOST.visuals, 'visible parts'); n > 0; n--) {
       const code = r.u8();
-      const shape = readShape(r, SHAPES[code >> 1]);
+      const shape = readShape(r, SHAPES[code >> 1], hulls);
       const placed = (code & 1) === 1;
       visuals.push({ shape, pos: placed ? readVec(r, FARTHEST, 'the place of a visible part') : [0, 0, 0], rot: placed ? readRotation(r) : [0, 0, 0, 1], material: r.count(materials - 1, 'a material') });
+      if (n % SLICE === 0 || hulls.size > 0) yield;
     }
   }
   return { body, colliders, visuals };
@@ -458,7 +496,11 @@ function* readColumn(r: Reader, n: number, max: number, what: string, set: (i: n
 type Parts = Pick<SceneDesc, 'bodies' | 'colliders' | 'visuals'>;
 
 function* readBodies(r: Reader, materials: number): Generator<void, Parts> {
-  const kinds = yield* readTable(r, MOST.bodies, 'kinds of bodies', () => readKind(r, materials));
+  const kinds: Kind[] = [], hulls: Hulls = new Map();
+  for (let i = 0, count = r.length(MOST.bodies, 'kinds of bodies'); i < count; i++) {
+    kinds.push(yield* readKind(r, materials, hulls));
+    if (i % SLICE === SLICE - 1 || hulls.size > 0) yield;
+  }
   const n = r.length(MOST.bodies, 'bodies');
   const bodies: BodyDesc[] = [], colliders: ColliderDesc[] = [], visuals: VisualDesc[] = [];
   yield* readColumn(r, n, kinds.length - 1, 'a kind of body', (body, k) => {
@@ -747,11 +789,12 @@ export async function inSlices<T>(job: Generator<void, T>): Promise<T> {
   }
 }
 
-/** The first in which everything about this world can be said: 2 has springs that a script may turn, 3 has cloth that is solid, bends and feels the air. */
-function versionOf({ scene: { bends, springs, surfaces, materials, params }, origin }: SavedWorld): number {
+/** The first in which everything about this world can be said: 2 has springs that a script may turn, 3 has cloth that is solid, bends and feels the air, 4 has cylinders and hulls that collide. */
+function versionOf({ scene: { bends, colliders, visuals, springs, surfaces, materials, params }, origin }: SavedWorld): number {
+  if (colliders.some(({ shape }) => shape.type === 'cylinder' || shape.type === 'hull') || visuals.some(({ shape }) => shape.type === 'hull')) return 4;
   const later = (bends?.length ?? 0) > 0 || springs.some((s) => s.firm) || surfaces.some((s) => s.size || s.solid || s.air) || materials.some((m) => m.sheer !== undefined)
     || params.wind?.some((v) => v !== 0) || (params.airDensity ?? DEFAULT_PARAMS.airDensity) !== DEFAULT_PARAMS.airDensity;
-  return later ? VERSION : hasWinches(origin) ? 2 : 1;
+  return later ? 3 : hasWinches(origin) ? 2 : 1;
 }
 
 export async function encodeWorld(world: SavedWorld): Promise<Uint8Array<ArrayBuffer>> {

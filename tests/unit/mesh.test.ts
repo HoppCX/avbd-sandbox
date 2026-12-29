@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
 import { CpuWorld } from '../../src/cpu/world.ts';
+import { createRng } from '../../src/math/rng.ts';
+import { outside as depthOutside } from '../../src/cpu/triangle.ts';
+import type { Solid } from '../../src/cpu/solid.ts';
 import { ownsCorner, solidTriangles } from '../../src/scene/mesh.ts';
 import { SceneBuilder, type ClothOptions } from '../../src/scene/builder.ts';
 import type { SceneDesc, Vec3 } from '../../src/scene/types.ts';
@@ -14,6 +17,7 @@ function sheet(b: SceneBuilder, n: number, over: Partial<ClothOptions> = {}): (i
 }
 const corners = (n: number) => (i: number, j: number): boolean => (i === 0 || i === n - 1) && (j === 0 || j === n - 1);
 const height = (w: CpuWorld, body: number): number => w.bodies.x[3 * body + 1]!;
+const wedge = (size: number): Vec3[] => [-0.5, 0.5].flatMap((z): Vec3[] => [[-0.5 * size, 0, z * size], [0.5 * size, 0, z * size], [-0.5 * size, 0.6 * size, z * size]]);
 const steps = (w: CpuWorld, n: number): CpuWorld => { for (let i = 0; i < n; i++) w.step(); return w; };
 
 test('every edge of a sheet has one owner, every corner too, and its rim no neighbour', () => {
@@ -34,16 +38,46 @@ test('every edge of a sheet has one owner, every corner too, and its rim no neig
   expect(owners()).toEqual(Array.from({ length: 16 }, (_, body) => ([...m.corners].some((c, i) => c === body && !torn[Math.floor(i / 3)]) ? 1 : 0)));
 });
 
-test.each([['ball', 0], ['box', 1], ['capsule', 2]] as const)('a coarse sheet holds a %s smaller than its cells', (_, kind) => {
+test.each([['ball', 0], ['box', 1], ['capsule', 2], ['cylinder', 3], ['hull', 4]] as const)('a coarse sheet holds a %s smaller than its cells', (_, kind) => {
   const b = new SceneBuilder(), bodies: number[] = [];
   b.ground();
   sheet(b, 15, { pin: corners(15) });
   for (let i = 0; i < 3; i++) {
     const o = { at: [0.25 - 0.25 * i, 1.12, 0.03 + 0.13 * i] as Vec3, rot: quat.fromEuler(0.3 + i, 0.4, 0.2), density: 1000 };
-    bodies.push(kind === 0 ? b.sphere(0.03, o) : kind === 1 ? b.box([0.03, 0.03, 0.03], o) : b.capsule(0.02, 0.08, o));
+    bodies.push(kind === 0 ? b.sphere(0.03, o) : kind === 1 ? b.box([0.03, 0.03, 0.03], o) : kind === 2 ? b.capsule(0.02, 0.08, o) : kind === 3 ? b.cylinder(0.03, 0.02, o) : b.hull(wedge(0.05), o));
   }
   const w = steps(new CpuWorld(b.build()), 240);
   for (const body of bodies) expect(height(w, body)).toBeGreaterThan(0.6);
+});
+
+test.each(['a lying barrel', 'a standing barrel', 'a coin', 'a wedge', 'a stone'])('%s lies on a sheet, and nothing of the two is inside the other', (what) => {
+  const b = new SceneBuilder(), n = 21, at = sheet(b, n, { pin: corners(n), stretch: 12_000, shear: 3000 });
+  const o = { at: [0.05, 1.25, 0.03] as Vec3, density: 200 }, lying = { ...o, rot: quat.fromEuler(Math.PI / 2, 0.4, 0) }, rng = createRng(5);
+  const pebble = Array.from({ length: 20 }, (): Vec3 => [rng.range(-0.18, 0.18), rng.range(-0.1, 0.1), rng.range(-0.15, 0.15)]);
+  const body = what === 'a lying barrel' ? b.cylinder(0.14, 0.2, lying) : what === 'a standing barrel' ? b.cylinder(0.14, 0.2, o) : what === 'a coin' ? b.cylinder(0.15, 0.02, { ...o, density: 2000 })
+    : what === 'a wedge' ? b.hull(wedge(0.35), o) : b.hull(pebble, o);
+  const w = new CpuWorld(b.build(), {}), { colliders } = w.contacts as unknown as { colliders: (Solid & { body: number })[] }, solid = colliders.find((c) => c.body === body)!;
+  let deepest = 0, settled = 0;
+  for (let i = 0; i < 400; i++) {
+    w.step();
+    if (i < 60 || i % 10 > 0) continue;
+    // Every corner of the sheet, and the middle of every edge along its threads and across.
+    for (let j = 0; j < n; j++) {
+      for (let k = 0; k < n; k++) {
+        for (const [dj, dk] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+          if (j + dj >= n || k + dk >= n) continue;
+          const [p, q] = [w.bodies.position(at(j, k)), w.bodies.position(at(j + dj, k + dk))], middle = p.map((x, d) => (x + q[d]!) / 2) as Vec3;
+          const depth = 0.006 - depthOutside(solid, ...middle);
+          deepest = Math.max(deepest, depth);
+          if (i > 350) settled = Math.max(settled, depth);
+        }
+      }
+    }
+  }
+  expect(height(w, body)).toBeGreaterThan(0.6);
+  // As deep as a box gets when it lands.
+  expect(deepest).toBeLessThan(0.015);
+  expect(settled).toBeLessThan(0.006);
 });
 
 test('a ball at 20 m/s does not go through', () => {
