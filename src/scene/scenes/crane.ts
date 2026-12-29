@@ -46,7 +46,7 @@ const TAKE = { way: 0.3, speed: 0.3 };
 /** N m of the slewing motor. */
 const TORQUE = 90_000;
 /** N. What the magnet holds, dynamics included. */
-const PULL = 250_000;
+const PULL = 350_000;
 /** Per second: how fast the trolley and the jib go after a load that swings. A skilled driver does the same by eye. */
 const CATCH = 0.75;
 const DRAG = 0.12;
@@ -121,7 +121,7 @@ export const crane: SceneDef = {
   title: 'Tower crane',
   category: 'machines',
   caption: 'A tower crane that nothing but its ballast keeps upright. Four ropes carry the magnet, and two more pull the trolley along the jib.',
-  hint: 'The magnet is on, and the red line shows what is below it. Lower it onto the long stone, hoist, slew to the two piers until the line meets the cross, and let go with Space. The ball on the other side is for the chimney, and the striped iron is too heavy for the far end of the jib.',
+  hint: 'The magnet is on, and the red line shows what is below it. Lower it onto the long stone, hoist, slew to the two piers until the line meets the cross, and let go with Space, which also switches it on again. The ball on the other side is for the chimney, and the striped iron is too heavy for the far end of the jib.',
   keys: ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', ' '],
   controls: {
     left: { x: { label: 'Slew', ends: ['left', 'right'] }, y: { label: 'Trolley', ends: ['in', 'out'] } },
@@ -262,7 +262,7 @@ export const crane: SceneDef = {
     const dt = DEFAULT_PARAMS.dt;
     const hold = b.memory<Hold>({ body: -1, joint: -1 });
     const [sx, , sz] = spot(START.angle, START.out, 0);
-    // `load` is where the load hangs over the ground by the driver's reckoning, and how fast it goes: a pendulum under the trolley.
+    // `low` is the length at which hoisting began. `load` is where the load hangs over the ground by the driver's reckoning, and how fast it goes: a pendulum under the trolley.
     const crab = b.memory({ on: true, held: false, wait: false, slew: 0, run: 0, hoist: 0, angle: START.angle, out: START.out, length: start, low: start, load: [sx, sz, 0, 0] });
     /** The next speed: towards the target at a limited rate, and never faster than it can stop within the room that is left. */
     const ramp = (speed: number, target: number, rate: number, back = Infinity, ahead = Infinity): number =>
@@ -335,10 +335,10 @@ export const crane: SceneDef = {
     b.compound([-1, 1].map((s): Part => ({ shape: { type: 'box', half: [0.24, 0.03, 1.15] }, pos: [0, 0.27 + s * 0.24, 0] })).concat({ shape: { type: 'box', half: [0.03, 0.21, 1.15] }, pos: [0, 0.27, 0] }), {
       at: spot(0.6, 8.2, 0), rot: facing(0.6), density: 7800, friction: 0.6, material: girder,
     });
-    // Four tonnes of iron: too much for the far end of the jib.
+    // Five tonnes of iron: too much for the far end of the jib.
     const iron = paint(b, 'charcoal', { roughness: 0.5, metalness: 0.8 });
-    const heavy = block(1.95, 4.4, [0.46, 0.24, 0.6], 7800, iron);
-    for (const z of [-0.4, 0.4]) b.visual(heavy, { type: 'box', half: [0.464, 0.244, 0.06] }, { pos: [0, 0, z], material: yellow });
+    const heavy = block(1.95, 4.4, [0.5, 0.26, 0.64], 7800, iron);
+    for (const z of [-0.4, 0.4]) b.visual(heavy, { type: 'box', half: [0.504, 0.264, 0.06] }, { pos: [0, 0, z], material: yellow });
 
     // The ball has a flat top for the magnet, and lies in a ring of timber.
     const { radius } = BALL;
