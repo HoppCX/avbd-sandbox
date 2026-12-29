@@ -24,7 +24,7 @@ export const LAB_PLATES: readonly LabPlate[] = [
   {
     id: 'lab-fig7', figure: 'Fig. 7', title: 'A heavy pendulum, seven ways',
     caption: 'Fifty light links hold a ball 50,000 times heavier than one of them. Only AVBD, on the left, keeps the length of the chain. Pull a ball, and all seven are pulled.',
-    hint: 'XPBD starts every substep without tension, so its chain gives way like rubber. Sequential impulse remembers the tension but builds it up too slowly. VBD\'s joints are springs, here of 20 MN/m: stiffer ones stretch less, until the ball can no longer swing.',
+    hint: 'XPBD starts every substep without tension, so its chain gives way like rubber. Sequential impulse remembers the tension but builds it up too slowly. VBD\'s joints are springs, whose penalty stiffness you can set: stiffer ones stretch less, until the ball can hardly swing.',
   },
   {
     id: 'lab-fig8', figure: 'Fig. 8', title: 'Constraint error of a swinging pendulum',
