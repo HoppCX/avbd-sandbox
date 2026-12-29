@@ -43,7 +43,7 @@ const LOOPS = [
   {
     // Seen from behind, where the bricks land. The balls arrive at ticks 15, 18 and 21.
     name: 'wall', scene: 'wall', options: { strength: 20 }, first: 0, ticks: 130, pace: [[0, 0.8], [8, 0.8], [15, 0.15], [32, 0.15], [60, 1]],
-    camera: [{ target: [0, 1.5, -1], distance: 18, yaw: 2.6, pitch: 0.16 }, { target: [0, 1.3, -1.5], distance: 17, yaw: 2.4, pitch: 0.2 }],
+    camera: [{ target: [0, 1.5, -1], distance: 16.5, yaw: 2.6, pitch: 0.16 }, { target: [0, 1.3, -1.5], distance: 15.5, yaw: 2.4, pitch: 0.2 }],
     size: [640, 400], fps: 25, quality: 0.6,
   },
   {

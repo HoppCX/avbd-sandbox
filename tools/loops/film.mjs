@@ -29,8 +29,7 @@ export async function* filmScene(browser, address, { scene, options = {}, params
     state.ui.visible.value = false;
     for (const [key, value] of Object.entries(settings)) actions.setView(/** @type {any} */ (key), value);
     if (settings.lighting === 'traced') await inside.renderer.prepareTracing();
-    // The interface leaves in its own time, and the camera has to know that it is gone.
-    await new Promise(requestAnimationFrame);
+    app.camera.setInsets({}); // no panels to keep clear of from the first frame on
     return { scene: state.scene.value.id, view: app.world.scene.camera, companion: app.world.scene.follow ?? null };
   }, view);
   if (about.scene !== scene) throw new Error(`There is no scene called ${scene}.`);
