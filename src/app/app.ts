@@ -1,5 +1,5 @@
 // The application: owns the device, the running world, the renderer, the camera and the tools, and answers the interface.
-import { batch, effect } from '@preact/signals';
+import { batch, effect, signal } from '@preact/signals';
 import { rememberSound, Sound, soundRemembered } from '../audio/sound.ts';
 import type { Ear } from '../audio/strikes.ts';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
@@ -8,6 +8,7 @@ import type { LabWorld } from '../lab/index.ts';
 import { LAB_PANELS } from '../lab/plates.ts';
 import * as v3 from '../math/vec.ts';
 import type { Renderer } from '../render/index.ts';
+import type { Fit } from '../render/color.ts';
 import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
 import { exercisesHere, fetchExercises, findExercise } from '../exercises/list.ts';
 import { defaultOptions } from '../scene/catalog.ts';
@@ -119,6 +120,7 @@ export class App {
   readonly actions: AppActions;
   readonly governor = new Governor();
   readonly sound = new Sound();
+  private readonly shades = signal<Fit | null>(null);
   private readonly sizer = new Sizer();
   readonly sides: SideBySide;
   readonly loop: Loop;
@@ -256,7 +258,7 @@ export class App {
     this.worlds.listen(window);
     effect(() => {
       const { colorMode } = effectiveView(state);
-      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies, this.renderer?.span);
+      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies, this.shades.value);
     });
   }
 
@@ -821,6 +823,12 @@ export class App {
     this.canvas.after(copy);
   }
 
+  /** The legend has to say what the colours in the picture mean, also while the scene is paused. */
+  private followFit(fit: Fit | null): void {
+    const before = this.shades.peek();
+    if (fit?.mode !== before?.mode || fit?.span !== before?.span) this.shades.value = fit;
+  }
+
   private dissolve(): void {
     const { farewell } = this;
     if (!farewell) return;
@@ -988,6 +996,7 @@ export class App {
     const moment = at ?? (this.tickCount > 0 ? (world?.render.clock?.tick ?? 0) - 1 + alpha : 0);
     this.frame = { camera, alpha, split, moment, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal };
     const drawn = renderer.render(this.frame);
+    this.followFit(renderer.fit);
     if (drawn) {
       this.dissolve();
       this.advanceReveal(dt);

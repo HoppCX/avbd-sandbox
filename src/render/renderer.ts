@@ -15,7 +15,7 @@ import { areCompiled, compiled, compileNow, type Pending } from '../gpu/compile.
 import type { GpuContext } from '../gpu/device.ts';
 import { SpanTimer } from '../gpu/span-timer.ts';
 import type { RenderWorld } from '../sim/types.ts';
-import { packPalette, type Span } from './color.ts';
+import { packPalette, type Fit } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
 import { allocate, B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { CHIPS, InstanceStage } from './instances.ts';
@@ -197,7 +197,7 @@ export class Renderer {
   }
 
   /** What the colours for load or error cover, for the legend. Null as long as it is not known. */
-  get span(): Span | null { return this.scale.span; }
+  get fit(): Fit | null { return this.scale.fit; }
 
   /** Smoothed GPU time of a frame, or null when the device cannot measure it. */
   get gpuMs(): number | null { return this.timer?.milliseconds ?? null; }

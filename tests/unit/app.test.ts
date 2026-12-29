@@ -415,6 +415,10 @@ describe('the room for a scene', () => {
 it('explains the colours', () => {
   expect(legendFor('material', 5, 0)).toBeNull();
   expect(legendFor('speed', 5, 0)).toMatchObject({ kind: 'ramp' });
+  const labels = (...of: Parameters<typeof legendFor>): string[] => { const l = legendFor(...of); return l?.kind === 'ramp' ? l.ticks.map((t) => t.label) : []; };
+  expect(labels('error', 5, 0, { mode: 'error', span: [-4, -2] })).toEqual(['100 \u00b5m', '300 \u00b5m', '1 mm', '3 mm', '10 mm']);
+  // The span of the mode before, for a moment after switching.
+  expect(labels('error', 5, 0, { mode: 'load', span: [0, 12] })).toEqual(labels('error', 5, 0));
   const legend = legendFor('solver-color', 5, 2);
   expect(legend?.kind === 'swatches' && legend.items.length).toBe(6);
 });

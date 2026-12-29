@@ -1,7 +1,7 @@
 // Fits the colours for load and constraint error to what the scene has of them: a bridge carries a thousand times its own weight, a pile a few times.
 // Now and then the values of some bodies come back from the graphics card, and the ramp glides to the span between their extremes.
 
-import { FULL_SPAN, MEASURE, type Fitted, type Span } from './color.ts';
+import { FULL_SPAN, MEASURE, type Fit, type Fitted, type Span } from './color.ts';
 import type { ColorMode } from './types.ts';
 
 /** Bodies that are asked, in a few pieces spread over the buffer. */
@@ -29,8 +29,7 @@ export function fitSpan(mode: Fitted, values: number[], present: Span | null): S
 }
 
 export class ColorScale {
-  /** For the legend: where the ramp is, or will be in a moment. */
-  span: Span | null = null;
+  private span: Span | null = null;
   private mode: Fitted | null = null;
   private drawn: [number, number] = [0, 1];
   private readonly staging: GPUBuffer;
@@ -43,6 +42,9 @@ export class ColorScale {
   constructor(device: GPUDevice) {
     this.staging = device.createBuffer({ label: 'colour scale', size: SAMPLES * BYTES, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
+
+  /** For the legend: where the ramp is, or will be in a moment. Null as long as it is not known. */
+  get fit(): Fit | null { return this.mode && this.span ? { mode: this.mode, span: this.span } : null; }
 
   /** Another world, or another mode. */
   reset(): void {

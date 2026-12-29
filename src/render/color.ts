@@ -74,6 +74,8 @@ const speedAt = (v: number): number => 1 - Math.exp(-v / 5);
 /** Loads and errors differ by powers of ten from scene to scene, so their ramps cover the span that a scene has (scale.ts), in these units. */
 export type Fitted = 'load' | 'error';
 export type Span = readonly [number, number];
+/** A span and what it is a span of. Read as one of the other mode it would be nonsense. */
+export interface Fit { mode: Fitted; span: Span }
 export const MEASURE: Readonly<Record<Fitted, (value: number) => number>> = { load: (w) => Math.log2(1 + w), error: (m) => Math.log10(Math.max(m, 1e-9)) };
 /** What a ramp covers before anything is known about the scene. */
 export const FULL_SPAN: Readonly<Record<Fitted, Span>> = { load: [0, 7], error: [-5, -1] };
