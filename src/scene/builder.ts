@@ -27,6 +27,7 @@ import type {
   VisualShape,
 } from './types.ts';
 import * as v3 from '../math/vec.ts';
+import { MOST_WIND, PARAM_LIMITS } from '../sim/defaults.ts';
 import * as quat from '../math/quat.ts';
 import * as mat3 from '../math/mat3.ts';
 
@@ -1101,7 +1102,7 @@ export function validateScene(scene: SceneDesc): void {
     }
     if (new Set(members).size !== members.length) fail(`${what} repeats a vertex`);
     finite([...b.weights, b.stiffness, b.damping], `${what} parameters`);
-    if (Math.abs(b.weights.reduce((sum, w) => sum + w, 0)) > 1e-6) fail(`${what} has weights that do not add up to zero`);
+    if (Math.abs(b.weights.reduce((sum, w) => sum + w, 0)) > 1e-6 * Math.hypot(...b.weights)) fail(`${what} has weights that do not add up to zero`);
     positive(b.stiffness, `${what} stiffness`);
     if (b.damping < 0) fail(`${what} damping is negative`);
     for (const k of b.springs) if (k !== NO_TEAR) index(k, scene.springs.length, `${what} spring`);
@@ -1124,10 +1125,11 @@ export function validateScene(scene: SceneDesc): void {
       if (!Number.isInteger(s.solid.family) || s.solid.family < 0) fail(`${what} family must be a non-negative integer`);
       if (s.solid.self && !(s.size && s.uvs)) fail(`${what} needs size and UVs to tell where it may touch itself`);
     }
-    if (s.air && s.triangles.some((b) => dynamic(b) && !particle(b))) fail(`${what}: air pushes only on particles`);
+    if ((s.air || s.solid) && s.triangles.some((b) => dynamic(b) && !particle(b))) fail(`${what} is not made of particles`);
   });
-  if (scene.params.wind) finite(scene.params.wind, 'wind');
-  if (scene.params.airDensity !== undefined && !(scene.params.airDensity >= 0 && scene.params.airDensity < Infinity)) fail('air density must not be negative');
+  const { wind, airDensity } = scene.params, [thinnest, thickest] = PARAM_LIMITS.airDensity;
+  if (wind && !wind.every((v) => Math.abs(v) <= MOST_WIND)) fail(`the wind is stronger than ${MOST_WIND} m/s along an axis`);
+  if (airDensity !== undefined && !(airDensity >= thinnest && airDensity <= thickest)) fail('the density of the air is out of range');
   for (const c of [scene.camera, ...(scene.shots ?? []).map((s) => s.camera)]) {
     finite([...c.target, c.distance, c.yaw, c.pitch, c.fov ?? 1], 'camera');
     positive(c.distance, 'camera distance');

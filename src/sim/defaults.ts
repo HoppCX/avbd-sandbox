@@ -33,10 +33,12 @@ export const DEFAULT_PARAMS: Readonly<SolverParams> = {
  */
 export const PARAM_LIMITS = {
   dt: [1 / 1000, 1 / 15], substeps: [1, 40], iterations: [1, 500], alpha: [0, 1], contactAlpha: [0, 1], beta: [0, 1000], gamma: [0, 0.999], kStart: [0.001, 1000],
-  kMax: [1, 1e12], vbdStiffness: [1e2, 1e9], frictionScale: [0, 2], linearDamping: [0, 10], angularDamping: [0, 10], contactSlop: [0, 0.1],
+  kMax: [1, 1e12], vbdStiffness: [1e2, 1e9], frictionScale: [0, 2], linearDamping: [0, 10], angularDamping: [0, 10], contactSlop: [0, 0.1], airDensity: [0, 1000],
 } as const satisfies Partial<Record<keyof SolverParams, readonly [number, number]>>;
 /** m/s^2, each way along each axis. */
 export const MOST_GRAVITY = 25;
+/** m/s, each way along each axis. */
+export const MOST_WIND = 60;
 
 /**
  * Fixed constants of the stiffness rule, shared by the CPU and GPU solvers. They define the units of kStart and beta, so they

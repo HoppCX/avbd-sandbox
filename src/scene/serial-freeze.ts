@@ -3,7 +3,7 @@
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { Snapshot } from '../sim/types.ts';
 import { FARTHEST, FASTEST, sliced, type Origin, type SavedWorld } from './serial.ts';
-import type { CameraDesc, SceneDesc, SceneRuntime, SolverParams, SpringDesc, SurfaceDesc, Vec3 } from './types.ts';
+import type { BendDesc, CameraDesc, SceneDesc, SceneRuntime, SolverParams, SpringDesc, SurfaceDesc, Vec3 } from './types.ts';
 
 /** Numbers per body in the arrays of a snapshot. */
 const POSE = 8;
@@ -40,6 +40,8 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
     });
   }
   yield* sliced(s.tets.length, (i) => { for (const b of s.tets[i]!.bodies) used[b] = 1; });
+  const { bends: allBends = [] } = s;
+  yield* sliced(allBends.length, (i) => { for (const b of allBends[i]!.bodies) used[b] = 1; });
 
   /** The new index of every body, or -1. */
   const place = new Int32Array(count).fill(-1);
@@ -78,6 +80,13 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
     tets.push({ ...t, bodies: t.bodies.map((b) => place[b]!) as typeof t.bodies, rest: rest as NonNullable<typeof t.rest> });
   });
 
+  const bends: BendDesc[] = [];
+  yield* sliced(allBends.length, (i) => {
+    const b = allBends[i]!;
+    if (!b.bodies.every(here) || b.springs.some((k) => k !== NO_SPRING && springAt[k]! < 0)) return;
+    bends.push({ ...b, bodies: b.bodies.map((v) => place[v]!) as typeof b.bodies, springs: b.springs.map((k) => (k === NO_SPRING ? k : springAt[k]!)) as typeof b.springs });
+  });
+
   const surfaces: SurfaceDesc[] = [];
   for (const surface of s.surfaces) {
     const { triangles, tearSprings, uvs } = surface, left: number[] = [];
@@ -95,6 +104,7 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
   }
 
   const scene: SceneDesc = { bodies, colliders, visuals, materials: [...s.materials], joints, springs, tets, surfaces, camera, params: ownParams(s.params) };
+  if (bends.length > 0) scene.bends = bends;
   if (s.follow !== undefined && here(s.follow)) scene.follow = place[s.follow]!;
   if (s.spawnHeadroom !== undefined) scene.spawnHeadroom = s.spawnHeadroom;
   return {

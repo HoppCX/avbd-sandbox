@@ -2,11 +2,11 @@
 //
 // Files and links come from strangers. Reading believes nothing: every count, index and number is checked before it is used, memory is only set
 // aside for what is really there, and whatever is wrong ends in a WorldFormatError with a sentence for the person who opened it.
-import { DEFAULT_PARAMS, MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
+import { DEFAULT_PARAMS, MOST_GRAVITY, MOST_WIND, PARAM_LIMITS } from '../sim/defaults.ts';
 import { solidProperties } from './builder.ts';
 import { Reader, Table, WorldFormatError, Writer } from './serial-bytes.ts';
 import type {
-  AngularMode, BodyDesc, CameraDesc, ColliderDesc, JointDesc, MaterialDesc, Motion, Quat, SceneDesc, SolverParams, SpringDesc, SpringMode, SurfaceDesc, TetDesc,
+  AngularMode, BendDesc, BodyDesc, CameraDesc, ColliderDesc, JointDesc, MaterialDesc, Motion, Quat, SceneDesc, SolverParams, SpringDesc, SpringMode, SurfaceDesc, TetDesc,
   Vec3, VisualDesc, VisualShape,
 } from './types.ts';
 
@@ -36,7 +36,7 @@ export interface SavedWorld {
 
 /** The most that is opened. The first five leave the largest scenes of the catalogue some room. */
 export const MOST = {
-  bodies: 262_144, colliders: 524_288, visuals: 524_288, joints: 262_144, springs: 524_288, tets: 524_288, triangles: 1_048_576,
+  bodies: 262_144, colliders: 524_288, visuals: 524_288, joints: 262_144, springs: 524_288, tets: 524_288, bends: 1_048_576, triangles: 1_048_576,
   surfaces: 4096, materials: 4096, spare: 65_536, title: 200, memory: 65_536,
   /** Bytes, compressed and not. */
   file: 32 * 2 ** 20, content: 128 * 2 ** 20,
@@ -47,7 +47,8 @@ export const FARTHEST = 10_000;
 export const FASTEST = 2000;
 
 const MAGIC = [0x41, 0x56, 0x42, 0x44]; // AVBD
-const VERSION = 1;
+/** The latest that is read. A world is written as the first in which everything it has could be said, so that pages which are still open can read it. */
+const VERSION = 2;
 /** Steps of a position (m), of a velocity (m/s, rad/s) and of the small components of a rotation. */
 const PLACE = 2 ** -16;
 const PACE = 2 ** -10;
@@ -62,7 +63,7 @@ const SPRINGS: readonly SpringMode[] = ['spring', 'rope', 'rod'];
 /** The place in this list is what the file says, so new parameters go to the end. */
 const PARAMETERS = [
   'dt', 'substeps', 'iterations', 'alpha', 'contactAlpha', 'beta', 'gamma', 'kStart', 'kMax', 'vbdStiffness', 'frictionScale', 'linearDamping', 'angularDamping',
-  'contactSlop', 'gravity', 'method', 'stiffnessRescaling', 'postStabilize',
+  'contactSlop', 'gravity', 'method', 'stiffnessRescaling', 'postStabilize', 'wind', 'airDensity',
 ] as const satisfies readonly (keyof SolverParams)[];
 
 const BODY = { MOTION: 3, SOLID: 4, AS_IT_COLLIDES: 8, GRAVITY: 16 } as const;
@@ -72,7 +73,9 @@ const JOINT = {
   X: 1, Y: 2, Z: 4, TRAVEL: 8, ANGULAR: 4, LIMIT: 64, MOTOR: 128, SOFT: 256, SOFT_TURN: 512, FORCE: 1024, TORQUE: 2048, COLLIDE: 4096,
 } as const;
 const SPRING = { MODE: 3, BREAKS: 4, OFF_CENTRE: 8 } as const;
-const SURFACE = { TWO_SIDED: 1, TEARS: 2, MAPPED: 4 } as const;
+const SURFACE = { TWO_SIDED: 1, TEARS: 2, MAPPED: 4, SIZED: 8, SOLID: 16, SELF: 32, AIR: 64 } as const;
+/** Added to the pattern of a material that has a byte for its sheerness. */
+const SHEER = 64;
 
 const BIG = 3e38;
 const isPlaced = (o: { pos: Vec3; rot: Quat }): boolean => o.pos.some((x) => x !== 0) || o.rot.some((x, i) => x !== (i === 3 ? 1 : 0));
@@ -143,7 +146,9 @@ function writeMaterial(w: Writer, m: MaterialDesc): void {
   w.u8(Math.round((m.roughness ?? 0.6) * 255));
   w.u8(Math.round((m.metalness ?? 0) * 255));
   w.f32(m.emissive ?? 0);
-  w.u8(m.pattern ?? 0);
+  const sheer = Math.round(Math.min(1, m.sheer ?? 0) * 255);
+  w.u8((m.pattern ?? 0) + (sheer > 0 ? SHEER : 0));
+  if (sheer > 0) w.u8(sheer);
 }
 
 function writeJointKind(w: Writer, j: JointDesc): void {
@@ -264,13 +269,32 @@ function* writeTets(w: Writer, scene: SceneDesc): Generator<void> {
 }
 
 function* writeSurface(w: Writer, s: SurfaceDesc, material: (index: number) => number): Generator<void> {
-  const { triangles, tearSprings, uvs } = s;
-  w.u8((s.doubleSided ? SURFACE.TWO_SIDED : 0) | (tearSprings ? SURFACE.TEARS : 0) | (uvs ? SURFACE.MAPPED : 0));
+  const { triangles, tearSprings, uvs, size, solid } = s;
+  w.u8(
+    (s.doubleSided ? SURFACE.TWO_SIDED : 0) | (tearSprings ? SURFACE.TEARS : 0) | (uvs ? SURFACE.MAPPED : 0) | (size ? SURFACE.SIZED : 0) | (solid ? SURFACE.SOLID : 0)
+    | (solid?.self ? SURFACE.SELF : 0) | (s.air ? SURFACE.AIR : 0),
+  );
   w.count(material(s.material));
   w.count(triangles.length / 3);
   yield* writeColumn(w, triangles.length, (i) => triangles[i]!);
   if (tearSprings) yield* writeColumn(w, tearSprings.length, (i) => (tearSprings[i] === NO_SPRING ? 0 : tearSprings[i]! + 1));
   if (uvs) yield* sliced(uvs.length, (i) => w.f32(uvs[i]!));
+  if (size) w.f32(...size);
+  if (solid) {
+    w.f32(solid.radius, solid.friction);
+    w.count(solid.family);
+  }
+}
+
+/** Kinds, then which kind, which bodies and which springs. */
+function* writeBends(w: Writer, bends: readonly BendDesc[]): Generator<void> {
+  const kinds = new Table(), kind = new Uint32Array(bends.length);
+  yield* sliced(bends.length, (i) => { kind[i] = kinds.add((k) => k.f32(...bends[i]!.weights, bends[i]!.stiffness, bends[i]!.damping)); });
+  kinds.writeTo(w);
+  w.count(bends.length);
+  yield* writeColumn(w, bends.length, (i) => kind[i]!);
+  for (const c of [0, 1, 2, 3]) yield* writeColumn(w, bends.length, (i) => bends[i]!.bodies[c]!);
+  for (const c of [0, 1]) yield* writeColumn(w, bends.length, (i) => (bends[i]!.springs[c] === NO_SPRING ? 0 : bends[i]!.springs[c]! + 1));
 }
 const NO_SPRING = 0xffffffff;
 
@@ -309,6 +333,8 @@ export function* writeWorld({ title, scene, origin, still }: SavedWorld): Genera
     yield* writeColumn(rest, origin.joints.length, (i) => origin.joints[i]! + 1);
     rest.text(origin.memory.length <= MOST.memory / 4 ? origin.memory : '');
   }
+  // Nothing at all without them: the file is then the same as before there were any.
+  if (scene.bends?.length) yield* writeBends(rest, scene.bends);
 
   const { camera } = scene;
   w.text(title.slice(0, 80));
@@ -542,13 +568,18 @@ function* readTets(r: Reader, bodies: readonly BodyDesc[]): Generator<void, TetD
   return tets;
 }
 
-function* readSurface(r: Reader, bodies: number, springs: number, materials: number, room: number): Generator<void, SurfaceDesc> {
+function* readSurface(r: Reader, bodies: readonly BodyDesc[], springs: number, materials: number, room: number): Generator<void, SurfaceDesc> {
   const flags = r.u8(), material = r.count(materials - 1, 'a material');
   const n = 3 * r.length(room, 'triangles');
   // Every corner takes at least a byte, and more with what else belongs to it.
   r.check(n * (1 + (flags & SURFACE.TEARS ? 1 : 0) + (flags & SURFACE.MAPPED ? 8 : 0)) <= r.left, 'there is no room for the triangles');
   const surface: SurfaceDesc = { triangles: new Uint32Array(n), material, doubleSided: (flags & SURFACE.TWO_SIDED) !== 0 };
-  yield* readColumn(r, n, bodies - 1, 'a corner', (i, body) => { surface.triangles[i] = body; });
+  // Neither the air nor another body can push at a triangle whose corners could turn.
+  const points = (flags & (SURFACE.AIR | SURFACE.SOLID)) !== 0;
+  yield* readColumn(r, n, bodies.length - 1, 'a corner', (i, body) => {
+    r.check(!points || bodies[body]!.motion !== 'dynamic' || isParticle(bodies[body]), 'a corner is not a point');
+    surface.triangles[i] = body;
+  });
   if (flags & SURFACE.TEARS) {
     const tears = surface.tearSprings = new Uint32Array(n);
     yield* readColumn(r, n, springs, 'a spring', (i, x) => { tears[i] = x === 0 ? NO_SPRING : x - 1; });
@@ -557,7 +588,37 @@ function* readSurface(r: Reader, bodies: number, springs: number, materials: num
     const uvs = surface.uvs = new Float32Array(2 * n);
     yield* sliced(2 * n, (i) => { uvs[i] = r.f32(-1e6, 1e6, 'a texture coordinate'); });
   }
+  if (flags & SURFACE.SIZED) surface.size = [readSize(r), readSize(r)];
+  if (flags & SURFACE.SOLID) {
+    const self = (flags & SURFACE.SELF) !== 0;
+    r.check(!self || (surface.size !== undefined && surface.uvs !== undefined), 'a surface that touches itself has no measure');
+    surface.solid = { radius: readSize(r), friction: r.f32(0, 100, 'friction'), family: r.count(2 ** 31, 'a family'), self };
+  }
+  if (flags & SURFACE.AIR) surface.air = true;
   return surface;
+}
+
+function* readBends(r: Reader, bodies: readonly BodyDesc[], springs: number): Generator<void, BendDesc[]> {
+  const kinds = yield* readTable(r, MOST.bends, 'kinds of bend elements', () => {
+    const weight = (): number => r.f32(-1e3, 1e3, 'a weight'), weights: BendDesc['weights'] = [weight(), weight(), weight(), weight()];
+    r.check(Math.abs(weights.reduce((sum, w) => sum + w, 0)) <= 1e-6 * Math.hypot(...weights), 'the weights of a bend element do not add up');
+    return { weights, stiffness: r.f32(1e-20, 1e15, 'a stiffness'), damping: r.f32(0, 1e6, 'a damping') };
+  });
+  const n = r.length(MOST.bends, 'bend elements'), bends: BendDesc[] = [];
+  r.check(n > 0, 'there is something after the end');
+  yield* readColumn(r, n, kinds.length - 1, 'a kind of bend element', (_, k) => { bends.push({ ...kinds[k]!, bodies: [0, 0, 0, 0], springs: [NO_SPRING, NO_SPRING] }); });
+  for (const c of [0, 1, 2, 3]) {
+    yield* readColumn(r, n, bodies.length - 1, 'a corner', (i, body) => {
+      r.check(isParticle(bodies[body]) || bodies[body]!.motion !== 'dynamic', 'a corner is not a point');
+      bends[i]!.bodies[c] = body;
+    });
+  }
+  for (const c of [0, 1]) yield* readColumn(r, n, springs, 'a spring', (i, x) => { bends[i]!.springs[c] = x === 0 ? NO_SPRING : x - 1; });
+  yield* sliced(n, (i) => {
+    const members = bends[i]!.bodies.filter((_, c) => bends[i]!.weights[c] !== 0);
+    r.check(new Set(members).size === members.length, 'a bend element repeats a corner');
+  });
+  return bends;
 }
 
 function readParams(r: Reader): Partial<SolverParams> {
@@ -568,6 +629,11 @@ function readParams(r: Reader): Partial<SolverParams> {
       case 'gravity': {
         const axis = (): number => r.f64(-MOST_GRAVITY, MOST_GRAVITY, 'gravity');
         params.gravity = [axis(), axis(), axis()];
+        break;
+      }
+      case 'wind': {
+        const axis = (): number => r.f64(-MOST_WIND, MOST_WIND, 'the wind');
+        params.wind = [axis(), axis(), axis()];
         break;
       }
       case 'method': params.method = r.f64(0, 1, key) === 1 ? 'vbd' : 'avbd'; break;
@@ -591,8 +657,9 @@ function readCamera(r: Reader): CameraDesc {
 
 function readMaterial(r: Reader): MaterialDesc {
   const color: Vec3 = [r.u8() / 255, r.u8() / 255, r.u8() / 255], roughness = r.u8() / 255, metalness = r.u8() / 255, emissive = r.f32(0, 1000, 'a glow');
-  const pattern = r.count(5, 'a pattern') as NonNullable<MaterialDesc['pattern']>;
-  return { color, roughness, metalness, emissive, pattern };
+  const code = r.count(SHEER + 5, 'a pattern'), pattern = code % SHEER as NonNullable<MaterialDesc['pattern']>;
+  r.check(pattern <= 5, 'an unknown pattern');
+  return { color, roughness, metalness, emissive, pattern, ...(code >= SHEER && { sheer: r.u8() / 255 }) };
 }
 
 /** The reverse of writeWorld. */
@@ -615,7 +682,7 @@ export function* readWorld(content: Uint8Array): Generator<void, SavedWorld> {
   const surfaces: SurfaceDesc[] = [];
   let room: number = MOST.triangles;
   for (let n = r.length(MOST.surfaces, 'surfaces'); n > 0; n--) {
-    const surface = yield* readSurface(r, bodies.length, springs.length, materials.length, room);
+    const surface = yield* readSurface(r, bodies, springs.length, materials.length, room);
     room -= surface.triangles.length / 3;
     surfaces.push(surface);
   }
@@ -632,8 +699,10 @@ export function* readWorld(content: Uint8Array): Generator<void, SavedWorld> {
     yield* readColumn(r, joints.length, MOST.joints, 'a joint', (i, x) => { whose.joints[i] = x - 1; });
     origin = { scene, options, tick, ...whose, memory: r.text(MOST.memory, 'what the script had noted') };
   }
+  const bends = r.left > 0 ? yield* readBends(r, bodies, springs.length) : null;
   r.check(r.left === 0, 'there is something after the end');
   const scene: SceneDesc = { bodies, colliders, visuals, materials, joints, springs, tets, surfaces, camera, params };
+  if (bends) scene.bends = bends;
   if (follow >= 0) scene.follow = follow;
   if (spare >= 0) scene.spawnHeadroom = spare;
   return { title, scene, origin, still };
@@ -662,11 +731,18 @@ export async function inSlices<T>(job: Generator<void, T>): Promise<T> {
   }
 }
 
+/** 1 unless there is something that only 2 can say. */
+function versionOf({ bends, surfaces, materials, params }: SceneDesc): number {
+  const later = (bends?.length ?? 0) > 0 || surfaces.some((s) => s.size || s.solid || s.air) || materials.some((m) => (m.sheer ?? 0) > 0)
+    || params.wind?.some((v) => v !== 0) || (params.airDensity ?? DEFAULT_PARAMS.airDensity) !== DEFAULT_PARAMS.airDensity;
+  return later ? VERSION : 1;
+}
+
 export async function encodeWorld(world: SavedWorld): Promise<Uint8Array<ArrayBuffer>> {
   const content = await inSlices(writeWorld(world));
   const packed = await new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
   const out = new Uint8Array(MAGIC.length + 1 + packed.byteLength);
-  out.set([...MAGIC, VERSION]);
+  out.set([...MAGIC, versionOf(world.scene)]);
   out.set(new Uint8Array(packed), MAGIC.length + 1);
   return out;
 }

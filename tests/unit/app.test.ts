@@ -28,6 +28,7 @@ describe('links', () => {
   });
 
   it('keep parameters within what their sliders offer', () => {
+    expect(decodeHash('#p.wind=3,0,-1e9&p.airDensity=1e9').params).toEqual({ wind: [3, 0, -60], airDensity: 1000 });
     expect(decodeHash('#p.alpha=7&p.gamma=40&p.kStart=0&p.frictionScale=1e30&p.gravity=0,-1e9,0').params)
       .toEqual({ alpha: 1, gamma: 0.999, kStart: 0.001, frictionScale: 2, gravity: [0, -25, 0] });
     for (const p of PARAMS) {
