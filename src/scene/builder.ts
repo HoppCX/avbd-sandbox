@@ -342,7 +342,7 @@ export class SceneBuilder {
   // ------------------------------------------------------------------------------------------------------------ settings
 
   material(desc: MaterialDesc): number {
-    const key = JSON.stringify([desc.color, desc.roughness, desc.metalness, desc.emissive, desc.pattern]);
+    const key = JSON.stringify([desc.color, desc.roughness, desc.metalness, desc.emissive, desc.pattern, desc.sheer]);
     let index = this.materialKeys.get(key);
     if (index === undefined) {
       index = this.materials.push(desc) - 1;

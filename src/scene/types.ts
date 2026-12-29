@@ -24,7 +24,9 @@ export interface MaterialDesc {
   /** Linear-light RGB would be ambiguous here, so colours are sRGB in 0..1. */
   color: Vec3;
   roughness?: number; // default 0.6
-  metalness?: number; // default 0
+  metalness?: number;
+  /** Share of the light that passes through a thin surface. */
+  sheer?: number; // default 0
   emissive?: number; // default 0, multiplies color
   /** Procedural surface: 0 plain, 1 wood grain, 2 brick speckle, 3 concrete, 4 checker, 5 stripes (shows spin). */
   pattern?: 0 | 1 | 2 | 3 | 4 | 5;
@@ -305,6 +307,8 @@ export interface SceneRuntime {
   grip?(hold: Hold, holder: number, spec: GripSpec): void;
   /** Lets go of it. */
   release?(hold: Hold): void;
+  /** SolverParams.wind from now on. Surfaces with `air` feel it. */
+  setWind?(wind: Vec3): void;
   spawn(spec: SpawnSpec): void;
   /** One-off velocity change to everything in a sphere. Calling it every tick with strength = a dt gives a steady wind. */
   field(event: FieldEvent): void;

@@ -930,7 +930,7 @@ export class App {
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
       setReelSpeed: (spring, speed) => world.setReelSpeed?.(spring, speed),
       grip: (hold, holder, spec) => grips?.grip(hold, holder, spec, tickCount), release: (hold) => grips?.release(hold),
-      spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event),
+      spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event), setWind: (wind) => world.setWind?.(wind),
     };
   }
 
