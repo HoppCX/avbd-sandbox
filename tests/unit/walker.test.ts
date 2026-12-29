@@ -43,7 +43,7 @@ describe('the animal', () => {
     const nothing = (): void => {};
     for (let tick = 0; tick < seconds * 60; tick++) {
       scene.update!({
-        tick, time: tick / 60, input: { ...input, action: false }, field: nothing, spawn: nothing,
+        tick, time: tick / 60, input: { ...input, action: false }, field: nothing, spawn: nothing, setWind: nothing,
         setBodyVelocity: nothing, setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
       });
       world.step();

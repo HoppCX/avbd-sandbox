@@ -43,6 +43,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 
 For each of `substeps`, with h = dt / substeps:
 
+0. **Air**, only in scenes with surfaces that feel it: drag and lift change the velocities, see "Air".
 1. **Broadphase**: collider AABBs, Morton codes, radix sort, implicit 4-ary BVH, pair traversal.
 2. **Narrowphase**: manifolds from pairs and planes, matched to the previous step for warm starting (Sec. 3.7).
 3. **Contact adjacency**: CSR of manifolds per body, each with the body on its other side, so that the colouring never reads a manifold.
@@ -65,6 +66,8 @@ Suggested bindings that respect the limit of 8 storage buffers:
 | --- | --- |
 | pair traversal | bvh, leaves, colliders, bodies, adjacency, pairs (rw), counters (rw) |
 | narrowphase | poses, bodies, colliders, pairs, manifolds out (rw), manifolds previous, hash, counters (rw) |
+| pairs with triangles | bvh, leaves, colliders, poses, bodies, springs, mesh (rw), counters (rw) |
+| contacts with triangles | poses, bodies, colliders, manifolds out (rw), manifolds previous, hash, counters (rw), mesh |
 | plane contacts | poses, bodies, colliders, planes, manifolds out (rw), manifolds previous, hash, counters (rw) |
 | primal | poses (rw), bodies, manifolds, joints, springs, tets, adjacency, order |
 | dual, one kernel per constraint type | constraints (rw), poses, bodies; joints also adjacency (rw), to end an exclusion |
@@ -177,6 +180,7 @@ stiffness uses m = mu.
 
     hard   k = min(kMax, max(kStart U, min(gamma k, cap U)))          cap = contactWarmCap or jointWarmCap
     soft   k = min(k*, max(kStart S, gamma k))                        springs, tets (k* = lambda_Lame)
+    firm   k = k*                                                     threads of solid cloth, see NUMERICS.md, "Cloth"
     joint rows of finite stiffness   k = k*                           Sa ignores the lever arm of what hangs on the joint, too small to ramp from
 
 A joint is *locked* if all three linear rows are hard. Its error d = pA - pB needs no frame, so its rows are fixed in the world for the
@@ -248,6 +252,27 @@ thin body beside an edge a normal that lets it pass. Resting contacts never take
 
 A capsule over a box face gets a contact at both ends at any tilt, so that one that lands on its tip does not swing the other end through.
 
+### Surfaces
+
+Cloth and the skins of soft bodies are made of particles, whose spheres alone would let through whatever is smaller than a cell. A surface with
+`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/{mesh_pairs,narrow-mesh}.wgsl`). The particles
+are then as thick as the cloth, a few millimetres, and their own spheres only touch planes.
+
+- **A contact on a triangle** is an ordinary contact whose point on side B moves with three particles: pB - pB^t = sum_i w_i (x_i - x_i^t). Particle i takes the
+  force w_i lambda and adds w_i^2 k to its H. In a `Manifold` colliderB is TRIANGLE_BIT | t, bodyB the first corner and rB the weights; the corners are at
+  `adjTriangles` in the adjacency buffer. So friction, warm starts, history, impacts and loads need nothing of their own. All four bodies get different colours.
+- **Pairs.** The triangles are not in the tree. Each walks down the tree of the colliders with its box, one dispatch per substep.
+- **Contacts** are the corners of a box over the face, the corners of the triangle against the box, edges against edges, and the end points and axis of a round shape.
+  An edge or corner belongs to several triangles; the first that is not torn answers for it.
+- **Sides.** The skin of a soft body has an outside. A cloth keeps a body on the side on which it was in the last step, or else on that of its centre, and a contact that
+  held a step ago is kept somewhat deeper than the body is thick. So a body that outruns the force building up against it is brought back.
+- **Unit of stiffness.** S from the masses alone is that of a vertex of a gram, while whoever pushes it pulls at threads of thousands of N/m. Contacts with other
+  bodies therefore add 0.3 of the stiffness of the threads. Then 14 kg at 40 m/s do not go through a sheet of 0.6 kg with 10 iterations (docs/NUMERICS.md, "Cloth").
+- **Folds** stay apart, by a third of a cell at least (`ownGap`), through the contacts of the vertices of a cloth with its own triangles (`self`), except within 1.5 cells or thicknesses on the flat sheet, which is what
+  `Collider.rest` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
+
+Kernels that read contacts are compiled with MESH = false in worlds without such surfaces, and `MeshPass` does not exist there.
+
 ### Joints
 
 World frames F_A = q_A * frameA, F_B = q_B * frameB with axes a_x, a_y, a_z of F_A; anchors pA, pB; d = pA - pB.
@@ -292,6 +317,45 @@ on the vertex displacements as in VBD, which would also brake bodies that merely
 
     f -= V (damping / h) (mu F a + k (cof F : dF) dJ/dx)
     H += V (damping / h) (mu (|g|^2 F F^T + (F g)(F g)^T) + k (dJ/dx)(dJ/dx)^T)
+
+### Bending
+
+A bend element (`BendDesc`) is a weighted sum s = sum w_i x_i of up to four particles, sum w_i = 0, held at zero by E = k/2 |s|^2 + k d / 2h |s - s^t|^2.
+(-1, 2, -1) along a thread is its curvature times the squared spacing, (1, -1, -1, 1) on a cell its twist times the area. Being quadratic it needs no angles, and the
+block is exact and SPD whatever the shape:
+
+    f -= w_i (k s + (k d / h) (s - s^t))
+    H += w_i^2 (k + k d / h) I
+
+It has no dual variable and no ramp: there is nothing to hold exactly, and k is small beside M / h^2 of all but the stiffest sheets. An element ends with the first of its two *guards*, the
+springs it lies on, and with any of its bodies. `clothBending()` derives k from the flexural rigidity B in N m: B dv / du^3 for a thread that stands for a strip dv wide, 2 B / (du dv) for a cell
+(a plate whose Poisson ratio is 0). A clamped strip then sags like the elastica, within 1.5% at 8 vertices along it and 0.4% at 16, at whatever grid (`tests/unit/cloth.test.ts`).
+
+On the GPU the elements lie in the buffer of the tetrahedra behind the last one, at `tetCount + i`, with a layout of their own (`BEND`, `wgsl/bend.wgsl`) and the tag `ADJ_BEND`. Only the
+primal kernel and the colouring look at them.
+
+### Air
+
+Surfaces with `air` feel the wind and, without any, the resistance of still air. For every triangle of area A with unit normal n, u is the wind at its centre minus the
+mean velocity of its vertices, and the force on it
+
+    F = rho/2 A |u| (1.2 (u . n) n + 0.03 (u - (u . n) n))
+
+that of a plate that faces the flow and, at small angles of attack, a lift that grows with the angle. A third goes to each vertex, as a change of velocity before the
+substep. Its impulse c u, c = h rho/2 A |u| 1.2, is bounded by c <= m_t, where m_t is three times the least share that a vertex of the triangle has of its mass, shared out equally among
+its triangles. Then sum_t c_t/3 <= m_i at every vertex, so seen from the air the energy of the sheet never grows, however light it is and however long the step (`tests/unit/cloth.test.ts`). A
+drag that is implicit in the usual way would be as stable, but passes on only c / (1 + c / m_t) and takes force from a light sheet that is held fast. Here it feels all of it while c < m_t (silk of
+60 g/m^2 in a wind of 8 m/s: from two substeps on), and a falling one reaches its terminal speed whatever the step. The change is added to the velocity of the substep before as well, since the initial guess takes the difference for the work of the solver.
+
+The wind at a point (`src/sim/air.ts`) is `SolverParams.wind`, swelling by about a fifth, plus six waves from 8 m down to 0.75 m, each moving at right angles to the direction in which it varies, which
+makes the field free of divergence. Their strength follows the cube root of the length, 0.15 of the wind's speed (rms) along each axis in all. They are carried along by the wind: `Params.drift` is the sum of wind times dt since
+the world began, rather than wind times time, so that a wind that changes does not sweep the pattern past the cloth. `drift` and `time` are set for every tick, before the uniform is uploaded, and so belong to the moments
+of the history: a world that goes back meets the same gusts again. `SceneRuntime.setWind` is an edit like all that scripts do; when the world goes back the wind of that moment comes back too, while what
+visitors set through `setParams` stays.
+
+`passes/air.ts` makes two dispatches: `air.wgsl` finds the push on every triangle that is neither torn nor dead, from one state of all velocities; `air_gather.wgsl` adds them up for every vertex, always in the same
+order, so no atomics and no rounding to integers are needed. The formula of the wind is generated from the table that the reference solver uses. Without such a surface there is no pass, no kernel
+and no upload per tick. Air knows no lee: both sides of a closed skin are pushed.
 
 ### Inertial target, initial guess, velocities
 
@@ -429,7 +493,7 @@ Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn
 `VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
 Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube).
 
-`Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, pad.
+`Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, `sheer: f32` (0.42 unless the scene says otherwise).
 
 The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on 120 Hz and faster displays.
 
@@ -467,6 +531,31 @@ a few looks at it, and the time goes into a wider search where thin things may c
 
 `FrameInput.quality` (`Quality` in `src/render/types.ts`) turns down what a frame costs without touching `ViewSettings`: a share of the internal
 resolution, half the samples and a quarter of the texels for shadows, one direction instead of two for the occlusion, fewer particles.
+
+### Cloth
+
+`src/render/surfaces.ts`. `wgsl/skin.wgsl` places the vertices, adds up smooth normals and lists what can be drawn whole. Each triangle becomes four small
+ones on a curved patch (nine for soft bodies), in every pass alike, so that folds and their shadows are round.
+
+A triangle that has lost one of its threads (`tearSprings`) goes on a second list, and that list is the size of three indirect dispatches: while nothing is
+torn they do nothing, and in worlds without cloth they are not even compiled.
+
+1. `skin_torn.wgsl` `weigh` and `settle`: which way the two families of threads run through each vertex, as metres per unit of u and v, averaged over the
+   edges that still hold. A vertex that hangs on nothing keeps the directions it had.
+2. `skin_pieces.wgsl` cuts the triangle at the middles of its broken edges. Every corner carries its share along at rest size, by its own threads and never
+   by the position of what it has lost. A thread stretched to 1.6 times its length next to a broken one counts as broken. Where all three are gone the
+   shares meet in the middle of the longest edge, the diagonal of the cell, so that a rip along a thread has a straight border half way to the next.
+   As long as the halves are less than about a tenth of a cell apart they share their border, so a cut cannot be seen before it opens; then
+   a few loose ends come out. The middle of an edge depends on nothing but the edge, so pieces and whole triangles meet without cracks.
+3. The pieces are drawn with `drawIndirect`: depth, shadows and light. They are 16 B a vertex: position, triangle and place in it.
+
+Rays (`trace_place_pieces.wgsl`) have one record per triangle: whole if one thread is gone, what is left between two corners if the third has parted. Pixels
+that show a piece carry the corner it hangs on in their key and find normal and motion there. Picking still passes through torn triangles.
+
+`wgsl/fabric.wgsl` makes the surface look woven, in metres by `SurfaceDesc.size`; without a size there is no weave. Threads are 2 mm apart (roughness 0, silk) to
+6 mm (roughness 1, canvas), a little coarser than life, and fade before they are finer than two pixels; from further away uneven dye remains. The gloss
+follows the threads (Kajiya and Kay 1989) and is gone on rough cloth. A hem of 16 mm runs along the outer rim, never along a tear. `MaterialDesc.sheer` is the
+share of light that comes through, coloured by the pigment. Behind a second layer nothing comes through, since a shadow map does not tell cloth from a wall.
 
 ### Impacts
 

@@ -5,7 +5,9 @@
 #import "joint"
 #import "spring"
 #import "tet"
+#import "bend"
 #import "solve6"
+#import "mesh_corners"
 // Algorithm 1, lines 9-20: one block solve for every body of one colour.
 //
 // f and H are gathered as 3x3 blocks. Nearly every row acts through a point of the body, so contacts, joints, springs and the
@@ -51,7 +53,38 @@ fn motionOf(i: u32, pose: Pose) -> Motion {
   return Motion(pose.p.xyz - bodies[i].x0p.xyz, turnSince(bodies[i].x0q, pose.q));
 }
 
+/// A contact with a triangle. The point of contact moves with the three corners, each by its weight, and a corner takes that share of the force.
+fn addTouch(index: u32, i: u32, alpha: f32) {
+  let v = cornersOf(manifolds[index].colliderB & ~TRIANGLE_BIT);
+  let bodyA = manifolds[index].bodyA;
+  let isA = bodyA == i;
+  let a = motionOf(bodyA, poses[bodyA]);
+  let corners = mat3x3f(poses[v.x].p.xyz - bodies[v.x].x0p.xyz, poses[v.y].p.xyz - bodies[v.y].x0p.xyz, poses[v.z].p.xyz - bodies[v.z].x0p.xyz);
+  let n = manifolds[index].n;
+  let t = tangentOf(n);
+  let basis = mat3x3f(n, t, cross(n, t));
+  let friction = manifolds[index].friction;
+  let count = min(manifolds[index].count, 4u);
+  for (var c = 0u; c < count; c++) {
+    let contact = manifolds[index].c[c];
+    let share = select(-dot(contact.rB, vec3f(v == vec3u(i))), 1.0, isA);
+    if (share == 0.0) { continue; }
+    let r = select(vec3f(0.0), contact.rA, isA);
+    let slide = a.p + cross(a.w, contact.rA) - corners * contact.rB;
+    let force = contactForce(contact.c0, slide * basis, vec3f(contact.lambdaN, contact.lambdaT, contact.lambdaB),
+      vec3f(contact.kN, contact.kT, contact.kB), friction, (contact.feature & CONTACT_STICK) != 0u, alpha,
+      select(contact.lambdaN, -1.0, vbdMode()), share * dot(n, toTarget.p + cross(toTarget.w, r)));
+    if (force.k.x == 0.0 && force.lambda.x == 0.0) { continue; }
+    let k = force.k * (share * share);
+    addPoint(r, -share * (basis * force.lambda), mat3x3f(n * k.x, basis[1] * k.y, basis[2] * k.z) * transpose(basis));
+  }
+}
+
 fn addManifold(index: u32, otherIndex: u32, i: u32, own: Motion, alpha: f32) {
+  if (isTriangle(manifolds[index].colliderB)) {
+    addTouch(index, i, alpha);
+    return;
+  }
   let isA = manifolds[index].bodyA == i;
   let other = motionOf(otherIndex, poses[otherIndex]);
   let n = manifolds[index].n;
@@ -146,6 +179,24 @@ fn addTet(index: u32, i: u32) {
   }
 }
 
+/// E = k/2 |s|^2 + k d/2h |s - s^t|^2 with s = sum w_i x_i, see bend.wgsl. Quadratic, so the block is exact.
+fn addBend(index: u32, i: u32) {
+  let b = tets[index];
+  if (bendTorn(b)) { return; }
+  let w = bendWeights(b);
+  if (((bodies[b.v.x].flags | bodies[b.v.y].flags | bodies[b.v.z].flags | bodies[b.v.w].flags) & BF_DEAD) != 0u) { return; }
+  // The weights add up to zero, so it can be summed from the first vertex on, where far from the origin fewer digits are lost.
+  let x = poses[b.v.x].p.xyz;
+  let xt = bodies[b.v.x].x0p.xyz;
+  let sum = w.y * (poses[b.v.y].p.xyz - x) + w.z * (poses[b.v.z].p.xyz - x) + w.w * (poses[b.v.w].p.xyz - x);
+  let before = w.y * (bodies[b.v.y].x0p.xyz - xt) + w.z * (bodies[b.v.z].x0p.xyz - xt) + w.w * (bodies[b.v.w].x0p.xyz - xt);
+  let k = bendStiffness(b);
+  let rate = k * bendDamping(b) * params.invDt;
+  let own = dot(w, vec4f(b.v == vec4u(i)));
+  forceL -= own * (k * sum + rate * (sum - before));
+  hLL += diagonal(vec3f((k + rate) * own * own));
+}
+
 /// The mouse spring: an isotropic damped spring to a world point whose force saturates at grabMaxForce.
 fn addGrab(i: u32, pose: Pose) {
   let r = qrot(pose.q, params.grabAnchor);
@@ -203,7 +254,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         switch (entry >> ADJ_TAG_SHIFT) {
           case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
           case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
-          default: { addTet(index, i); }
+          case ADJ_TET: { addTet(index, i); }
+          default: { addBend(index, i); }
         }
       }
     }

@@ -10,9 +10,10 @@ import * as v3 from '../math/vec.ts';
 import type { Renderer } from '../render/index.ts';
 import type { Fit } from '../render/color.ts';
 import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
-import { exercisesHere, fetchExercises, findExercise } from '../exercises/list.ts';
+import { findExercise } from '../exercises/list.ts';
 import { defaultOptions } from '../scene/catalog.ts';
 import { groundHeight } from '../scene/ground.ts';
+import { isHere } from '../scene/late.ts';
 import { FULL_QUALITY, type CameraState, type FrameInput, type ViewSettings } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
@@ -285,7 +286,7 @@ export class App {
     await nextPaint();
     if (location.hash !== BENCH_HASH) {
       // Without it there is nothing to draw, and the load below says what is wrong.
-      if (!isReady(request.def)) await fetchExercises().catch(() => {});
+      if (!isHere(request.def)) await request.def.late?.fetch().catch(() => {});
       this.outline(request, link.camera);
     }
     this.loop.start();
@@ -537,7 +538,7 @@ export class App {
   private prepare(request: Request): void {
     const { def, options } = this.suit(request);
     const key = JSON.stringify([def.id, options]);
-    if (this.prepared?.key === key || isFigure(def) || !isReady(def)) return;
+    if (this.prepared?.key === key || isFigure(def) || !isHere(def)) return;
     this.prepared = { key, scene: def.build(options) };
   }
 
@@ -547,7 +548,7 @@ export class App {
     this.tools.forgetEarly();
     if (isFigure(request.def)) return;
     this.opener = request;
-    if (!isReady(request.def)) return;
+    if (!isHere(request.def)) return;
     this.prepare(request);
     const { scene } = this.prepared!;
     // The sliders show the values of this scene from here on.
@@ -655,7 +656,7 @@ export class App {
       return;
     }
     try {
-      if (!isReady(request.def)) await fetchExercises();
+      if (!isHere(request.def)) await request.def.late?.fetch();
       if (stale()) return;
       if (isFigure(request.def)) {
         const { FIGURES, LabWorld } = await import('../lab/index.ts');
@@ -789,6 +790,7 @@ export class App {
     this.dropAhead();
     const build = async (): Promise<{ world: GpuWorld; plate: SolverParams } | null> => {
       await nextPaint();
+      await request.def.late?.fetch();
       const scene = request.def.build(request.options), plate = { ...DEFAULT_PARAMS, ...scene.params };
       const drawable = renderer.prepare(this.state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
       drawable.catch(() => {}); // heard below
@@ -933,7 +935,7 @@ export class App {
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
       setReelSpeed: (spring, speed) => world.setReelSpeed?.(spring, speed),
       grip: (hold, holder, spec) => grips?.grip(hold, holder, spec, tickCount), release: (hold) => grips?.release(hold),
-      spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event),
+      spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event), setWind: (wind) => world.setWind?.(wind),
     };
   }
 
@@ -1251,7 +1253,7 @@ export class App {
         // A pointer on its way across the index is not a choice.
         this.hint = window.setTimeout(() => {
           if (isFigure(def)) void import('../lab/index.ts').catch(() => {});
-          else if (!isReady(def)) void fetchExercises().catch(() => {});
+          else if (!isHere(def)) void def.late?.fetch().catch(() => {});
           else if (!state.loading.value) this.prepare(this.requestFor(def, {}, {}));
         }, HOVER);
       },
@@ -1470,7 +1472,6 @@ const visible = (): Promise<void> => new Promise((resolve) => {
 });
 
 /** Exercises are fetched when somebody wants one. */
-const isReady = (def: SceneDef): boolean => exercisesHere() || !findExercise(def.id);
 
 const rectsOf = (selector: string): DOMRect[] => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
 

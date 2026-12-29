@@ -1,7 +1,8 @@
 // TypeScript mirror of wgsl/types.wgsl, plus the packers that turn a SceneDesc into GPU bytes.
 // Every offset is in 32-bit words. tests/gpu/layout.test.ts compares them with what WGSL reports.
 
-import type { BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import type { BendDesc, BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import { solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { NUMERICS } from '../sim/defaults.ts';
 
@@ -9,6 +10,8 @@ export const NONE = 0xffffffff;
 export const MAX_COLORS = 32;
 export const JACOBI_COLOR = 31;
 export const PLANE_BIT = 0x40000000;
+/** With PLANE_BIT unset: collider B of a contact is a triangle of a solid surface. */
+export const TRIANGLE_BIT = 0x20000000;
 
 export const PF = { VBD: 1, RESCALE: 2, POST_STABILIZE: 4 } as const;
 export const BF = { DYNAMIC: 1, KINEMATIC: 2, PARTICLE: 4, DEAD: 8 } as const;
@@ -18,16 +21,16 @@ export const JF = {
   HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024, COLLIDE: 2048,
 } as const;
 export const ANG_MODE = { free: 0, fixed: 1, hinge: 2, cone: 3 } as const;
-export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
-export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2 } as const;
+export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256, FIRM: 512 } as const;
+export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2, BEND: 3 } as const;
 export const CNT = {
   PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
-  COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, COUNT: 16,
+  COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, PAIRS_MESH: 9, MESH_DROPPED: 10, COUNT: 16,
 } as const;
-export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, HASH: 4, COLOR0: 8, COUNT: 40 } as const;
+export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, HASH: 4, PAIRS_MESH: 5, COLOR0: 8, COUNT: 40 } as const;
 
 /** Strides in words. */
-export const PARAMS_WORDS = 48;
+export const PARAMS_WORDS = 64;
 export const POSE_WORDS = 8;
 export const VELOCITY_WORDS = 12;
 export const BODY_WORDS = 24;
@@ -38,6 +41,8 @@ export const MANIFOLD_WORDS = 76;
 export const JOINT_WORDS = 56;
 export const SPRING_WORDS = 24;
 export const TET_WORDS = 20;
+/** A triangle of a solid surface, see wgsl/mesh.wgsl. */
+export const TRIANGLE_WORDS = 20;
 
 export const PARAMS = {
   gravity: 0, dt: 3, invDt: 4, alpha: 5, beta: 6, gamma: 7, kStart: 8, kMax: 9, vbdStiffness: 10, contactSlop: 11,
@@ -46,9 +51,10 @@ export const PARAMS = {
   bvhLeafCount: 27, adjStaticOffsets: 28, adjStaticEntries: 29, adjContactOffsets: 30, adjContactEntries: 31,
   grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, adjExcludeOffsets: 39, grabTarget: 40, adjExcludeEntries: 43, contactAlpha: 44,
   grabTurnX: 45, grabTurnY: 46, grabTurnZ: 47,
+  triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58, drift: 60,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yr: 12, inertia: 16, radius: 19, flags: 20 } as const;
-export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
+export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, rest: 18 } as const;
 export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
 export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
 export const JOINT = {
@@ -61,6 +67,12 @@ export const SPRING = {
   damping: 12, breakForce: 13, radius: 14, massScale: 15, lambda: 16, k: 17, c0: 18, load: 19, reel: 20,
 } as const;
 export const TET = { v: 0, dm0: 4, volume: 7, dm1: 8, mu: 11, dm2: 12, lambda: 15, damping: 16, lam: 17, k: 18, c0: 19 } as const;
+
+/**
+ * A bend element lies in the buffer of the tetrahedra, behind the last one: PARAMS.tetCount + i. `springs` are numbers in f32, -1 for none: the words of
+ * a Tet there are floats, and the bits of an index would not be sure to survive being loaded as one.
+ */
+export const BEND = { v: 0, weights: 4, stiffness: 8, damping: 9, springs: 10 } as const;
 
 /** f32 / u32 views over one allocation. */
 export class Words {
@@ -185,7 +197,7 @@ export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly B
 export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly BodyDesc[], h: number, mass: number): void {
   w.u[at + SPRING.bodyA] = s.bodyA;
   w.u[at + SPRING.bodyB] = s.bodyB;
-  w.u[at + SPRING.flags] = { spring: SF.SPRING, rope: SF.ROPE, rod: SF.ROD }[s.mode];
+  w.u[at + SPRING.flags] = { spring: SF.SPRING, rope: SF.ROPE, rod: SF.ROD }[s.mode] | (s.firm ? SF.FIRM : 0);
   w.u[at + SPRING.material] = s.material;
   w.f.set(s.anchorA, at + SPRING.rA);
   w.f[at + SPRING.rest] = s.rest;
@@ -223,6 +235,14 @@ export function packTet(w: Words, at: number, t: TetDesc, bodies: readonly BodyD
   return true;
 }
 
+export function packBend(w: Words, at: number, b: BendDesc): void {
+  w.u.set(b.bodies, at + BEND.v);
+  w.f.set(b.weights, at + BEND.weights);
+  w.f[at + BEND.stiffness] = b.stiffness;
+  w.f[at + BEND.damping] = b.damping;
+  w.f.set(b.springs.map((s) => (s === NONE ? -1 : s)), at + BEND.springs);
+}
+
 export interface StaticAdjacency {
   /** N + 1 offsets, relative to the start of `entries`. */
   offsets: Uint32Array;
@@ -230,18 +250,20 @@ export interface StaticAdjacency {
   entries: Uint32Array;
 }
 
-/** CSR of joints, springs and tets per body. Static bodies get entries too; the solver never visits them. */
+/** CSR of joints, springs, tets and bends per body. Static bodies get entries too; the solver never visits them. */
 export function buildStaticAdjacency(
   bodyCapacity: number,
   joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB'>[],
   springs: readonly Pick<SpringDesc, 'bodyA' | 'bodyB'>[],
   tets: readonly Pick<TetDesc, 'bodies'>[],
+  bends: readonly Pick<BendDesc, 'bodies' | 'weights'>[] = [],
 ): StaticAdjacency {
   const offsets = new Uint32Array(bodyCapacity + 1);
   const each = (visit: (body: number, entry: number) => void): void => {
     joints.forEach((j, i) => { visit(j.bodyA, i); visit(j.bodyB, i); });
     springs.forEach((s, i) => { visit(s.bodyA, ((ADJ.SPRING << 30) | i) >>> 0); visit(s.bodyB, ((ADJ.SPRING << 30) | i) >>> 0); });
     tets.forEach((t, i) => { for (const v of t.bodies) visit(v, ((ADJ.TET << 30) | i) >>> 0); });
+    bends.forEach((b, i) => { for (let c = 0; c < 4; c++) if (b.weights[c] !== 0) visit(b.bodies[c]!, ((ADJ.BEND << 30) | (tets.length + i)) >>> 0); });
   };
   each((body) => { offsets[body + 1]!++; });
   for (let i = 0; i < bodyCapacity; i++) offsets[i + 1]! += offsets[i]!;
@@ -263,6 +285,28 @@ export function buildExclusions(bodyCapacity: number, joints: readonly Pick<Join
   return { offsets, entries };
 }
 
+/** Bit 15 of the group marks the vertices of solid surfaces, whose colliders only touch planes (wgsl/pairs_traverse.wgsl). */
+const SURFACE_GROUP = 0x8000;
+const MESH = { SELF: 8, CLOSED: 16 } as const;
+
+/** The records of wgsl/mesh.wgsl. */
+export function packTriangles(m: SolidTriangles): Words {
+  const w = new Words(m.count * TRIANGLE_WORDS);
+  for (let t = 0; t < m.count; t++) {
+    const at = t * TRIANGLE_WORDS, solid = m.solids[m.solidOf[t]!]!, rest = m.rest.subarray(6 * t, 6 * t + 6);
+    w.u.set(m.corners.subarray(3 * t, 3 * t + 3), at);
+    w.u[at + 3] = (solid.self ? MESH.SELF : 0) | (m.closed[t] ? MESH.CLOSED : 0);
+    w.u.set(m.twins.subarray(3 * t, 3 * t + 3), at + 4);
+    w.u[at + 7] = solid.family;
+    w.u.set(m.tears.subarray(3 * t, 3 * t + 3), at + 8);
+    w.f[at + 11] = solid.friction;
+    w.f.set(rest, at + 12);
+    w.f[at + 18] = solid.radius;
+    w.f[at + 19] = THREAD_SHARE * (solid.stiffness ?? 0);
+  }
+  return w;
+}
+
 export interface PackedScene {
   poses: Words;
   velocities: Words;
@@ -274,10 +318,13 @@ export interface PackedScene {
   planeCount: number;
   joints: Words;
   springs: Words;
+  /** The bend elements lie behind the tetrahedra. */
   tets: Words;
   /** Degenerate tets are dropped, so this can be lower than scene.tets.length. */
   tetCount: number;
   liveTets: TetDesc[];
+  mesh: SolidTriangles;
+  triangles: Words;
 }
 
 /** Packs exactly the scene's own objects; capacity padding is the buffer owner's job. */
@@ -299,17 +346,29 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   const colliders = new Words(solid.length * COLLIDER_WORDS), planes = new Words(flat.length * COLLIDER_WORDS);
   solid.forEach((c, i) => packCollider(colliders, i * COLLIDER_WORDS, c));
   flat.forEach((c, i) => packCollider(planes, i * COLLIDER_WORDS, c));
+  const mesh = solidTriangles(scene);
+  if (mesh.count > 0) {
+    const rest = new Map<number, number>();
+    mesh.corners.forEach((body, i) => rest.set(body, 2 * i));
+    solid.forEach((c, i) => {
+      const from = rest.get(c.body);
+      if (from === undefined) return;
+      colliders.f.set(mesh.rest.subarray(from, from + 2), i * COLLIDER_WORDS + COLLIDER.rest);
+      colliders.u[i * COLLIDER_WORDS + COLLIDER.groupMask]! |= SURFACE_GROUP;
+    });
+  }
   const mass = carriedMass(inverseMasses(scene.bodies), loadPath(scene.joints, scene.springs));
   const joints = new Words(scene.joints.length * JOINT_WORDS);
   scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h, mass[i]!));
   const springs = new Words(scene.springs.length * SPRING_WORDS);
   scene.springs.forEach((s, i) => packSpring(springs, i * SPRING_WORDS, s, scene.bodies, h, mass[scene.joints.length + i]!));
-  const tets = new Words(scene.tets.length * TET_WORDS);
+  const bends = scene.bends ?? [], tets = new Words((scene.tets.length + bends.length) * TET_WORDS);
   const liveTets: TetDesc[] = [];
   for (const t of scene.tets) if (packTet(tets, liveTets.length * TET_WORDS, t, scene.bodies)) liveTets.push(t);
+  bends.forEach((b, i) => packBend(tets, (liveTets.length + i) * TET_WORDS, b));
   return {
     poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
-    joints, springs, tets, tetCount: liveTets.length, liveTets,
+    joints, springs, tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh),
   };
 }
 
@@ -317,6 +376,7 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
 const ENGINE_WORDS: ReadonlySet<number> = new Set([
   PARAMS.pairCapacity, PARAMS.manifoldCapacity, PARAMS.hashMask, PARAMS.adjStaticOffsets, PARAMS.adjStaticEntries, PARAMS.adjContactOffsets,
   PARAMS.adjContactEntries, PARAMS.adjExcludeOffsets, PARAMS.adjExcludeEntries,
+  PARAMS.adjTriangles, PARAMS.meshPairs, PARAMS.meshPairCapacity,
 ]);
 
 /** Takes over counts, solver parameters and the grab from another engine or an earlier moment. */
@@ -342,4 +402,6 @@ export function packParams(w: Words, p: SolverParams): void {
   w.f[PARAMS.frictionScale] = p.frictionScale;
   w.f[PARAMS.linearDamping] = p.linearDamping;
   w.f[PARAMS.angularDamping] = p.angularDamping;
+  w.f.set(p.wind, PARAMS.wind);
+  w.f[PARAMS.airDensity] = p.airDensity;
 }

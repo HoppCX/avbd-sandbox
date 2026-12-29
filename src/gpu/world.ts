@@ -2,7 +2,7 @@ import { groundHeight } from '../scene/ground.ts';
 import { solidProperties } from '../scene/builder.ts';
 import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
 import { watchedBodies } from '../scene/shots.ts';
-import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import { DEFAULT_PARAMS, MOST_WIND } from '../sim/defaults.ts';
 import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
@@ -116,6 +116,8 @@ export class GpuWorld implements SimWorld {
 
   private solverParams: SolverParams;
   private paramsDirty = false;
+  /** A script has a say in the wind. */
+  private windy = false;
   private readonly recentColors: number[] = [];
   private timings = 0;
   /** Ticks between those that also time the phases. */
@@ -242,6 +244,10 @@ export class GpuWorld implements SimWorld {
     // The first link of a scene without any, or the thousandth collider, may ask for a kernel that is still being compiled. Time waits for it.
     if (this.pending) return;
     const { device, engine, timer, returns } = this;
+    if (engine.air) {
+      engine.air.advance(this.tick, this.solverParams.dt);
+      this.paramsDirty = true;
+    }
     this.flushParams();
     const bytes = this.poseBytes;
     const enc = device.createCommandEncoder({ label: 'tick' });
@@ -327,10 +333,10 @@ export class GpuWorld implements SimWorld {
 
   private receive(m: Measurement): void {
     const c = m.counters;
-    const droppedPairs = c[CNT.PAIRS_DROPPED]!, droppedManifolds = c[CNT.MANIFOLDS_DROPPED]!;
+    const droppedPairs = c[CNT.PAIRS_DROPPED]!, droppedManifolds = c[CNT.MANIFOLDS_DROPPED]!, droppedMesh = c[CNT.MESH_DROPPED]!;
     const stats: SimStats = {
-      tick: m.tick, bodies: this.roster.live, manifolds: c[CNT.MANIFOLDS]!, contacts: c[CNT.CONTACTS]!, pairs: c[CNT.PAIRS_BOX]! + c[CNT.PAIRS_OTHER]!,
-      colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds > 0, maxPenetration: m.maxPenetration,
+      tick: m.tick, bodies: this.roster.live, manifolds: c[CNT.MANIFOLDS]!, contacts: c[CNT.CONTACTS]!, pairs: c[CNT.PAIRS_BOX]! + c[CNT.PAIRS_OTHER]! + c[CNT.PAIRS_MESH]!,
+      colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds + droppedMesh > 0, maxPenetration: m.maxPenetration,
       maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
     };
     const kept = this.history.moment(m.tick);
@@ -342,7 +348,7 @@ export class GpuWorld implements SimWorld {
     this.setLimit(c[CNT.COLORS]!);
     if (m.brokenJoints > 0) this.roster.tear();
     if (areCompiled(this.engine.links.needs())) void this.roster.masses.follow(m.brokenJoints, this.engine.links);
-    if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);
+    if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds, droppedMesh);
   }
 
   private averaged(gpu: NonNullable<SimStats['gpu']>): SimStats['gpu'] {
@@ -367,11 +373,11 @@ export class GpuWorld implements SimWorld {
   }
 
   /** Builds a second engine with larger buffers while the first keeps running, then moves the state over between two ticks. */
-  private async grow(droppedPairs: number, droppedManifolds: number): Promise<void> {
+  private async grow(droppedPairs: number, droppedManifolds: number, droppedMesh: number): Promise<void> {
     const { caps } = this.engine.buffers;
     const room = (now: number, dropped: number): number => (dropped > 0 ? Math.ceil(now * 1.5 + dropped * 2) : now);
-    const next = growCapacities(caps, { pairs: room(caps.pairs, droppedPairs), manifolds: room(caps.manifolds, droppedManifolds) }, bindingLimit(this.device));
-    if (next.pairs === caps.pairs && next.manifolds === caps.manifolds) {
+    const next = growCapacities(caps, { pairs: room(caps.pairs, droppedPairs), manifolds: room(caps.manifolds, droppedManifolds), meshPairs: room(caps.meshPairs, droppedMesh) }, bindingLimit(this.device));
+    if (next.pairs === caps.pairs && next.manifolds === caps.manifolds && next.meshPairs === caps.meshPairs) {
       this.full = true;
       return;
     }
@@ -548,6 +554,8 @@ export class GpuWorld implements SimWorld {
     this.reels = end.reels;
     buffers.paramWords.u[PARAMS.grabBody] = NONE;
     this.held = null;
+    // What a script has done to the wind belongs to the world. All other parameters are the visitor's and stay as they are.
+    if (this.windy) this.solverParams = { ...this.solverParams, wind: end.params.wind };
     packParams(buffers.paramWords, this.solverParams);
     this.paramsDirty = true;
     engine.dropTree();
@@ -687,6 +695,19 @@ export class GpuWorld implements SimWorld {
   field(event: FieldEvent): void {
     this.settle();
     this.edit((engine) => engine.fields.add(event));
+  }
+
+  setWind(wind: Vec3): void {
+    this.settle();
+    this.windy = true;
+    // No more than a saved world may have.
+    const now = wind.map((v) => Math.min(MOST_WIND, Math.max(-MOST_WIND, v))) as Vec3;
+    if (now.every((v, c) => v === this.solverParams.wind[c])) return;
+    this.edit((engine) => {
+      this.solverParams = { ...this.solverParams, wind: now };
+      engine.buffers.paramWords.f.set(now, PARAMS.wind);
+      this.paramsDirty = true;
+    });
   }
 
   setMotorSpeed(joint: number, speed: number): void {

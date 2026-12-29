@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SceneBuilder, validateScene } from '../../src/scene/builder.ts';
+import { clothBending, SceneBuilder, validateScene } from '../../src/scene/builder.ts';
 import { defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import { freeze, recall, resume, type View } from '../../src/scene/serial-freeze.ts';
 import { readWorld, writeWorld, type Origin, type SavedWorld } from '../../src/scene/serial.ts';
@@ -78,6 +78,26 @@ describe('a world that is saved while it runs', () => {
     });
   });
 
+  it('keeps the bend elements that still lie on something, under the new numbers of their bodies and springs', () => {
+    const b = new SceneBuilder();
+    const [gone] = [b.box([0.2, 0.2, 0.2], { at: [9, 1, 0] })];
+    const cloth = b.cloth({
+      origin: [0, 1, 0], u: [0.1, 0, 0], v: [0, 0.1, 0], nx: 6, ny: 4, mass: 0.1, radius: 0.02, stretch: 200, shear: 80, ...clothBending(1e-3, 0.1), material: b.material({ color: [1, 1, 1] }), air: true,
+    });
+    const scene = b.build(), s = snapshotOf(scene), where = (body: number): Vec3 => scene.bodies[body]!.pos;
+    // A vertical cut between the second and the third column.
+    scene.springs.forEach((k, i) => { if ((where(k.bodyA)[0] < 0.15) !== (where(k.bodyB)[0] < 0.15)) s.springs[i] = null; });
+    s.removed.add(gone!);
+    s.removed.add(cloth.at(5, 3));
+    const { scene: now } = kept(run(freeze(s, view(scene))));
+    validateScene(now);
+    expect(now.surfaces[0]!.air).toBe(true);
+    const crosses = (bodies: readonly number[], at: (body: number) => Vec3): boolean => new Set(bodies.map((v) => at(v)[0] < 0.15)).size > 1;
+    expect(now.bends!.some((e) => crosses(e.bodies, (v) => now.bodies[v]!.pos))).toBe(false);
+    expect(now.bends).toHaveLength(scene.bends!.filter((e) => !crosses(e.bodies, where) && !e.bodies.includes(cloth.at(5, 3))).length);
+    for (const e of now.bends!) for (const k of e.springs) expect(e.bodies).toEqual(expect.arrayContaining([now.springs[k]!.bodyA, now.springs[k]!.bodyB]));
+  });
+
   it('remembers the shape of a soft body that is squeezed at the moment', () => {
     const scene = build('jelly'), s = snapshotOf(scene);
     for (let i = 0; i < scene.bodies.length; i++) s.poses[8 * i + 1]! *= 0.5;
@@ -90,7 +110,7 @@ describe('a world that is saved while it runs', () => {
 describe('the script of a saved world', () => {
   it('finds its bodies and joints under their new numbers, and its place in time', () => {
     const watched = new Map<number, Vec3>([[2, [7, 0, 0]], [1, [8, 0, 0]]]);
-    const rt = { watched, time: 1, tick: 60, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    const rt = { watched, time: 1, tick: 60, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn(), setWind: vi.fn() };
     const seen: number[] = [];
     const script = (r: SceneRuntime): void => {
       seen.push(r.tick, r.time);
@@ -148,7 +168,7 @@ describe('the script of a saved world', () => {
 
   it('is left out when it does not get along with them', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const script = vi.fn(() => { throw new Error('lost'); }), rt = { time: 0, tick: 0, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    const script = vi.fn(() => { throw new Error('lost'); }), rt = { time: 0, tick: 0, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn(), setWind: vi.fn() };
     const update = resume(script, { scene: 's', options: {}, tick: 0, bodies: [], joints: [], memory: '' }, 1 / 60);
     update(rt);
     update(rt);

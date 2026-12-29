@@ -8,7 +8,7 @@ import {
 } from '../../src/gpu/layout.ts';
 import { Scan } from '../../src/gpu/passes/scan.ts';
 import { Solver, type ManifoldSlot } from '../../src/gpu/passes/solver.ts';
-import type { BodyDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../../src/scene/types.ts';
+import type { BendDesc, BodyDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import { testDevice } from './helpers.ts';
 
@@ -43,7 +43,7 @@ export function spring(bodyA: number, bodyB: number, over: Partial<SpringDesc> =
   };
 }
 
-export interface RigScene { bodies: BodyDesc[]; joints?: JointDesc[]; springs?: SpringDesc[]; tets?: TetDesc[]; params?: Partial<SolverParams> }
+export interface RigScene { bodies: BodyDesc[]; joints?: JointDesc[]; springs?: SpringDesc[]; tets?: TetDesc[]; bends?: BendDesc[]; params?: Partial<SolverParams> }
 
 export interface ContactInput { rA: Vec3; rB: Vec3; c0: Vec3 }
 export interface ManifoldInput { bodyA: number; bodyB: number; n: Vec3; friction: [number, number]; contacts: ContactInput[] }
@@ -86,7 +86,7 @@ export class Rig {
     const params = { ...DEFAULT_PARAMS, angularDamping: 0, ...input.params };
     const scene: SceneDesc = {
       bodies: input.bodies, colliders: [], visuals: [], materials: [], joints: input.joints ?? [], springs: input.springs ?? [], tets: input.tets ?? [],
-      surfaces: [], camera: { target: [0, 0, 0], distance: 5, yaw: 0, pitch: 0 }, params: {}, spawnHeadroom: 8,
+      surfaces: [], camera: { target: [0, 0, 0], distance: 5, yaw: 0, pitch: 0 }, params: {}, spawnHeadroom: 8, ...(input.bends && { bends: input.bends }),
     };
     // Contacts come from the test, not from colliders, so the capacity cannot be derived from the scene.
     const caps = { ...planCapacities(scene, device.limits.maxStorageBufferBindingSize), manifolds: 2048 };

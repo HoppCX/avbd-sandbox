@@ -133,6 +133,29 @@ export function studio(): DemoScene {
   return { world: w, camera: { target: [0.35, 1.3, 0], distance: 11.4, yaw: 0.26, pitch: 0.3, fov: 0.72 }, animate };
 }
 
+/** Four hangings: silk, striped cotton, canvas, and cotton that has been cut and torn. */
+export function fabrics(): DemoScene {
+  const w = new SyntheticWorld();
+  const cloths = [
+    w.material({ color: hex('#2f6f68'), roughness: 0.2 }), w.material({ color: hex('#8c2f2c'), roughness: 0.7, pattern: 5 }),
+    w.material({ color: hex('#d8c9a8'), roughness: 0.95 }), w.material({ color: hex('#c98a2b'), roughness: 0.6, sheer: 0.7 }),
+  ];
+  const nu = 22, nv = 26, width = 1.7, height = 2;
+  cloths.forEach((m, k) => {
+    // The last one parts along a slanting cut, and a corner hangs down from a tear.
+    const lower = (i: number, j: number): boolean => k === 3 && i < 15 && j < 12 + 0.45 * i;
+    const cut = (a: [number, number], b: [number, number]): boolean => lower(...a) !== lower(...b) || (k === 3 && Math.min(a[0], b[0]) === 15 && Math.max(a[0], b[0]) === 16 && Math.min(a[1], b[1]) > 18);
+    w.sheet(nu, nv, m, (u, v) => {
+      const x = (k - 1.5) * 1.65 + (u - 0.5) * 1.3, fold = 0.11 * Math.sin(u * 17 + k) * (0.6 + 0.4 * Math.sin(v * 2.4 + 2 * u)) + 0.02 * Math.sin(9 * v + 11 * u);
+      const drop = lower(Math.round(u * nu), Math.round(v * nv)) ? 1 - u / 0.68 : 0;
+      return [x - 0.12 * drop, 0.12 + v * height - 0.3 * drop ** 2, fold + 0.35 * drop * (1.2 - v)];
+    });
+    w.weave(nu, [width, height], cut);
+    w.add({ type: 'cylinder', radius: 0.02, halfLength: 0.72 }, w.material({ color: hex('#8a6a2f'), roughness: 0.3, metalness: 0.9 }), [(k - 1.5) * 1.65, 2.14, 0], axisAngle([0, 0, 1], Math.PI / 2), 0);
+  });
+  return { world: w, camera: { target: [0, 1.1, 0], distance: 6.4, yaw: 0.3, pitch: 0.12, fov: 0.72 } };
+}
+
 /** A pyramid-like pile of boxes for the culling path. */
 export function pile(count: number): DemoScene {
   const w = new SyntheticWorld();

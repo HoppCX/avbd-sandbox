@@ -85,10 +85,17 @@ function append(to: SceneDesc, from: SceneDesc, offset: Vec3): void {
   for (const j of from.joints) to.joints.push({ ...j, bodyA: j.bodyA + body, bodyB: j.bodyB + body });
   for (const s of from.springs) to.springs.push({ ...s, bodyA: s.bodyA + body, bodyB: s.bodyB + body, material: materialAt(s.material) });
   for (const t of from.tets) to.tets.push({ ...t, bodies: t.bodies.map((b) => b + body) as typeof t.bodies });
+  if (from.bends) {
+    to.bends ??= [];
+    for (const b of from.bends) {
+      to.bends.push({ ...b, bodies: b.bodies.map((i) => i + body) as typeof b.bodies, springs: b.springs.map((k) => (k === 0xffffffff ? k : k + spring)) as typeof b.springs });
+    }
+  }
   for (const s of from.surfaces) {
     to.surfaces.push({
       ...s,
       material: materialAt(s.material),
+      ...(s.solid && { solid: { ...s.solid, family: s.solid.family > 0 ? s.solid.family + family : 0 } }),
       triangles: s.triangles.map((b) => b + body),
       ...(s.tearSprings ? { tearSprings: s.tearSprings.map((k) => (k === 0xffffffff ? k : k + spring)) } : {}),
     });
@@ -97,7 +104,7 @@ function append(to: SceneDesc, from: SceneDesc, offset: Vec3): void {
 
 /** Variants differ in one or two materials at most; the others are stored once. Returns the new index of an old one. */
 function shareMaterials(to: MaterialDesc[], from: readonly MaterialDesc[]): (index: number) => number {
-  const key = (m: MaterialDesc): string => [...m.color, m.roughness, m.metalness, m.emissive, m.pattern].join();
+  const key = (m: MaterialDesc): string => [...m.color, m.roughness, m.metalness, m.emissive, m.pattern, m.sheer].join();
   const known = new Map(to.map((m, i) => [key(m), i]));
   const map = from.map((m) => known.get(key(m)) ?? to.push(m) - 1);
   // A hidden spring may carry any material index, also in a scene without materials.

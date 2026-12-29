@@ -1,15 +1,13 @@
 // Fig. 5: a mass-spring flag of 1,500 vertices on a pole of 20 rigid segments.
 //
 // The pole segments are joined by ball sockets (hard linear rows) with an angular spring on top: a 'fixed' angular mode
-// whose stiffness is finite. The flag hangs from two hard attachments. Wind is a script that applies `field` events every
-// tick. The fields are centred out along the fly, with radii that stop short of the pole, so that only cloth is pushed.
+// whose stiffness is finite. The flag hangs from two hard attachments. The air pushes on its triangles, and gusts travel along it.
 
-import { SceneBuilder } from '../builder.ts';
-import type { SceneDef, SceneOption } from '../types.ts';
-import { DEFAULT_PARAMS } from '../../sim/defaults.ts';
-import { floor, paint, present } from './common.ts';
+import { SceneBuilder, clothBending } from '../builder.ts';
+import type { SceneDef, SceneOption, Vec3 } from '../types.ts';
+import { floor, paint, present, read } from './common.ts';
 
-const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s\u00b2)', min: 0, max: 40, step: 1, value: 18, live: true };
+const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s)', min: 0, max: 12, step: 1, value: 9, live: true };
 
 const SEGMENTS = 20;
 const SEGMENT = 0.3;
@@ -17,15 +15,21 @@ const BASE = 0.06;
 const COLUMNS = 50;
 const ROWS = 30;
 const SPACING = 0.06;
+/** Half the thickness of the bunting, a little more than it is drawn. */
+const THICK = 0.006;
+/** N/m of its threads. */
+const STRETCH = 2500;
+/** Flexural rigidity, N m. As stiff as canvas: softer cloth rolls up more tightly in a storm than cells of this size can show. */
+const RIGIDITY = 8e-3;
 /** Bending stiffness of the pole joints, N m/rad. */
-const POLE_STIFFNESS = 12_000;
+const POLE_STIFFNESS = 25_000;
 
 export const flag: SceneDef = {
   id: 'flag',
   title: 'Flag on a bending pole',
   category: 'paper',
   figure: 'Fig. 5',
-  caption: 'A flag of 1,500 vertices and 6,000 springs, tied at two points to a pole of 20 segments. Stiff attachments, soft cloth and a springy pole share one solve.',
+  caption: 'A flag of 1,500 vertices and nearly 6,000 springs, tied at two points to a pole of 20 segments. Hard joints, soft cloth and a springy pole share one solve, and the wind pushes on every triangle.',
   hint: 'Raise the wind while it blows, let it die down, or cut the flag loose with the knife.',
   options: [WIND],
   build(options) {
@@ -54,54 +58,39 @@ export const flag: SceneDef = {
       v: [0, SPACING, 0],
       nx: COLUMNS,
       ny: ROWS,
-      mass: 1.2,
-      radius: 0.018,
-      stretch: 900,
-      shear: 300,
-      bend: 0,
-      damping: 0.05,
+      mass: 1.7,
+      radius: THICK,
+      stretch: STRETCH,
+      shear: 500,
+      ...clothBending(RIGIDITY, SPACING),
+      bendDamping: 0.01,
+      damping: 0.02,
+      solid: true,
+      self: true,
+      air: true,
+      friction: 0.3,
       material: cloth,
     });
-    // Hems: bending springs along the two rows at each long edge and up both short edges, for about 6,000 springs in all.
-    const stiffen = (p: number, q: number): void => {
-      b.spring(p, b.position(p), q, b.position(q), { stiffness: 120, damping: 0.02 });
-    };
-    for (const j of [0, 1, ROWS - 2, ROWS - 1]) for (let i = 0; i + 2 < COLUMNS; i++) stiffen(sheet.at(i, j), sheet.at(i + 2, j));
-    for (const i of [0, COLUMNS - 1]) for (let j = 0; j + 2 < ROWS; j++) stiffen(sheet.at(i, j), sheet.at(i, j + 2));
 
+    // A rope is sewn into the hoist, which has to carry the whole pull of the flag between the two points.
+    for (let j = 0; j + 1 < ROWS; j++) {
+      const [p, q] = [sheet.at(0, j), sheet.at(0, j + 1)];
+      b.spring(p, b.position(p), q, b.position(q), { stiffness: 5 * STRETCH, firm: true, damping: 0.02 });
+    }
     for (const j of [0, ROWS - 1]) {
       const vertex = sheet.at(0, j);
       const at = b.position(vertex);
       b.ball(segments[Math.min(SEGMENTS - 1, Math.floor((at[1] - BASE) / SEGMENT))]!, vertex, at);
     }
 
-    const width = (COLUMNS - 1) * SPACING;
-    const middle = top - height / 2;
-    const dt = DEFAULT_PARAMS.dt;
-    b.script((rt) => {
-      const wind = present(rt, options, WIND);
-      const gust = 1 + 0.25 * Math.sin(1.7 * rt.time) + 0.15 * Math.sin(4.3 * rt.time);
-      // One field downwind of the pole, and its mirror image upwind to bring back a flag that has swung round.
-      for (const side of [1, -1]) {
-        rt.field({
-          kind: 'wind',
-          center: [side * (hoist + 0.75 * width), middle, 0],
-          radius: 0.55 * width,
-          strength: wind * gust * dt,
-          direction: [1, 0, 0.12 * Math.sin(0.9 * rt.time)],
-        });
-      }
-      // A small eddy travelling from hoist to fly makes the ripple a uniform push cannot.
-      const along = (rt.time * 2.4) % width;
-      rt.field({
-        kind: 'wind',
-        center: [hoist + 0.6 + along, middle + 0.4 * Math.sin(3 * rt.time), 0],
-        radius: 0.6,
-        strength: 0.8 * wind * dt,
-        direction: [0, 0, Math.sin(7 * rt.time)],
-      });
-    });
+    const blow = (speed: number, time: number): Vec3 => {
+      const turn = 0.16 * Math.sin(0.55 * time) + 0.07 * Math.sin(1.3 * time);
+      return [speed * Math.cos(turn), 0, speed * Math.sin(turn)];
+    };
+    b.script((rt) => rt.setWind?.(blow(present(rt, options, WIND), rt.time)));
 
+    // The wind changes the speed of threads this light by metres per second in every step. Short steps leave less of it to be undone.
+    b.params({ substeps: 5, iterations: 5, wind: blow(read(options, WIND), 0) });
     b.camera({ target: [1.4, 3.6, 0], distance: 10.5, yaw: 0.35, pitch: 0.04 });
     return b.build();
   },

@@ -53,6 +53,20 @@ struct Params {
   grabTurnX: f32,
   grabTurnY: f32,
   grabTurnZ: f32,
+
+  // Solid surfaces, see docs/ARCHITECTURE.md, "Surfaces".
+  triangleCount: u32,
+  adjTriangles: u32,       // word offset into the adjacency buffer: three bodies per triangle
+  meshPairs: u32,          // word offset into the mesh buffer: vec2u(collider, triangle)
+  meshPairCapacity: u32,
+  wind: vec3f,             // m/s
+  airDensity: f32,         // kg/m^3
+  time: f32,               // s, of the world: gusts depend on it
+  bendCount: u32,          // they follow the tetrahedra in their buffer
+  airTriangleCount: u32,
+  _pad: u32,
+  drift: vec3f,            // m, how far the wind has carried the air since the world began
+  _pad1: u32,
 }
 
 const PF_VBD: u32 = 1u;
@@ -98,16 +112,19 @@ const SHAPE_SPHERE: u32 = 1u;
 const SHAPE_CAPSULE: u32 = 2u;     // along local Y
 const SHAPE_PLANE: u32 = 3u;
 
+/// Marks a vertex of a solid surface. Planes touch its collider; everything else meets the triangles instead (narrow-mesh.wgsl).
+const SURFACE_GROUP: u32 = 0x8000u;
+
 struct Collider {
   lp: vec4f,               // body-local position; w = radius (sphere / capsule), 0 for boxes
   lq: vec4f,               // body-local rotation
   half: vec4f,             // box half extents; capsule: y = half length; w = bounding radius about lp
   body: u32,
   shape: u32,              // SHAPE_* ; NONE = disabled
-  groupMask: u32,          // low 16 group, high 16 mask
+  groupMask: u32,          // low 16 group, high 16 mask; SURFACE_GROUP
   family: u32,
   friction: vec2f,         // static, dynamic
-  _p0: u32, _p1: u32,
+  rest: vec2f,             // of a vertex of a solid surface: where it lies on the flat sheet, metres
 }
 
 struct Aabb {
@@ -144,6 +161,9 @@ struct Manifold {
   c: array<Contact, 4>,
 }
 const PLANE_BIT: u32 = 0x40000000u;
+/// Collider B is a triangle of a solid surface. bodyB is then its first vertex, the other two are in the adjacency buffer (params.adjTriangles), and
+/// rB holds the weights of the three in the point of contact instead of an arm.
+const TRIANGLE_BIT: u32 = 0x20000000u;
 
 const JF_LIN_X: u32 = 1u;
 const JF_LIN_Y: u32 = 2u;
@@ -192,6 +212,7 @@ const SF_SPRING: u32 = 0u;
 const SF_ROPE: u32 = 1u;
 const SF_ROD: u32 = 2u;
 const SF_BROKEN: u32 = 256u;
+const SF_FIRM: u32 = 512u;         // k is k* from the first step on
 
 struct Spring {
   bodyA: u32,
@@ -232,6 +253,7 @@ const ADJ_INDEX_MASK: u32 = 0x3fffffffu;
 const ADJ_JOINT: u32 = 0u;
 const ADJ_SPRING: u32 = 1u;
 const ADJ_TET: u32 = 2u;
+const ADJ_BEND: u32 = 3u;     // index into the tetrahedra, read as a Bend
 
 /// Atomically updated counters. Indices into array<atomic<u32>, 16>.
 const CNT_PAIRS_BOX: u32 = 0u;     // box-box pairs, stored from the front of the pair buffer
@@ -243,6 +265,8 @@ const CNT_COLORS: u32 = 5u;        // highest used colour + 1, Jacobi excluded
 const CNT_JACOBI: u32 = 6u;        // bodies in the Jacobi bucket
 const CNT_PAIRS_DROPPED: u32 = 7u;
 const CNT_MANIFOLDS_DROPPED: u32 = 8u;
+const CNT_PAIRS_MESH: u32 = 9u;    // colliders with triangles of solid surfaces
+const CNT_MESH_DROPPED: u32 = 10u;
 
 // Slots in the indirect dispatch buffer, each vec4u(x, y, z, itemCount).
 const IA_PAIRS_BOX: u32 = 0u;
@@ -250,4 +274,5 @@ const IA_PAIRS_OTHER: u32 = 1u;
 const IA_MANIFOLDS: u32 = 2u;
 const IA_PREV_MANIFOLDS: u32 = 3u;
 const IA_HASH: u32 = 4u;           // slots of the manifold hash, four per invocation
+const IA_PAIRS_MESH: u32 = 5u;
 const IA_COLOR0: u32 = 8u;         // 8 .. 39: one per colour

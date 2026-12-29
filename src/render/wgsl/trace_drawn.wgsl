@@ -35,6 +35,10 @@ const KEY_SKY: u32 = 0u;
 const KEY_GROUND: u32 = 1u;
 const KEY_INSTANCE: u32 = 2u;
 const KEY_TRIANGLE: u32 = 0x80000000u;
+/// Two bits of keys and sources: for a piece of torn cloth the corner of the triangle that it hangs on, counted from one.
+const PIECE_SHIFT: u32 = 29u;
+const RECORD_MASK: u32 = 0x1fffffffu;
+fn pieceOf(source: u32) -> u32 { return (source >> PIECE_SHIFT) & 3u; }
 
 fn kindOf(d: Drawn) -> u32 { return d.kind & 15u; }
 fn isTriangle(kind: u32) -> bool { return kind == KIND_SHEET || kind == KIND_FACET; }
@@ -53,6 +57,10 @@ fn unpackNormal(bits: u32) -> vec3f {
   let p = select((1.0 - abs(o.yx)) * select(vec2f(-1.0), vec2f(1.0), o >= vec2f(0.0)), o, z >= 0.0);
   return normalize(vec3f(p, z));
 }
+
+/// Corner of a triangle, and the smooth normal there.
+fn cornerOf(d: Drawn, k: u32) -> vec3f { return select(select(d.c, d.b, k == 1u), d.a, k == 0u); }
+fn cornerNormalOf(d: Drawn, k: u32) -> vec3f { return unpackNormal(select(select(d.cw, d.bw, k == 1u), d.kind >> 4u, k == 0u)); }
 
 /// Barycentric weights of the point of the triangle's plane closest to p.
 fn barycentric(d: Drawn, p: vec3f) -> vec3f {

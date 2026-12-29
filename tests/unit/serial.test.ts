@@ -1,7 +1,7 @@
 import { COLLIDER_WORDS } from '../../src/gpu/layout.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCENES, defaultOptions } from '../../src/scene/catalog.ts';
-import { validateScene } from '../../src/scene/builder.ts';
+import { clothBending, SceneBuilder, validateScene, type ClothOptions } from '../../src/scene/builder.ts';
 import { createRng } from '../../src/math/rng.ts';
 import { decodeWorld, encodeWorld, fromLinkText, MOST, readWorld, toLinkText, WorldFormatError, writeWorld, type SavedWorld } from '../../src/scene/serial.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
@@ -22,6 +22,19 @@ const run = <T>(job: Generator<void, T>): T => {
 };
 const trip = (world: SavedWorld): SavedWorld => run(readWorld(run(writeWorld(world))));
 const wrap = (scene: SceneDesc): SavedWorld => ({ title: 'A world', scene, origin: null, still: false });
+
+/** Two cloths with everything that only version 3 of the format can say. */
+function drapery(): SceneDesc {
+  const b = new SceneBuilder(), silk = b.material({ color: [1, 0, 0], sheer: 0.35 }), wool = b.material({ color: [0, 1, 0] });
+  const sheet: Omit<ClothOptions, 'origin' | 'material'> = { u: [0.1, 0, 0], v: [0, 0.1, 0], nx: 5, ny: 4, mass: 0.1, radius: 0.02, stretch: 200, shear: 80, ...clothBending(3e-4, 0.1), bendDamping: 0.01, air: true };
+  b.cloth({ ...sheet, origin: [0, 1, 0], material: silk, pin: (_, j) => j === 3 });
+  b.cloth({ ...sheet, origin: [1, 1, 0], material: wool, air: false });
+  b.params({ wind: [3, -0.5, 1], airDensity: 1.1 });
+  const scene = b.build();
+  Object.assign(scene.surfaces[0]!, { size: [0.4, 0.3], solid: { radius: 0.02, friction: 0.4, family: 1, self: true } });
+  scene.surfaces[1]!.solid = { radius: 0.03, friction: 0.7, family: 0, self: false };
+  return scene;
+}
 
 const aligned = (a: Quat, b: Quat): Quat => (a.reduce((sum, x, i) => sum + x * b[i]!, 0) < 0 ? (b.map((x) => -x) as Quat) : b);
 
@@ -98,6 +111,29 @@ describe('saved worlds', () => {
       expect(difference(b.rot, aligned(b.rot, now.rot))).toBeLessThan(5e-5);
       expect(difference([b.linVel, b.angVel], [now.linVel, now.angVel])).toBeLessThan(5e-4);
     });
+  });
+
+  it('keep how cloth bends, what it feels and how it touches', async () => {
+    const scene = drapery(), file = await encodeWorld(wrap(scene)), back = (await decodeWorld(file)).scene;
+    expect(file[4]).toBe(3);
+    expect(difference(scene.bends, back.bends)).toBeLessThan(1e-6);
+    for (const [i, s] of scene.surfaces.entries()) {
+      expect(difference(s.size, back.surfaces[i]!.size)).toBeLessThan(1e-6);
+      expect(difference(s.solid, back.surfaces[i]!.solid)).toBeLessThan(1e-6);
+      expect(back.surfaces[i]!.air).toBe(s.air);
+    }
+    expect(back.params).toEqual(scene.params);
+    expect(back.materials.map((m) => m.sheer ?? 0).toSorted()).toEqual([0, expect.closeTo(0.35, 2)]);
+    expect(() => validateScene(back)).not.toThrow();
+    // Behind a script, with and without springs of its own.
+    const mine = { scene: 'flag', options: {}, tick: 7, bodies: scene.bodies.map((_, i) => i), joints: [], memory: '' };
+    for (const origin of [mine, { ...mine, springs: scene.springs.map((_, i) => i - 1) }]) {
+      const again = trip({ ...wrap(scene), origin });
+      expect(again.origin?.springs && Array.from(again.origin.springs)).toEqual('springs' in origin ? origin.springs : undefined);
+      expect(difference(scene.bends, again.scene.bends)).toBeLessThan(1e-6);
+    }
+    // Older pages can still read what they know.
+    expect((await encodeWorld(wrap(build('stack'))))[4]).toBe(1);
   });
 
   it('fit into a link when they are small', async () => {
@@ -186,6 +222,7 @@ describe('a file from a stranger', () => {
       const scene = build(id);
       return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i), memory: '[]' }, still: true }));
     });
+    samples.push(run(writeWorld(wrap(drapery()))));
     let opened = 0;
     for (let round = 0; round < 1500; round++) {
       const bytes = samples[round % samples.length]!.slice();

@@ -1,7 +1,7 @@
 import type { JointDesc, SceneDesc, SolverParams, SpringDesc } from '../scene/types.ts';
 import {
   AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
-  POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
+  POSE_WORDS, SPRING_WORDS, TET_WORDS, TRIANGLE_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
 } from './layout.ts';
 
 export interface Capacities {
@@ -10,9 +10,13 @@ export interface Capacities {
   planes: number;
   joints: number;
   springs: number;
+  /** Bend elements count, too. */
   tets: number;
   pairs: number;
   manifolds: number;
+  /** Triangles of solid surfaces, and pairs of colliders with them. */
+  triangles: number;
+  meshPairs: number;
   staticAdjacency: number;
   /** Power of four >= colliders. */
   bvhLeaves: number;
@@ -45,11 +49,14 @@ export const BREAK_LOG = 1023;
 const fitter = (maxBinding: number) => (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
 
 /** More room for what overflowed. Returns the same numbers when the device cannot bind larger buffers. */
-export function growCapacities(caps: Capacities, want: { pairs: number; manifolds: number }, maxBinding: number): Capacities {
+export function growCapacities(caps: Capacities, want: { pairs: number; manifolds: number; meshPairs: number }, maxBinding: number): Capacities {
   const fit = fitter(maxBinding);
   const manifolds = Math.max(caps.manifolds, fit(want.manifolds, MANIFOLD_WORDS));
   // A single indirect dispatch reaches 65535 workgroups of 64 pairs.
-  return { ...caps, pairs: Math.max(caps.pairs, Math.min(fit(want.pairs, 2), 65535 * 64)), manifolds, hash: nextPow2(manifolds * 2) };
+  return {
+    ...caps, pairs: Math.max(caps.pairs, Math.min(fit(want.pairs, 2), 65535 * 64)), manifolds, hash: nextPow2(manifolds * 2),
+    meshPairs: Math.max(caps.meshPairs, Math.min(fit(want.meshPairs, 2), 65535 * 64)),
+  };
 }
 
 export function planCapacities(scene: SceneDesc, maxBinding: number, hints: CapacityHints = {}): Capacities {
@@ -58,7 +65,8 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
   const colliders = Math.max(1, solid + spare);
   const fit = fitter(maxBinding);
   const manifolds = fit(Math.max(1024, Math.ceil(colliders * (hints.manifoldsPerCollider ?? 7))), MANIFOLD_WORDS);
-  const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length);
+  const triangles = scene.surfaces.reduce((n, s) => n + (s.solid ? s.triangles.length / 3 : 0), 0);
+  const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length + (scene.bends?.length ?? 0));
   return {
     bodies: scene.bodies.length + spare,
     colliders,
@@ -67,6 +75,7 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
     joints, springs, tets,
     pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 16))), 2),
     manifolds,
+    triangles, meshPairs: triangles > 0 ? fit(4096 + 6 * triangles, 2) : 0,
     staticAdjacency: 2 * joints + 2 * springs + 4 * tets,
     bvhLeaves: nextPow4(colliders),
     hash: nextPow2(manifolds * 2),
@@ -107,6 +116,8 @@ export class WorldBuffers {
   readonly joints: GPUBuffer;
   readonly springs: GPUBuffer;
   readonly tets: GPUBuffer;
+  /** [triangles of solid surfaces | pairs of colliders with them], see wgsl/mesh.wgsl. */
+  readonly mesh: GPUBuffer;
   /** Links that gave way lately: a count, then an entry each (wgsl/break_log.wgsl). Emptied by whoever reads it, passes/impacts.ts. */
   readonly breaks: GPUBuffer;
 
@@ -137,12 +148,15 @@ export class WorldBuffers {
     this.indirect = make('indirect', IA.COUNT * 4, S | GPUBufferUsage.INDIRECT);
     this.manifolds = [make('manifolds0', caps.manifolds * MANIFOLD_WORDS), make('manifolds1', caps.manifolds * MANIFOLD_WORDS)];
     this.hash = make('hash', 1 + caps.hash);
-    this.adjacency = make('adjacency', 3 * (caps.bodies + 1) + caps.staticAdjacency + 4 * caps.manifolds + 2 * caps.joints);
+    // Two words for every body of a contact, and one with a triangle has four of them.
+    const contactEntries = (caps.triangles > 0 ? 8 : 4) * caps.manifolds;
+    this.adjacency = make('adjacency', 3 * (caps.bodies + 1) + caps.staticAdjacency + contactEntries + 2 * caps.joints + 3 * caps.triangles);
     this.colors = make('colors', caps.bodies * 2);
     this.order = make('order', 64 + caps.bodies);
     this.joints = make('joints', caps.joints * JOINT_WORDS);
     this.springs = make('springs', caps.springs * SPRING_WORDS);
     this.tets = make('tets', caps.tets * TET_WORDS);
+    this.mesh = make('mesh', caps.triangles * TRIANGLE_WORDS + 2 * caps.meshPairs);
     this.breaks = make('breaks', 1 + BREAK_LOG);
 
     const q = device.queue;
@@ -161,6 +175,7 @@ export class WorldBuffers {
     q.writeBuffer(this.joints, 0, packed.joints.f);
     q.writeBuffer(this.springs, 0, packed.springs.f);
     q.writeBuffer(this.tets, 0, packed.tets.f);
+    q.writeBuffer(this.mesh, 0, packed.triangles.f);
 
     const u = this.paramWords.u;
     u[PARAMS.bodyCount] = n;
@@ -169,6 +184,7 @@ export class WorldBuffers {
     u[PARAMS.jointCount] = scene.joints.length;
     u[PARAMS.springCount] = scene.springs.length;
     u[PARAMS.tetCount] = packed.tetCount;
+    u[PARAMS.bendCount] = scene.bends?.length ?? 0;
     u[PARAMS.colorLimit] = 31;
     u[PARAMS.pairCapacity] = caps.pairs;
     u[PARAMS.manifoldCapacity] = caps.manifolds;
@@ -178,13 +194,20 @@ export class WorldBuffers {
     u[PARAMS.adjStaticEntries] = caps.bodies + 1;
     u[PARAMS.adjContactOffsets] = caps.bodies + 1 + caps.staticAdjacency;
     u[PARAMS.adjContactEntries] = 2 * (caps.bodies + 1) + caps.staticAdjacency;
-    u[PARAMS.adjExcludeOffsets] = u[PARAMS.adjContactEntries]! + 4 * caps.manifolds;
+    u[PARAMS.adjExcludeOffsets] = u[PARAMS.adjContactEntries]! + contactEntries;
     u[PARAMS.adjExcludeEntries] = u[PARAMS.adjExcludeOffsets]! + caps.bodies + 1;
+    u[PARAMS.triangleCount] = packed.mesh.count;
+    u[PARAMS.adjTriangles] = u[PARAMS.adjExcludeEntries]! + 2 * caps.joints;
+    u[PARAMS.meshPairs] = caps.triangles * TRIANGLE_WORDS;
+    u[PARAMS.meshPairCapacity] = caps.meshPairs;
     u[PARAMS.grabBody] = NONE;
     packParams(this.paramWords, params);
     this.uploadParams();
     this.uploadStaticAdjacency();
   }
+
+  /** For kernels that know about contacts with triangles. Those of worlds without solid surfaces are compiled without it. */
+  get meshDefines(): { MESH: string } { return { MESH: String(this.caps.triangles > 0) }; }
 
   uploadParams(): void {
     this.device.queue.writeBuffer(this.params, 0, this.paramWords.f);
@@ -199,12 +222,13 @@ export class WorldBuffers {
     const put = (at: number, words: Uint32Array): void => {
       if (words.length > 0) this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[at]! * 4, words as Uint32Array<ArrayBuffer>);
     };
-    const links = buildStaticAdjacency(this.caps.bodies, joints, springs, tets);
+    const links = buildStaticAdjacency(this.caps.bodies, joints, springs, tets, this.scene.bends);
     put(PARAMS.adjStaticOffsets, links.offsets);
     put(PARAMS.adjStaticEntries, links.entries);
     const exclusions = buildExclusions(this.caps.bodies, joints);
     put(PARAMS.adjExcludeOffsets, exclusions.offsets);
     put(PARAMS.adjExcludeEntries, exclusions.entries);
+    put(PARAMS.adjTriangles, this.packed.mesh.corners);
   }
 
   destroy(): void {

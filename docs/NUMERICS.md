@@ -184,6 +184,37 @@ leaves with 2.4 times the energy. But loads that do last arrive late, and the de
 Forgetting it only for contacts that were open when the step began cures the same two and costs less, 58 to 67 mm and 9 to 14, but three more of 600 random scenes then jitter at rest. Since it is depth
 that a visitor sees, and no scene runs at 8 of 3, both are left out.
 
+## Cloth
+
+A sheet of 1.4 x 1.4 m and 0.6 kg, 21 x 21 vertices, threads of 4,000 N/m, held along its rim, 1 substep of 10 iterations. A vertex weighs 1.4 g.
+
+- **The threads are firm.** By Eq. 16 a spring starts with the stiffness S of the masses at its ends, here 5 N/m, and reaches its own while it is stretched. So it is stiffer on the
+  way back than on the way out, and that does work. A ball of 14 kg thrown at 5 m/s came back at 172% of its speed, now 65%. A box of 10 kg laid on the sheet
+  sank by 0.88 m and was thrown 0.18 m higher than it had been, now it sinks by 0.25 m at most and comes to rest at 0.17 m. Heights of the bounces of a ball of 80 kg that is dropped from 3.5 m onto a
+  sheet of 5 x 5 m (lower than 1.6 m at rest):
+
+  | Substeps x iterations | 1 x 10 | 2 x 8 | 4 x 5 |
+  | --- | --- | --- | --- |
+  | stiffness that grows | none, falls to the floor | | 4.31, 5.35 and on up |
+  | **firm** | 2.47, 2.02 | 2.81, 2.38, 2.11, 1.93 | 3.08, 2.73, 2.46, 2.29 |
+
+  The ramp stays for all other springs, because Figs. 2 and 4 of the paper need it. It also stays for the laid table, whose cloth is pulled by its ropes at 8 m/s: firm threads are not
+  solved to the end there and take 9 of 30 dishes along, the others none.
+- **Contacts feel the threads.** The unit of stiffness of a contact comes from the masses, and those of the vertices are next to nothing. 0.3 of the stiffness of the threads is
+  added to it (`THREAD_SHARE`). Throws out of 8 that go through:
+
+  | | 14 kg (15 cm), 10 m/s | 20 | 40 | 0.5 kg (5 cm), 10 m/s | 20 | 40 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | masses alone | 0 | 5 | 8 | 2 | 4 | 8 |
+  | **with 0.3 of the threads** | 0 | 0 | 0 | 0 | 1 | 5 |
+  | the same, threads not firm | 0 | 0 | 7 | 0 | 3 | 8 |
+
+- **Folds keep 0.35 of a cell between them** (`OWN_GAP`), however thin the cloth is. Only vertices look for triangles, so between them the ridges of two folds can slip through each
+  other, and are held on the wrong side from then on. Pairs of triangles of the flag that pass through each other, after 5 s in a wind of 14 m/s and with threads that were
+  not firm yet: 304 at the thickness of the cloth, 41 so. With the settings the scene has now there are none, in any wind it offers. Rigidity helps as much: folds tighter than a cell cannot be shown.
+- **The price of light, stiff threads** is that a few iterations do not solve them to the end. The free sheet, hit by a box of 0.8 kg at 3 m/s, gains or loses 9% of the momentum with 10 iterations, 6% with
+  30 and 2.5% with 100 (2%, 0.4% and 0.1% with threads that are not firm). In a storm the flag stretches by more than it should. Substeps help more than iterations: 5 x 5 for the flag.
+
 ## Friction
 
 Three things were needed for accurate stopping distances. Worst error against the exact solution of the time-stepped problem, 5 m/s,

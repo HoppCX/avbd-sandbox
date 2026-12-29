@@ -4,6 +4,7 @@
 
 import type {
   AngularMode,
+  BendDesc,
   BodyDesc,
   CameraDesc,
   ColliderDesc,
@@ -26,6 +27,7 @@ import type {
   VisualShape,
 } from './types.ts';
 import * as v3 from '../math/vec.ts';
+import { MOST_WIND, PARAM_LIMITS } from '../sim/defaults.ts';
 import * as quat from '../math/quat.ts';
 import * as mat3 from '../math/mat3.ts';
 
@@ -84,6 +86,8 @@ export interface JointOptions {
 
 export interface SpringOptions {
   stiffness?: number;
+  /** All of its stiffness from the first step on. Otherwise it starts low and grows while the spring is off its length. */
+  firm?: boolean;
   damping?: number;
   /** Defaults to the distance between the two points. */
   rest?: number;
@@ -106,7 +110,18 @@ export interface ClothOptions {
   /** Spring stiffnesses in N/m. Zero omits that family. */
   stretch: number;
   shear: number;
-  bend: number;
+  /** Springs from every vertex to the next but one: cheap, but they also resist stretching, and folds sharper than their rest length buckle. */
+  bend?: number;
+  /**
+   * N per metre of x0 - 2 x1 + x2 along each thread, or one value for the threads along u and one for those along v. What a thread stands for is a
+   * strip as wide as the threads are apart, so a sheet of flexural rigidity B (N m) has B dv / du^3 along u: clothBending() has it for any grid.
+   * The threads at the hems stand for half a strip and get half of it.
+   */
+  bending?: number | [number, number];
+  /** N per metre of x00 - x10 - x01 + x11 of each cell: resistance to twisting, which bends no thread. */
+  twist?: number;
+  /** s. Times the stiffness it is what acts against the rate of bending and twisting. */
+  bendDamping?: number;
   damping?: number;
   material: number;
   friction?: number;
@@ -117,6 +132,14 @@ export interface ClothOptions {
   tear?: number;
   /** Colliders in one family ignore each other. Default: a fresh family, so no self-collision. 0 keeps self-collision. */
   family?: number;
+  /** Collides between its vertices, too. Then `radius` is half the thickness and can be as small as that of real cloth. */
+  solid?: boolean;
+  /** Its threads are firm (SpringOptions). Default: those of solid cloth are. */
+  firm?: boolean;
+  /** Folds do not pass through each other. Only with `solid`. */
+  self?: boolean;
+  /** Air pushes on it, see SolverParams.wind. */
+  air?: boolean;
 }
 
 export interface Cloth {
@@ -125,6 +148,16 @@ export interface Cloth {
   family: number;
   /** Body index of vertex (i, j). */
   at(i: number, j: number): number;
+}
+
+/**
+ * Bending and twist of a cloth with vertices `du` and `dv` metres apart, for a flexural rigidity in N m (E t^3 / 12 of a thin plate; 1e-6 to 1e-5 for silk
+ * and cotton, 1e-4 and more for canvas). The energy is that of a plate whose Poisson ratio is 0,
+ *     B/2 (x_uu^2 + x_vv^2 + 2 x_uv^2) du dv,
+ * with x_uu = (x0 - 2 x1 + x2) / du^2 and x_uv = (x00 - x10 - x01 + x11) / (du dv). So a finer grid drapes in the same folds.
+ */
+export function clothBending(rigidity: number, du: number, dv = du): Required<Pick<ClothOptions, 'twist'>> & { bending: [number, number] } {
+  return { bending: [(rigidity * dv) / du ** 3, (rigidity * du) / dv ** 3], twist: (2 * rigidity) / (du * dv) };
 }
 
 export interface SoftOptions {
@@ -144,6 +177,8 @@ export interface SoftOptions {
   /** Collision radius of the surface vertices. */
   radius: number;
   family?: number;
+  /** Collides between its vertices, too. */
+  solid?: boolean;
   /** Warps the lattice: takes a point of the cube [-1, 1]^3 to a point of the same cube. */
   warp?: (p: Vec3) => Vec3;
 }
@@ -295,6 +330,7 @@ export class SceneBuilder {
   private readonly joints: JointDesc[] = [];
   private readonly springs: SpringDesc[] = [];
   private readonly tets: TetDesc[] = [];
+  private readonly bends: BendDesc[] = [];
   private readonly surfaces: SurfaceDesc[] = [];
   private readonly scripts: ((rt: SceneRuntime) => void)[] = [];
   private readonly memories: object[] = [];
@@ -311,7 +347,7 @@ export class SceneBuilder {
   // ------------------------------------------------------------------------------------------------------------ settings
 
   material(desc: MaterialDesc): number {
-    const key = JSON.stringify([desc.color, desc.roughness, desc.metalness, desc.emissive, desc.pattern]);
+    const key = JSON.stringify([desc.color, desc.roughness, desc.metalness, desc.emissive, desc.pattern, desc.sheer]);
     let index = this.materialKeys.get(key);
     if (index === undefined) {
       index = this.materials.push(desc) - 1;
@@ -545,6 +581,7 @@ export class SceneBuilder {
       rest: options.rest ?? v3.distance(pa, pb),
       mode,
       stiffness: mode === 'spring' ? (options.stiffness ?? 1000) : Infinity,
+      ...(options.firm && { firm: true }),
       damping: options.damping ?? 0,
       breakForce: options.breakForce ?? Infinity,
       radius,
@@ -569,7 +606,7 @@ export class SceneBuilder {
 
   // ---------------------------------------------------------------------------------------------------------- assemblies
 
-  /** A sheet of particles joined by structural, shear and bending springs, with a renderable surface. */
+  /** A sheet of particles joined by structural and shear springs and bend elements, with a renderable surface. */
   cloth(o: ClothOptions): Cloth {
     const { nx, ny } = o;
     const family = o.family ?? this.newFamily();
@@ -591,7 +628,7 @@ export class SceneBuilder {
         });
       }
     }
-    const extras: SpringOptions = { damping: o.damping ?? 0, breakForce: o.tear ?? Infinity };
+    const extras: SpringOptions = { damping: o.damping ?? 0, breakForce: o.tear ?? Infinity, firm: o.firm ?? o.solid ?? false };
     const tie = (i0: number, j0: number, i1: number, j1: number, stiffness: number): number => {
       if (stiffness <= 0 || i1 < 0 || i1 >= nx || j1 >= ny) return NO_TEAR;
       const a = at(i0, j0);
@@ -603,15 +640,30 @@ export class SceneBuilder {
     const right = new Uint32Array(nx * ny).fill(NO_TEAR);
     const up = right.slice();
     const diagonal = right.slice();
+    /** The other diagonal of each cell. */
+    const across = right.slice();
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const c = j * nx + i;
         right[c] = tie(i, j, i + 1, j, o.stretch);
         up[c] = tie(i, j, i, j + 1, o.stretch);
         diagonal[c] = tie(i, j, i + 1, j + 1, o.shear);
-        if (i > 0) tie(i, j, i - 1, j + 1, o.shear);
-        tie(i, j, i + 2, j, o.bend);
-        tie(i, j, i, j + 2, o.bend);
+        if (i > 0) across[c - 1] = tie(i, j, i - 1, j + 1, o.shear);
+        tie(i, j, i + 2, j, o.bend ?? 0);
+        tie(i, j, i, j + 2, o.bend ?? 0);
+      }
+    }
+    const [alongU, alongV] = typeof o.bending === 'object' ? o.bending : [o.bending ?? 0, o.bending ?? 0];
+    const resist = (stiffness: number, bodies: BendDesc['bodies'], weights: BendDesc['weights'], springs: BendDesc['springs']): void => {
+      if (stiffness > 0 && bodies.some((b) => this.desc(b).motion === 'dynamic')) this.bends.push({ bodies, weights, stiffness, damping: o.bendDamping ?? 0, springs });
+    };
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const c = j * nx + i, atHemU = j === 0 || j === ny - 1 ? 0.5 : 1, atHemV = i === 0 || i === nx - 1 ? 0.5 : 1;
+        if (i > 0 && i < nx - 1) resist(alongU * atHemU, [at(i - 1, j), at(i, j), at(i + 1, j), at(i - 1, j)], [-1, 2, -1, 0], [right[c - 1]!, right[c]!]);
+        if (j > 0 && j < ny - 1) resist(alongV * atHemV, [at(i, j - 1), at(i, j), at(i, j + 1), at(i, j - 1)], [-1, 2, -1, 0], [up[c - nx]!, up[c]!]);
+        // Whichever way a rip runs through a cell, it crosses one of the diagonals.
+        if (i < nx - 1 && j < ny - 1) resist(o.twist ?? 0, [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)], [1, -1, -1, 1], [diagonal[c]!, across[c]!]);
       }
     }
     const quads = (nx - 1) * (ny - 1);
@@ -634,7 +686,11 @@ export class SceneBuilder {
       }
     }
     // Given for unbreakable cloth too: the knife cuts springs of any strength.
-    const surface: SurfaceDesc = { triangles, tearSprings, uvs, material: o.material, doubleSided: true };
+    const surface: SurfaceDesc = {
+      triangles, tearSprings, uvs, material: o.material, doubleSided: true, size: [(nx - 1) * v3.length(o.u), (ny - 1) * v3.length(o.v)],
+    };
+    if (o.solid) surface.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: o.self ?? false, stiffness: o.stretch };
+    if (o.air) surface.air = true;
     this.surfaces.push(surface);
     return { nx, ny, family, at };
   }
@@ -704,7 +760,9 @@ export class SceneBuilder {
     for (const tet of local) {
       this.tets.push({ bodies: tet.map((n) => bodies[n]!) as TetDesc['bodies'], mu: o.mu, lambda: o.lambda, damping: o.damping ?? 0 });
     }
-    this.surfaces.push(this.latticeSkin(o.cells, at, o.material));
+    const skin = this.latticeSkin(o.cells, at, o.material);
+    if (o.solid) skin.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: false, stiffness: 0 };
+    this.surfaces.push(skin);
     return { family, bodies, at };
   }
 
@@ -872,6 +930,7 @@ export class SceneBuilder {
       camera: this.cameraDesc,
       params: this.overrides,
     };
+    if (this.bends.length > 0) scene.bends = this.bends;
     if (scripts.length > 0) scene.update = (rt) => scripts.forEach((run) => run(rt));
     if (this.memories.length > 0) scene.memory = [...this.memories];
     if (this.followed !== undefined) scene.follow = this.followed;
@@ -1054,6 +1113,19 @@ export function validateScene(scene: SceneDesc): void {
     positive(t.lambda, `tet ${i} lambda`);
     finite([t.mu, t.lambda, t.damping], `tet ${i} parameters`);
   });
+  (scene.bends ?? []).forEach((b, i) => {
+    const what = `bend ${i}`, members = b.bodies.filter((_, c) => b.weights[c] !== 0);
+    for (const body of b.bodies) {
+      index(body, n, what);
+      if (!particle(body) && dynamic(body)) fail(`${what} uses a body that is not a particle`);
+    }
+    if (new Set(members).size !== members.length) fail(`${what} repeats a vertex`);
+    finite([...b.weights, b.stiffness, b.damping], `${what} parameters`);
+    if (Math.abs(b.weights.reduce((sum, w) => sum + w, 0)) > 1e-6 * Math.hypot(...b.weights)) fail(`${what} has weights that do not add up to zero`);
+    positive(b.stiffness, `${what} stiffness`);
+    if (b.damping < 0) fail(`${what} damping is negative`);
+    for (const k of b.springs) if (k !== NO_TEAR) index(k, scene.springs.length, `${what} spring`);
+  });
   scene.surfaces.forEach((s, i) => {
     const what = `surface ${i}`;
     if (s.triangles.length % 3 !== 0) fail(`${what} triangle list is not a multiple of three`);
@@ -1064,7 +1136,20 @@ export function validateScene(scene: SceneDesc): void {
       if (s.tearSprings.length !== s.triangles.length) fail(`${what} needs three tear springs per triangle`);
       for (const k of s.tearSprings) if (k !== NO_TEAR) index(k, scene.springs.length, `${what} tear spring`);
     }
+    if (s.size) for (const x of s.size) { finite([x], `${what} size`); positive(x, `${what} size`); }
+    if (s.solid) {
+      finite([s.solid.radius, s.solid.friction], `${what} radius or friction`);
+      positive(s.solid.radius, `${what} radius`);
+      if (!((s.solid.stiffness ?? 0) >= 0 && (s.solid.stiffness ?? 0) <= 1e9)) fail(`${what} stiffness is out of range`);
+      if (s.solid.friction < 0) fail(`${what} friction is negative`);
+      if (!Number.isInteger(s.solid.family) || s.solid.family < 0) fail(`${what} family must be a non-negative integer`);
+      if (s.solid.self && !(s.size && s.uvs)) fail(`${what} needs size and UVs to tell where it may touch itself`);
+    }
+    if ((s.air || s.solid) && s.triangles.some((b) => dynamic(b) && !particle(b))) fail(`${what} is not made of particles`);
   });
+  const { wind, airDensity } = scene.params, [thinnest, thickest] = PARAM_LIMITS.airDensity;
+  if (wind && !wind.every((v) => Math.abs(v) <= MOST_WIND)) fail(`the wind is stronger than ${MOST_WIND} m/s along an axis`);
+  if (airDensity !== undefined && !(airDensity >= thinnest && airDensity <= thickest)) fail('the density of the air is out of range');
   for (const c of [scene.camera, ...(scene.shots ?? []).map((s) => s.camera)]) {
     finite([...c.target, c.distance, c.yaw, c.pitch, c.fov ?? 1], 'camera');
     positive(c.distance, 'camera distance');

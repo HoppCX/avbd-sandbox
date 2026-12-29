@@ -13,12 +13,13 @@
 // themselves off, and the queue stays empty.
 
 import './trace-modules.ts';
+import type { Pending } from '../gpu/compile.ts';
 import { createKernel } from '../gpu/kernel.ts';
 import type { RenderWorld } from '../sim/types.ts';
-import { allocate, B, COMPUTE, group, groupLayout } from './gpu.ts';
+import { allocate, B, COMPUTE, group, groupLayout, type Drawing } from './gpu.ts';
 import type { CameraFrame } from './math.ts';
 import { renderWgsl } from './modules.ts';
-import { KEY_FORMAT, taggedPipelines, type SceneLayouts, type ScenePipelines } from './pipelines.ts';
+import { KEY_FORMAT, taggedPieces, taggedPipelines, type SceneLayouts, type ScenePipelines } from './pipelines.ts';
 import type { Skin } from './surfaces.ts';
 import { TF, createTraceStruct } from './trace-frame.ts';
 import { TraceScene } from './trace-scene.ts';
@@ -134,9 +135,11 @@ export class TracedLighting implements VisibilitySource {
   private last: { camera: CameraFrame; look: string } | null = null;
   /** Rays per frame for pixels that are not scouts, as of the latest frame. */
   private budget = BUDGET;
+  /** Prepass of torn cloth by sample count. Made for the first world with cloth. */
+  private pieces: Record<1 | 4, Drawing> | null = null;
 
   private constructor(
-    private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly trace: GPUBuffer, private readonly queueInfo: GPUBuffer,
+    private readonly device: GPUDevice, private readonly layouts: SceneLayouts, private readonly frame: GPUBuffer, private readonly trace: GPUBuffer, private readonly queueInfo: GPUBuffer,
     private readonly scene: TraceScene, private readonly kernels: Kernels, private readonly argsGroup: GPUBindGroup,
     /** Prepass pipelines by sample count. */
     readonly prepass: Record<1 | 4, ScenePipelines['depth']>, private readonly short: (screen: VisibilityTargets) => void,
@@ -151,7 +154,7 @@ export class TracedLighting implements VisibilitySource {
     const [scene, kernels, single, multi] = await Promise.all([
       TraceScene.create(device, frame, trace), createKernels(device), taggedPipelines(device, layouts, 1), taggedPipelines(device, layouts, 4),
     ]);
-    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi }, short);
+    return new TracedLighting(device, layouts, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi }, short);
   }
 
   /** Whether it holds a world and a screen, that is, drew the latest frame. */
@@ -165,6 +168,11 @@ export class TracedLighting implements VisibilitySource {
     const others = Math.min(1, this.budget / (2 * pixels * (1 - scouts)));
     return Math.ceil(SETTLED / (scouts + (1 - scouts) * others)) + LATE;
   }
+
+  piecePrepass(samples: 1 | 4): Drawing { return (this.pieces ??= taggedPieces(this.device, this.layouts))[samples]; }
+
+  /** What torn cloth takes besides. */
+  pieceNeeds(samples: 1 | 4): Pending[] { return [this.piecePrepass(samples), this.scene.placePieces]; }
 
   /** Attachment for the pipelines in `prepass`. */
   get keys(): GPUTextureView { return this.screen!.keys; }

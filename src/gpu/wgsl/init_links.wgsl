@@ -100,7 +100,7 @@ fn initSprings(@builtin(global_invocation_id) gid: vec3u) {
   s.c0 = length(d) - s.rest;
   s.rest = max(s.rest + s.reel * params.dt, 0.0);
   if ((s.flags & 255u) == SF_SPRING) {
-    s.k = warmSoft(s.k, s.massScale, s.stiffness);
+    s.k = select(warmSoft(s.k, s.massScale, s.stiffness), s.stiffness, (s.flags & SF_FIRM) != 0u);
   } else {
     s.damping = runningMean(s.damping, abs(s.lambda));
     let unit = s.massScale + heldUnit(s.stiffness, s.damping);

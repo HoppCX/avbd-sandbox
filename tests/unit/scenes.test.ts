@@ -119,6 +119,7 @@ describe.each(SCENES.map((s) => [s.id, s] as const))('scene %s', (_id, def) => {
         return tick / 60;
       },
       input,
+      setWind: (v) => expect(v.every(Number.isFinite)).toBe(true),
       setBodyVelocity: (i, v, w) => {
         body(i);
         expect([...v, ...(w ?? [])].every(Number.isFinite)).toBe(true);
@@ -185,7 +186,7 @@ describe('input', () => {
       },
     };
     const nothing = (): void => {};
-    build(def.id).update?.({ time: 0, tick: 0, input, setBodyVelocity: nothing, setMotorSpeed: nothing, spawn: nothing, field: nothing });
+    build(def.id).update?.({ time: 0, tick: 0, input, setBodyVelocity: nothing, setMotorSpeed: nothing, spawn: nothing, field: nothing, setWind: nothing });
     expect([...read].sort()).toEqual([...(def.keys ?? [])].sort());
   });
 });
@@ -195,7 +196,7 @@ describe('figure set-ups', () => {
     const scene = build('flag');
     const vertices = scene.bodies.filter((_, i) => isParticle(scene, i));
     expect(vertices).toHaveLength(1500);
-    expect(scene.springs.length).toBeGreaterThan(5800);
+    expect(scene.springs.length).toBeGreaterThan(5700);
     expect(scene.springs.length).toBeLessThan(6200);
     const segments = scene.bodies.filter((b, i) => isDynamic(scene, i) && !isParticle(scene, i) && b.pos[0] === 0);
     expect(segments).toHaveLength(20);

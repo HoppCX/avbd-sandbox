@@ -26,7 +26,7 @@ export class ColoringPass {
     ]);
     const sortLayout = computeLayout(device, 'coloring.group', ['uniform', 'rw', 'read', 'rw', 'rw']);
     const make = (module: string, entryPoint: string, layout: GPUBindGroupLayout): Kernel =>
-      kernel(device, { label: `${module}.${entryPoint}`, code: wgsl(module), entryPoint, layouts: [layout] });
+      kernel(device, { label: `${module}.${entryPoint}`, code: wgsl(module), entryPoint, layouts: [layout], defines: module === 'coloring' ? buffers.meshDefines : {} });
     const kernels = {
       begin: make('coloring', 'begin', graphLayout), repair: make('coloring', 'repair', graphLayout), classify: make('coloring', 'classify', graphLayout),
       ranges: make('coloring_group', 'ranges', sortLayout), group: make('coloring_group', 'group', sortLayout),

@@ -1,10 +1,11 @@
-import type { AngularMode, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import type { AngularMode, BendDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { determinant, fromColumns, inverse } from '../math/mat3.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import { length, sub } from '../math/vec.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { DEFAULT_PARAMS, NUMERICS } from '../sim/defaults.ts';
+import { Air } from './air.ts';
 import { Bodies, DYNAMIC, KINEMATIC, PARTICLE } from './bodies.ts';
 import { C0, CONTACT_STRIDE, ContactSystem, ERR, KN, KT, LAMBDA, RA, RB, STICK, type Manifold } from './contacts.ts';
 import { gyroscopicStep } from './gyro.ts';
@@ -147,6 +148,7 @@ export interface RowInfo {
 const ADJ_JOINT = 0;
 const ADJ_SPRING = 1;
 const ADJ_TET = 2;
+const ADJ_BEND = 3;
 const TAG = 4;
 
 /** Mask of a colour, empty for -1 (no colour yet). */
@@ -183,13 +185,15 @@ export class CpuWorld {
   private joints: JointState[];
   private readonly springs: SpringState[];
   private readonly tets: TetState[];
+  private readonly bends: readonly BendDesc[];
+  private readonly air: Air | null;
   /** Bodies the solver moves, in visiting order. */
   private readonly order: Int32Array;
   private readonly priority: Int32Array;
   private readonly color: Int32Array;
   private colorTotal = 1;
 
-  // CSR adjacency: joints, springs and tets change only with weld(); contacts are rebuilt every substep.
+  // CSR adjacency: joints, springs, tets and bends change only with weld(); contacts are rebuilt every substep.
   private fixedStart!: Int32Array;
   private fixedItems!: Int32Array;
   private readonly touchStart: Int32Array;
@@ -258,7 +262,7 @@ export class CpuWorld {
     this.colored = options.order === 'color';
     this.stiffnessUnit = options.stiffnessUnit ?? null;
     this.bodies = new Bodies(scene, precision);
-    this.contacts = new ContactSystem(scene, this.bodies, precision, true);
+    this.contacts = new ContactSystem(scene, this.bodies, precision, true, (spring) => this.springs[spring].broken);
     const n = this.bodies.count;
     this.yx = realArray(precision, 3 * n);
     this.yr = realArray(precision, 3 * n);
@@ -280,6 +284,9 @@ export class CpuWorld {
       const state = makeTet(t, scene, precision);
       if (state) this.tets.push(state);
     }
+
+    this.bends = scene.bends ?? [];
+    this.air = Air.of(scene, this.bodies, this.springs);
 
     this.weigh();
 
@@ -307,6 +314,7 @@ export class CpuWorld {
         visit(s.b, i * TAG + ADJ_SPRING);
       });
       this.tets.forEach((t, i) => t.v.forEach((v) => visit(v, i * TAG + ADJ_TET)));
+      this.bends.forEach((b, i) => b.bodies.forEach((v, c) => { if (b.weights[c] !== 0) visit(v, i * TAG + ADJ_BEND); }));
     };
     link((body) => this.fixedStart[body + 1]++);
     for (let i = 0; i < n; i++) this.fixedStart[i + 1] += this.fixedStart[i];
@@ -398,6 +406,7 @@ export class CpuWorld {
   /** Advances one tick of params.dt. */
   step(): void {
     const { dt, substeps } = this.params;
+    this.air?.carry(this.params.wind, dt);
     for (let s = 0; s < substeps; s++) this.substep(dt / substeps);
     this.time += dt;
     this.tick++;
@@ -409,6 +418,7 @@ export class CpuWorld {
   private substep(h: number): void {
     const p = this.params;
     this.h = h;
+    this.air?.blow(p, h, this.tick * p.dt);
     this.contacts.update(h, Math.hypot(...p.gravity), p.contactSlop, p.frictionScale);
     this.buildTouchList();
     if (this.colored) this.colorBodies();
@@ -439,19 +449,25 @@ export class CpuWorld {
     const start = this.touchStart;
     const n = this.bodies.count;
     start.fill(0);
+    let total = 0;
     for (let i = 0; i < count; i++) {
-      start[manifolds[i].bodyA + 1]++;
-      start[manifolds[i].bodyB + 1]++;
+      const m = manifolds[i];
+      start[m.bodyA + 1]++;
+      if (m.triangle < 0) start[m.bodyB + 1]++;
+      else for (const v of m.corners) start[v + 1]++;
+      total += m.triangle < 0 ? 2 : 4;
     }
     for (let i = 0; i < n; i++) start[i + 1] += start[i];
-    if (this.touchItems.length < 2 * count) this.touchItems = new Int32Array(4 * count);
+    if (this.touchItems.length < total) this.touchItems = new Int32Array(2 * total);
     // Filling backwards from the end of each range turns the offsets into start offsets again.
     for (let i = count - 1; i >= 0; i--) {
-      this.touchItems[--start[manifolds[i].bodyA + 1]] = i;
-      this.touchItems[--start[manifolds[i].bodyB + 1]] = i;
+      const m = manifolds[i];
+      this.touchItems[--start[m.bodyA + 1]] = i;
+      if (m.triangle < 0) this.touchItems[--start[m.bodyB + 1]] = i;
+      else for (const v of m.corners) this.touchItems[--start[v + 1]] = i;
     }
     for (let i = 0; i < n; i++) start[i] = start[i + 1];
-    start[n] = 2 * count;
+    start[n] = total;
   }
 
   /** Greedy colouring by hashed priority: the fixed point of the parallel scheme described in docs/ARCHITECTURE.md. */
@@ -464,13 +480,19 @@ export class CpuWorld {
       let used = 0;
       for (let k = touchStart[i]; k < touchStart[i + 1]; k++) {
         const m = manifolds[touchItems[k]];
-        used |= colorBit(color[m.bodyA === i ? m.bodyB : m.bodyA]);
+        if (m.triangle < 0) used |= colorBit(color[m.bodyA === i ? m.bodyB : m.bodyA]);
+        else {
+          if (m.bodyA !== i) used |= colorBit(color[m.bodyA]);
+          for (const v of m.corners) if (v !== i) used |= colorBit(color[v]);
+        }
       }
       for (let k = fixedStart[i]; k < fixedStart[i + 1]; k++) {
         const index = Math.floor(fixedItems[k] / TAG);
         const tag = fixedItems[k] % TAG;
         if (tag === ADJ_TET) for (const v of this.tets[index].v) used |= colorBit(color[v]);
-        else {
+        else if (tag === ADJ_BEND) {
+          if (this.isWhole(this.bends[index])) for (const v of this.bends[index].bodies) used |= colorBit(color[v]);
+        } else {
           const link = tag === ADJ_JOINT ? this.joints[index] : this.springs[index];
           if (!link.broken) used |= colorBit(color[link.a === i ? link.b : link.a]);
         }
@@ -669,7 +691,8 @@ export class CpuWorld {
       // The error so far, before a winch moves on: what it pulls in from now on has to come at once, like the turn of a motor.
       s.c0 = this.evalSpring(s);
       s.rest = Math.max(0, s.rest + s.reel * h);
-      if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, this.stiffnessUnit ?? s.massScale, s.desc.stiffness);
+      if (s.desc.firm) s.k = s.desc.stiffness;
+      else if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, this.stiffnessUnit ?? s.massScale, s.desc.stiffness);
       else {
         s.meanForce += (Math.abs(s.lambda) - s.meanForce) * settle;
         const unit = s.massScale + heldMass(s.mass, s.meanForce) / (h * h);
@@ -746,7 +769,8 @@ export class CpuWorld {
         const tag = item % TAG;
         if (tag === ADJ_JOINT) this.addJoint(this.joints[index], i, rigid);
         else if (tag === ADJ_SPRING) this.addSpring(this.springs[index], i, rigid);
-        else this.addTet(this.tets[index], i);
+        else if (tag === ADJ_TET) this.addTet(this.tets[index], i);
+        else this.addBend(this.bends[index], i);
       }
       if (this.grabbed?.body === i) this.addGrab(this.grabbed, rigid);
       if (rigid) changeTurn(H, f, J);
@@ -884,9 +908,20 @@ export class CpuWorld {
     const bx = c[o + RB];
     const by = c[o + RB + 1];
     const bz = c[o + RB + 2];
-    const ux = dx[a] - dx[b] + (dr[a + 1] * az - dr[a + 2] * ay) - (dr[b + 1] * bz - dr[b + 2] * by);
-    const uy = dx[a + 1] - dx[b + 1] + (dr[a + 2] * ax - dr[a] * az) - (dr[b + 2] * bx - dr[b] * bz);
-    const uz = dx[a + 2] - dx[b + 2] + (dr[a] * ay - dr[a + 1] * ax) - (dr[b] * by - dr[b + 1] * bx);
+    let ux = dx[a] + (dr[a + 1] * az - dr[a + 2] * ay);
+    let uy = dx[a + 1] + (dr[a + 2] * ax - dr[a] * az);
+    let uz = dx[a + 2] + (dr[a] * ay - dr[a + 1] * ax);
+    if (m.triangle < 0) {
+      ux -= dx[b] + (dr[b + 1] * bz - dr[b + 2] * by);
+      uy -= dx[b + 1] + (dr[b + 2] * bx - dr[b] * bz);
+      uz -= dx[b + 2] + (dr[b] * by - dr[b + 1] * bx);
+    } else {
+      // A point of a triangle moves with its corners, each by its weight.
+      const p = 3 * m.corners[0], q = 3 * m.corners[1], r = 3 * m.corners[2];
+      ux -= bx * dx[p] + by * dx[q] + bz * dx[r];
+      uy -= bx * dx[p + 1] + by * dx[q + 1] + bz * dx[r + 1];
+      uz -= bx * dx[p + 2] + by * dx[q + 2] + bz * dx[r + 2];
+    }
     // Errors inside the slop band are regularised like penetration; only a real gap may close within one step. What an impact has left beyond
     // the depth of any contact at rest is repaired as fast as the errors of other constraints, within reason.
     const gap = c[o + C0];
@@ -922,17 +957,21 @@ export class CpuWorld {
     const avbd = this.params.method === 'avbd';
     const rescale = this.params.stiffnessRescaling;
     const { c, basis: e } = m;
-    const side = m.bodyA === i ? 1 : -1;
-    const arm = side > 0 ? RA : RB;
+    const isA = m.bodyA === i;
+    // The corner of a triangle takes its weight's share of the force, and has no arm.
+    const corner = isA || m.triangle < 0 ? -1 : m.corners[0] === i ? 0 : m.corners[1] === i ? 1 : 2;
+    const arm = isA ? RA : RB;
     const C = this.contactC;
     for (let k = 0; k < m.count; k++) {
       const o = k * CONTACT_STRIDE;
       this.evalContact(m, o, avbd ? this.contactAlpha : 0);
       const ln = avbd ? c[o + LAMBDA] : 0;
       const plus = Math.min(c[o + KN] * C[0] + ln, NUMERICS.lambdaMax);
-      const rx = c[o + arm] * side;
-      const ry = c[o + arm + 1] * side;
-      const rz = c[o + arm + 2] * side;
+      const side = isA ? 1 : corner < 0 ? -1 : -c[o + RB + corner];
+      if (side === 0) continue;
+      const rx = corner < 0 ? c[o + arm] * side : 0;
+      const ry = corner < 0 ? c[o + arm + 1] * side : 0;
+      const rz = corner < 0 ? c[o + arm + 2] * side : 0;
       if (plus <= 0 && ln === 0) {
         const ahead = C[0] + this.approach(
           side * e[0], side * e[1], side * e[2], ry * e[2] - rz * e[1], rz * e[0] - rx * e[2], rx * e[1] - ry * e[0],
@@ -1239,6 +1278,30 @@ export class CpuWorld {
     H[12] += eta * (gg * (F[6] * F[0] + F[7] * F[1] + F[8] * F[2]) + sz * sx) + kd * jz * jx;
     H[13] += eta * (gg * (F[6] * F[3] + F[7] * F[4] + F[8] * F[5]) + sz * sy) + kd * jz * jy;
     H[14] += eta * (gg * (F[6] * F[6] + F[7] * F[7] + F[8] * F[8]) + sz * sz) + kd * jz * jz;
+  }
+
+  /** None of the springs that a bend element lies on is broken. */
+  private isWhole(b: BendDesc): boolean { return !b.springs.some((s) => this.springs[s]?.broken); }
+
+  /** E = k/2 |s|^2 + k d/2h |s - s^t|^2 with s = sum w_i x_i. Quadratic, so the block is exact and the step cannot overshoot. */
+  private addBend(b: BendDesc, i: number): void {
+    if (!this.isWhole(b)) return;
+    const { bodies, weights, stiffness } = b;
+    const { f, H, dx } = this;
+    const { xt } = this.bodies;
+    const rate = (stiffness * b.damping) / this.h;
+    const own = weights[bodies.indexOf(i)];
+    const k = (stiffness + rate) * own * own;
+    for (let r = 0; r < 3; r++) {
+      let before = 0;
+      let change = 0;
+      for (let c = 0; c < 4; c++) {
+        before += weights[c] * xt[3 * bodies[c] + r];
+        change += weights[c] * dx[3 * bodies[c] + r];
+      }
+      f[r] -= own * (stiffness * (before + change) + rate * change);
+      H[7 * r] += k;
+    }
   }
 
   private addGrab(g: Grab, rigid: boolean): void {

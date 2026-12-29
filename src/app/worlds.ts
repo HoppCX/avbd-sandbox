@@ -251,6 +251,7 @@ export class Worlds {
       id: `${MINE_KEY}-${id}`, title: world.title || 'Untitled world', category: 'own', figure: 'Your plate', still: world.still,
       caption: from ? `Saved from \u201c${from.title}\u201d, with ${size}.` : `A world of ${size}, built on this page.`,
       hint: 'Pause to go on building. Reset brings it back as you last built it. It stays in this browser, and the index has it.',
+      ...(from?.late && { late: from.late }),
       build: () => {
         const { origin, scene } = world;
         if (!origin || !from) return scene;

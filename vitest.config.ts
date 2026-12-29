@@ -28,11 +28,12 @@ export default defineConfig({
   test: {
     sequence: { sequencer: ByDuration },
     projects: [
-      { test: { name: 'unit', environment: 'node', include: ['tests/unit/**/*.test.ts', 'tests/play/**/*.test.ts'], testTimeout: 60_000 } },
+      { test: { name: 'unit', environment: 'node', include: ['tests/unit/**/*.test.ts', 'tests/play/**/*.test.ts'], setupFiles: ['tests/setup.ts'], testTimeout: 60_000 } },
       {
         test: {
           name: 'gpu',
           include: ['tests/gpu/**/*.test.ts'],
+          setupFiles: ['tests/setup.ts'],
           testTimeout: 180_000,
           hookTimeout: 60_000,
           fileParallelism: false,

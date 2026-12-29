@@ -1,6 +1,6 @@
 // A sheet stretched in a frame, catching a shower of rigid bodies.
 
-import { SceneBuilder } from '../builder.ts';
+import { SceneBuilder, clothBending } from '../builder.ts';
 import type { SceneDef, Vec3 } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
@@ -36,11 +36,13 @@ export const trampoline: SceneDef = {
       nx: GRID,
       ny: GRID,
       mass: 10,
-      radius: 0.55 * step,
-      stretch: 9000,
-      shear: 3000,
-      bend: 0,
+      radius: 0.006,
+      stretch: 20_000,
+      shear: 7000,
+      ...clothBending(0.02, step),
+      bendDamping: 0.02,
       damping: 0.2,
+      solid: true,
       material: sheet,
       friction: 0.6,
       pin: (i, j) => i === 0 || j === 0 || i === GRID - 1 || j === GRID - 1,
@@ -92,6 +94,8 @@ export const trampoline: SceneDef = {
       });
     }));
 
+    // Longer steps hand on the pull too slowly from thread to thread, and the sheet gives way to the floor.
+    b.params({ substeps: 2, iterations: 8 });
     b.camera({ target: [0, 1.6, 0], distance: 10, yaw: 0.6, pitch: 0.4 });
     return b.build();
   },

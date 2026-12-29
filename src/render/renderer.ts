@@ -23,8 +23,8 @@ import { CASCADES, type CameraFrame, cameraFrame, fitCascades, internalSize } fr
 import { OverlayStage } from './overlay.ts';
 import type { Call, ParticleStage } from './particles.ts';
 import {
-  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, scenePipelines, sceneSources, shadowPipelines,
-  type PassPipelines, type SceneLayouts, type ScenePipelines,
+  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, piecePipelines, scenePipelines, sceneSources, shadowPipelines,
+  type PassPipelines, type PiecePipelines, type SceneLayouts, type ScenePipelines,
 } from './pipelines.ts';
 import { PostStage } from './post.ts';
 import { SplitStage, splitParts, type Part, type Split, type Strip } from './split.ts';
@@ -60,7 +60,7 @@ interface Stages {
 
 /** What a frame consists of, apart from the bodies: what was asked for, less what is still being compiled. */
 /** `gathers`: the light between neighbours, which traced lighting takes from the raster path. */
-interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; gathers: boolean; bloom: boolean; springs: boolean; surfaces: boolean }
+interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; gathers: boolean; bloom: boolean; springs: boolean; surfaces: boolean; pieces: boolean }
 
 /** What a scene has besides solid bodies. */
 export interface Contents { springs: boolean; surfaces: boolean }
@@ -134,6 +134,8 @@ export class Renderer {
   private awaited: Pending[] = [];
   /** The frame being recorded has cloths and skins in it. */
   private withSurfaces = false;
+  /** For torn cloth. Made for the first world with cloth. */
+  private pieces: PiecePipelines | null = null;
   /** Compiling the traced lighting has failed. */
   private untraceable = false;
   private destroyed = false;
@@ -177,7 +179,7 @@ export class Renderer {
     const visibility = VisibilityStage.create(device, frameBuffer), source = RasterSource.create(device, frameBuffer);
     const layouts = {
       frame: frameLayout, instances: instances.drawLayout, slot: instances.slotLayout, visibility: visibility.sampleLayout,
-      surface: surfaces.drawLayout, sheet: surfaces.sheetLayout,
+      surface: surfaces.drawLayout, sheet: surfaces.sheetLayout, pieces: surfaces.pieceLayout,
     };
     const wgsl = sceneSources(device);
     return new Renderer(gpu, canvas, frameBuffer, palette, noMask, group(device, frameLayout, [frameBuffer]), {
@@ -368,10 +370,11 @@ export class Renderer {
     instances.encodeCulling(enc, counts.visuals, counts.springs, counts.particles, side === 0 ? this.timer?.begin() : undefined);
     if (this.withSurfaces) surfaces.encodeSkin(enc);
     traced?.encodeScene(enc);
-    this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, counts.ground, area?.work, traced?.keys);
-    this.encodeShadows(enc);
+    const pieces = plan.pieces ? this.pieces : null, cut = pieces?.scene[targets.samples] ?? null;
+    this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, cut && traced ? traced.piecePrepass(targets.samples) : cut?.depth ?? null, counts.ground, area?.work, traced?.keys);
+    this.encodeShadows(enc, pieces?.shadow ?? null);
     visibility.encode(enc, traced, source, targets.samples, plan);
-    this.encodeLit(enc, targets, scene, counts.ground, area);
+    this.encodeLit(enc, targets, scene, cut?.lit ?? null, counts.ground, area);
     counts.particles?.encodePlaces(enc, this.shadows?.all ?? null);
     counts.particles?.draw(enc, targets.scene, targets.width, targets.height, visibility.sample);
     if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets, targets.mask, scene, area);
@@ -451,6 +454,17 @@ export class Renderer {
     return false;
   }
 
+  /** Whether torn cloth can be drawn. Nobody waits for it, and nothing goes behind it in the queue. */
+  private hasPieces(samples: 1 | 4, traced: boolean): boolean {
+    this.pieces ??= piecePipelines(this.gpu.device, this.layouts);
+    const { shadow, scene } = this.pieces, list = [
+      ...this.stages.surfaces.tearNeeds(), shadow, ...Object.values(scene[samples]), ...(traced && this.traced ? this.traced.pieceNeeds(samples) : []),
+    ];
+    if (areCompiled(list)) return true;
+    this.awaited.push(...list);
+    return false;
+  }
+
   private plan({ view, ...input }: FrameInput, traced: boolean): Plan | null {
     this.awaited = [];
     const wanted = view.antialias ? 4 : 1, other = view.antialias ? 1 : 4;
@@ -458,12 +472,14 @@ export class Renderer {
     if (samples === null) return null;
     this.has(this.stages.overlay.needs({ view, ...input }));
     const contents = contentsOf(this.world);
+    const surfaces = contents.surfaces && this.has(this.surfaceNeeds(samples));
     const gathers = view.ambientOcclusion && this.has(this.occlusionNeeds());
     return {
       samples, gathers, bloom: view.bloom && this.has(this.stages.post.bloomNeeds()),
       // Rays need nothing of the raster path, which is asked for once they are gone.
       shadows: view.shadows && (traced || this.has(this.shadowNeeds())), ambientOcclusion: view.ambientOcclusion && (traced || gathers),
-      springs: contents.springs && this.has(this.stages.instances.springNeeds()), surfaces: contents.surfaces && this.has(this.surfaceNeeds(samples)),
+      springs: contents.springs && this.has(this.stages.instances.springNeeds()), surfaces,
+      pieces: surfaces && this.world!.surfaces.some((s) => s.tearSprings) && this.hasPieces(samples, traced),
     };
   }
 
@@ -596,29 +612,29 @@ export class Renderer {
     this.stages.source.setShadowMap(this.shadows?.map ?? null);
   }
 
-  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], ground: boolean, strip?: Strip, keys?: GPUTextureView): void {
+  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], pieces: Drawing | null, ground: boolean, strip?: Strip, keys?: GPUTextureView): void {
     const pass = enc.beginRenderPass({
       label: 'depth', colorAttachments: keys ? [{ view: keys, loadOp: 'clear', storeOp: 'store' }] : [],
       depthStencilAttachment: { view: targets.depth, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
     if (strip) pass.setScissorRect(strip.x, 0, strip.width, targets.height);
-    this.drawScene(pass, VIEW_CAMERA, pipelines);
+    this.drawScene(pass, VIEW_CAMERA, pipelines, pieces);
     if (ground) this.drawFlat(pass, pipelines.ground, GROUND_VERTICES);
     pass.end();
   }
 
-  private encodeShadows(enc: GPUCommandEncoder): void {
+  private encodeShadows(enc: GPUCommandEncoder, pieces: Drawing | null): void {
     this.shadows?.cascades.forEach((view, i) => {
       const pass = enc.beginRenderPass({
         label: `cascade ${i}`, colorAttachments: [],
         depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
       });
-      this.drawScene(pass, VIEW_CASCADE0 + i, this.stages.shadow);
+      this.drawScene(pass, VIEW_CASCADE0 + i, this.stages.shadow, pieces);
       pass.end();
     });
   }
 
-  private encodeLit(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, ground: boolean, area: Area | null): void {
+  private encodeLit(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, pieces: Drawing | null, ground: boolean, area: Area | null): void {
     const pass = enc.beginRenderPass({
       label: 'lit',
       colorAttachments: [attachment(targets.color, targets.scene, area, true)],
@@ -628,7 +644,7 @@ export class Renderer {
     pass.setBindGroup(2, this.stages.visibility.sample);
     this.drawFlat(pass, scene.lit.backdrop, 3);
     if (ground) this.drawFlat(pass, scene.lit.ground, GROUND_VERTICES);
-    this.drawScene(pass, VIEW_CAMERA, scene.lit);
+    this.drawScene(pass, VIEW_CAMERA, scene.lit, pieces);
     pass.end();
   }
 
@@ -639,10 +655,10 @@ export class Renderer {
     pass.end();
   }
 
-  private drawScene(pass: GPURenderPassEncoder, view: number, pipelines: PassPipelines): void {
+  private drawScene(pass: GPURenderPassEncoder, view: number, pipelines: PassPipelines, pieces: Drawing | null): void {
     const { instances, surfaces, visibility } = this.stages;
     instances.draw(pass, view, pipelines);
-    if (this.withSurfaces) surfaces.draw(pass, view, pipelines.surface, instances.slots, visibility.sample);
+    if (this.withSurfaces) surfaces.draw(pass, view, pipelines.surface, pieces, instances.slots, visibility.sample);
   }
 
   private drawFlat(pass: GPURenderPassEncoder, { pipeline }: Drawing, vertices: number): void {

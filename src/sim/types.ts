@@ -48,6 +48,8 @@ export interface RenderSurface {
   /** Three spring indices per triangle, or null. */
   readonly tearSprings: GPUBuffer | null;
   readonly uvs: GPUBuffer | null;
+  /** SurfaceDesc.size: metres that the UVs 0..1 span. */
+  readonly size?: readonly [number, number] | undefined;
   readonly material: number;
   readonly doubleSided: boolean;
 }
@@ -190,7 +192,7 @@ export interface Past {
 }
 
 /** A whole world at one moment. Everything stands in the slot in which the world has it; src/scene/serial-freeze.ts makes a scene of it. */
-export interface Snapshot extends Readonly<Pick<SceneDesc, 'colliders' | 'visuals' | 'materials' | 'tets' | 'surfaces' | 'follow' | 'spawnHeadroom'>> {
+export interface Snapshot extends Readonly<Pick<SceneDesc, 'colliders' | 'visuals' | 'materials' | 'tets' | 'bends' | 'surfaces' | 'follow' | 'spawnHeadroom'>> {
   /** As they were made: poses and velocities are only those of the beginning. */
   readonly bodies: readonly BodyDesc[];
   readonly removed: ReadonlySet<number>;
@@ -262,6 +264,8 @@ export interface SimWorld {
   setMotorSpeed(joint: number, speed: number): void;
   /** Lengthens a rope or a rod at this speed, m/s, or shortens it. */
   setReelSpeed?(spring: number, speed: number): void;
+  /** SolverParams.wind from now on, as a deed of the scene's script: unlike setParams() it is undone when the world goes back to before it. */
+  setWind?(wind: Vec3): void;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
   /**
    * Who wants to know about impacts: the picture, which reads render.impacts, or the processor, which calls takeImpacts. The world looks for none until

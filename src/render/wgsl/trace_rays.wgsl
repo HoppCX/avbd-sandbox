@@ -47,7 +47,7 @@ fn rayLeaf(i: u32) -> u32 {
 fn rayCollider(source: u32) -> Collider {
   let r = drawn[source];
   let round = r.kind != MESH_BOX;
-  return Collider(vec4f(r.a, select(0.0, r.c.x, round)), rotationOf(r), vec4f(r.c, 0.0), 0u, r.kind, 0u, 0u, vec2f(0.0), 0u, 0u);
+  return Collider(vec4f(r.a, select(0.0, r.c.x, round)), rotationOf(r), vec4f(r.c, 0.0), 0u, r.kind, 0u, 0u, vec2f(0.0), vec2f(0.0));
 }
 /// Records are in world space already.
 fn rayPose(body: u32) -> Pose { return Pose(vec4f(0.0), vec4f(0.0, 0.0, 0.0, 1.0)); }
@@ -114,14 +114,17 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let at = vec2u(job.x, job.x >> 13u) & vec2u(0x1fffu);
   let sunRays = (job.x >> 26u) & 7u;
   let skyRays = job.x >> 29u;
-  let source = job.y;
+  let shown = job.y;
+  let source = shown & RECORD_MASK;
 
   let z = textureLoad(depth, at, 0).r;
-  let middle = seenAt(source, worldAt(pixelNdc(vec2f(at) + frame.depthSample.xy), z));
+  let middle = seenAt(shown, worldAt(pixelNdc(vec2f(at) + frame.depthSample.xy), z));
   // Only as much as rounding needs: a larger step would carry the origin across the gap between two stacked bodies, into the upper one.
-  let clear = 2e-6 * z + 1e-5;
+  var clear = 2e-6 * z + 1e-5;
+  // The plane of a piece passes near the records of its neighbours, not through them.
+  if (shown != source) { clear += 0.03 * distance(drawn[source].a, drawn[source].b); }
   let kind = kindOf(drawn[source]);
-  let bent = source != trace.empty && isTriangle(kind);
+  let bent = shown == source && source != trace.empty && isTriangle(kind);
   own = select(NONE, source, source != trace.empty && kind != MESH_TORUS && kind != MESH_COIL);
   motion = 0.0;
   var out = vec4f(-1.0, -1.0, 0.0, 0.0);
@@ -133,7 +136,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
     var distances = 0.0;
     for (var s = 0u; s < sunRays; s++) {
       let index = trace.frameIndex + s * 97u;
-      let start = spread(source, middle, z, at, index);
+      let start = spread(shown, middle, z, at, index);
       // Always from the side that faces the light: thin cloth passes on what falls on its back, and solids shade the rest anyway.
       let side = select(-start.facet, start.facet, dot(start.facet, l) >= 0.0);
       var o = start.p;
@@ -156,7 +159,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
     var open = 0.0;
     for (var s = 0u; s < skyRays; s++) {
       let index = trace.frameIndex + s * 97u;
-      let start = spread(source, middle, z, at, index);
+      let start = spread(shown, middle, z, at, index);
       let o = start.p + start.facet * clear;
       let up = basisOf(start.n);
       let u = sample3(at, index);

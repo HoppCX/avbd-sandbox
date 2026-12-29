@@ -20,6 +20,7 @@ export interface SceneLayouts {
   visibility: GPUBindGroupLayout;
   surface: GPUBindGroupLayout;
   sheet: GPUBindGroupLayout;
+  pieces: GPUBindGroupLayout;
 }
 
 export interface PassPipelines extends InstancePipelines { surface: Drawing }
@@ -45,6 +46,7 @@ function builder(device: GPUDevice, layouts: SceneLayouts) {
     instanceDepth: layout(layouts.instances, layouts.slot),
     instanceLit: layout(layouts.instances, layouts.slot, layouts.visibility),
     surface: layout(layouts.surface, layouts.slot, layouts.visibility, layouts.sheet),
+    pieces: layout(layouts.surface, layouts.slot, layouts.visibility, layouts.pieces),
     ground: layout(layouts.frame, layouts.slot, layouts.visibility),
   };
 }
@@ -61,15 +63,31 @@ function stage(device: GPUDevice, source: Source, layout: GPUPipelineLayout, { e
   }), rank);
 }
 
+const SHADOW = { depthStencil: { format: DEPTH_FORMAT, depthCompare: 'less', depthWriteEnabled: true } } as const;
+const prepass = (samples: number) => ({ multisample: { count: samples }, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater', depthWriteEnabled: true } }) as const;
+const shading = (samples: number) => ({ multisample: { count: samples }, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater-equal', depthWriteEnabled: false } }) as const;
+
 /** Depth-only pipelines for the shadow cascades: ordinary depth, smaller is nearer to the light. */
 export function shadowPipelines(device: GPUDevice, layouts: SceneLayouts, m: SceneSources): PassPipelines {
-  const b = builder(device, layouts);
-  const rest = { depthStencil: { format: DEPTH_FORMAT, depthCompare: 'less', depthWriteEnabled: true } } as const;
+  const b = builder(device, layouts), rest = SHADOW;
   return {
     box: stage(device, m.instance, b.instanceDepth, { entry: 'boxDepth' }, rest),
     mesh: stage(device, m.instance, b.instanceDepth, { entry: 'meshDepth', mesh: true }, rest),
     surface: stage(device, m.surface, b.surface, { entry: 'surfaceDepth' }, rest),
   };
+}
+
+/** For the pieces of torn cloth, by pass and sample count. */
+export interface PiecePipelines { shadow: Drawing; scene: Record<1 | 4, { depth: Drawing; lit: Drawing }> }
+
+/** Only for worlds with cloth, and in the background: no cloth is torn when it comes up. */
+export function piecePipelines(device: GPUDevice, layouts: SceneLayouts): PiecePipelines {
+  const source = new Source(device, 'pieces', renderWgsl('surface_pieces')), { pieces } = builder(device, layouts);
+  const scene = (samples: number, rank: number): { depth: Drawing; lit: Drawing } => ({
+    depth: stage(device, source, pieces, { entry: 'pieceDepth' }, prepass(samples), rank),
+    lit: stage(device, source, pieces, { entry: 'pieceLit', fragment: 'lit' }, shading(samples), rank),
+  });
+  return { shadow: stage(device, source, pieces, { entry: 'pieceDepth' }, SHADOW), scene: { 1: scene(1, 3), 4: scene(4, 1) } };
 }
 
 /** A depth prepass that also writes which object each pixel shows. Only the traced lighting mode asks for it. */
@@ -79,7 +97,7 @@ export async function taggedPipelines(device: GPUDevice, layouts: SceneLayouts, 
   const surface = new Source(device, 'tagged surface', renderWgsl('trace_prepass_surface'));
   const ground = new Source(device, 'tagged ground', renderWgsl('trace_prepass_ground'));
   const tag = { fragment: 'tag', format: KEY_FORMAT };
-  const rest = { multisample: { count: samples }, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater', depthWriteEnabled: true } } as const;
+  const rest = prepass(samples);
   const made = {
     box: stage(device, instance, b.instanceDepth, { entry: 'boxTagged', ...tag }, rest),
     mesh: stage(device, instance, b.instanceDepth, { entry: 'meshTagged', mesh: true, ...tag }, rest),
@@ -90,12 +108,17 @@ export async function taggedPipelines(device: GPUDevice, layouts: SceneLayouts, 
   return made;
 }
 
+/** The same for the pieces of torn cloth, by sample count. */
+export function taggedPieces(device: GPUDevice, layouts: SceneLayouts): Record<1 | 4, Drawing> {
+  const source = new Source(device, 'tagged pieces', renderWgsl('trace_prepass_pieces')), { pieces } = builder(device, layouts);
+  const made = (samples: number, rank: number): Drawing => stage(device, source, pieces, { entry: 'pieceTagged', fragment: 'tag', format: KEY_FORMAT }, prepass(samples), rank);
+  return { 1: made(1, 3), 4: made(4, 1) };
+}
+
 /** Camera pipelines. The prepass writes reversed depth; the lit pass only shades fragments that won it. */
 export function scenePipelines(device: GPUDevice, layouts: SceneLayouts, m: SceneSources, samples: number): ScenePipelines {
   const b = builder(device, layouts);
-  const multisample = { count: samples };
-  const write = { multisample, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater', depthWriteEnabled: true } } as const;
-  const equal = { multisample, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater-equal', depthWriteEnabled: false } } as const;
+  const multisample = { count: samples }, write = prepass(samples), equal = shading(samples);
   // Hardly anybody turns antialiasing off.
   const rank = samples > 1 ? 1 : 3;
   const mask = { fragment: 'mask', format: MASK_FORMAT };

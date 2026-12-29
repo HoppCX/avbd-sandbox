@@ -1,5 +1,6 @@
 // How many bodies a scene opens with, where the scene leaves that open: as many as the graphics card moves with ease.
 import type { GpuContext } from '../gpu/device.ts';
+import { isHere } from '../scene/late.ts';
 import { pile } from '../scene/scenes/pile.ts';
 import type { SceneDef, SceneOption, SolverParams } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
@@ -91,7 +92,7 @@ export class Sizer {
 
   /** The value for `option` that suits the card, null when that is not known. `picture`: GPU milliseconds that a picture takes. `worlds`: how often the scene is solved. */
   choose(def: SceneDef, option: SceneOption, picture: number, worlds = 1): number | null {
-    if (this.unit === null || option.auto === undefined) return null;
+    if (this.unit === null || option.auto === undefined || !isHere(def)) return null;
     // The smallest version tells how the solver is set and what is there besides the bodies that are counted.
     const least = def.build({ ...Object.fromEntries((def.options ?? []).map((o) => [o.id, o.value])), [option.id]: option.min });
     const others = Math.max(0, least.bodies.length - option.min);

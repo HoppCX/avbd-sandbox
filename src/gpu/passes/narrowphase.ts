@@ -3,6 +3,7 @@ import { bind, computeLayout, kernel, type BindingKind, type Kernel } from '../k
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { dispatchCounted, mostManifolds, mostPairs } from './dispatch.ts';
+import { MeshPass } from './mesh.ts';
 
 const GROUP = 64;
 const CONTACT_BINDINGS: readonly BindingKind[] = ['uniform', 'read', 'read', 'read', 'rw', 'read', 'read', 'rw'];
@@ -32,6 +33,7 @@ export class Narrowphase {
     private readonly hash: PerParity<GPUBindGroup>,
     private readonly pairs: PerParity<GPUBindGroup>,
     private readonly planes: PerParity<GPUBindGroup>,
+    private readonly mesh: MeshPass | null,
   ) {}
 
   static create(device: GPUDevice, buffers: WorldBuffers): Narrowphase {
@@ -62,17 +64,19 @@ export class Narrowphase {
       perParity((c) => bind(device, hashLayout, [b.params, b.manifolds[1 - c]!, b.hash, b.counters], 'narrowphase.hash')),
       perParity((c) => bind(device, pairLayout, [...shared(c), b.pairs], 'narrowphase.pairs')),
       perParity((c) => bind(device, planeLayout, [...shared(c), b.planes, b.adjacency], 'narrowphase.planes')),
+      buffers.caps.triangles > 0 ? MeshPass.create(device, buffers) : null,
     );
   }
 
   needs(): Kernel[] {
     const { plane, ...always } = this.kernels;
-    return [...Object.values(always), ...(this.buffers.paramWords.u[PARAMS.planeCount]! > 0 ? [plane] : [])];
+    return [...Object.values(always), ...(this.buffers.paramWords.u[PARAMS.planeCount]! > 0 ? [plane] : []), ...(this.mesh?.needs() ?? [])];
   }
 
   /** Writes `manifolds[current]`, reading last step's contacts from the other one. */
   encode(pass: GPUComputePassEncoder, current: 0 | 1): void {
     const { kernels, buffers } = this;
+    this.mesh?.encodePairs(pass);
     pass.setBindGroup(0, this.setup);
     pass.setPipeline(kernels.begin.pipeline);
     pass.dispatchWorkgroups(1);
@@ -95,6 +99,8 @@ export class Narrowphase {
       pass.setPipeline(kernels.plane.pipeline);
       pass.dispatchWorkgroups(Math.ceil(words[PARAMS.colliderCount]! / GROUP));
     }
+
+    this.mesh?.encodeContacts(pass, current);
 
     pass.setBindGroup(0, this.setup);
     pass.setPipeline(kernels.finish.pipeline);

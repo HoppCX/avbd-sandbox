@@ -57,7 +57,7 @@ export class Solver {
     const primalLayout = computeLayout(device, 'primal', ['uniform', 'rw', 'read', 'read', 'read', 'read', 'read', 'read', 'read']);
     const slotLayout = computeLayout(device, 'primal.slot', ['uniform-dynamic']);
     const copyLayout = computeLayout(device, 'primal.copy', ['rw', 'read']);
-    const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read']);
+    const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read', 'read']);
     const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw', 'rw', 'rw']);
 
     const dualKernels = (last: boolean): DualKernels => {
@@ -65,13 +65,13 @@ export class Solver {
       const link = (entryPoint: string): Kernel =>
         kernel(device, { label: `dual.${entryPoint}`, code: wgsl('dual_links'), entryPoint, layouts: [linkLayout], defines, constants });
       return {
-        contacts: kernel(device, { label: 'dual.contacts', code: wgsl('dual_contacts'), layouts: [contactLayout], defines, constants }),
+        contacts: kernel(device, { label: 'dual.contacts', code: wgsl('dual_contacts'), layouts: [contactLayout], defines: { ...defines, ...buffers.meshDefines }, constants }),
         joints: link('dualJoints'), springs: link('dualSprings'), tets: link('dualTets'),
       };
     };
 
     const primal = (links: boolean): Kernel =>
-      kernel(device, { label: links ? 'primal' : 'primal.contacts', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines, constants: { LINKS: links ? 1 : 0 } });
+      kernel(device, { label: links ? 'primal' : 'primal.contacts', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines: { ...defines, ...buffers.meshDefines }, constants: { LINKS: links ? 1 : 0 } });
 
     // One 256-byte slot { colour, stabilize } per colour, then the same again for the post-stabilisation sweep.
     const slots = device.createBuffer({ label: 'primal.slots', size: 2 * MAX_COLORS * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -84,7 +84,7 @@ export class Solver {
       buffers.adjacency, buffers.order,
     ], 'primal');
     const contactGroup = (slot: ManifoldSlot): GPUBindGroup => bind(device, contactLayout, [
-      buffers.params, buffers.counters, buffers.manifolds[slot], buffers.poses, buffers.bodies,
+      buffers.params, buffers.counters, buffers.manifolds[slot], buffers.poses, buffers.bodies, buffers.adjacency,
     ], 'dual.contacts');
     return new Solver(
       buffers, scan, AdjacencyPass.create(device, buffers, scan), ColoringPass.create(device, buffers), InitPass.create(device, buffers), FinishPass.create(device, buffers),
@@ -114,7 +114,7 @@ export class Solver {
 
   private primalNow(): Kernel {
     const { u } = this.buffers.paramWords;
-    return u[PARAMS.jointCount]! + u[PARAMS.springCount]! + u[PARAMS.tetCount]! > 0 ? this.primal.links : this.primal.contacts;
+    return u[PARAMS.jointCount]! + u[PARAMS.springCount]! + u[PARAMS.tetCount]! + u[PARAMS.bendCount]! > 0 ? this.primal.links : this.primal.contacts;
   }
 
   /** vec4f per body: speed, load / weight, solver colour (31 = Jacobi, -1 = not solved), constraint error in metres. */

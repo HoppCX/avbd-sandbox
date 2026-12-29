@@ -21,7 +21,7 @@ export class AdjacencyPass {
   static create(device: GPUDevice, buffers: WorldBuffers, scan: Scan): AdjacencyPass {
     const layout = computeLayout(device, 'adjacency', ['uniform', 'rw', 'rw', 'read', 'read', 'read']);
     const make = (entryPoint: string): Kernel =>
-      kernel(device, { label: `adjacency.${entryPoint}`, code: wgsl('adjacency'), entryPoint, layouts: [layout] });
+      kernel(device, { label: `adjacency.${entryPoint}`, code: wgsl('adjacency'), entryPoint, layouts: [layout], defines: buffers.meshDefines });
     const kernels = { clear: make('clear'), count: make('count'), fill: make('fill') };
     const cursor = device.createBuffer({ label: 'adjacency.cursor', size: Math.max(16, buffers.caps.bodies * 4), usage: GPUBufferUsage.STORAGE });
     const group = (slot: ManifoldSlot): GPUBindGroup => bind(device, layout, [
