@@ -4,6 +4,19 @@
 @group(0) @binding(1) var<uniform> trace: Trace;
 #import "render/trace_boxes"
 @group(0) @binding(5) var<storage, read> insts: array<Inst>;
+@group(0) @binding(6) var<storage, read> hulls: array<vec4f>;
+#import "render/hull_record"
+
+fn hullExtent(d: Drawn) -> Extent {
+  let h = hullRecord(d.c.x);
+  let r = qmat(rotationOf(d));
+  var e = Extent(vec3f(FAR), vec3f(-FAR));
+  for (var i = 0u; i < h.vertexCount; i++) {
+    let p = d.a + r * (hulls[h.vertices + i].xyz * d.c.z);
+    e = Extent(min(e.lo, p), max(e.hi, p));
+  }
+  return e;
+}
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {

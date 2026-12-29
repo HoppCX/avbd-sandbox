@@ -494,7 +494,7 @@ export class App {
         const scene = this.describe(request);
         plate = { ...DEFAULT_PARAMS, ...scene.params };
         // Asked for first, compiled first: the picture does not wait for the solver.
-        const drawable = renderer.prepare(state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
+        const drawable = renderer.prepare(state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0, hulls: scene.visuals.some((v) => v.shape.type === 'hull') });
         drawable.catch(() => {}); // heard below
         world = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
         await drawable;

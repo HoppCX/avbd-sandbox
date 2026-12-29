@@ -13,12 +13,13 @@
 // themselves off, and the queue stays empty.
 
 import './trace-modules.ts';
-import { createKernel } from '../gpu/kernel.ts';
+import type { Pending } from '../gpu/compile.ts';
+import { createKernel, kernel as background, type Kernel } from '../gpu/kernel.ts';
 import type { RenderWorld } from '../sim/types.ts';
-import { allocate, B, COMPUTE, group, groupLayout } from './gpu.ts';
+import { allocate, B, COMPUTE, group, groupLayout, type Drawing } from './gpu.ts';
 import type { CameraFrame } from './math.ts';
 import { renderWgsl } from './modules.ts';
-import { KEY_FORMAT, taggedPipelines, type SceneLayouts, type ScenePipelines } from './pipelines.ts';
+import { KEY_FORMAT, taggedHulls, taggedPipelines, type SceneLayouts, type ScenePipelines } from './pipelines.ts';
 import type { Skin } from './surfaces.ts';
 import { TF, createTraceStruct } from './trace-frame.ts';
 import { TraceScene } from './trace-scene.ts';
@@ -45,15 +46,17 @@ const scoutsPerBlock = (pixels: number): number => Math.min(4, Math.max(1, Math.
 type Parity = 0 | 1;
 type Kernels = Awaited<ReturnType<typeof createKernels>>;
 
+const RAYS = { COUNTER: 'u32', HULLS: 'false' };
+
 async function createKernels(device: GPUDevice) {
   const { uniform, read, rw, texture, uint, uintMs } = B, half4 = B.out('rgba16float');
   const reproject = (keys: typeof uint | typeof uintMs, label: string): GPUBindGroupLayout => groupLayout(device, label, COMPUTE,
-    [uniform, uniform, read, read, read, read, rw, rw, texture, keys, uint, texture, texture, B.out('rg32uint'), half4, half4, B.out('rgba8snorm')]);
+    [uniform, uniform, read, read, read, read, rw, rw, texture, keys, uint, texture, texture, B.out('rg32uint'), half4, half4, B.out('rgba8snorm'), read]);
   const layouts = {
     reproject: reproject(uint, 'trace reproject'),
     reprojectMs: reproject(uintMs, 'trace reproject ms'),
     args: groupLayout(device, 'trace args', COMPUTE, [uniform, rw]),
-    rays: groupLayout(device, 'trace rays', COMPUTE, [uniform, uniform, read, read, read, read, read, texture, half4]),
+    rays: groupLayout(device, 'trace rays', COMPUTE, [uniform, uniform, read, read, read, read, read, texture, half4, read]),
     accumulate: groupLayout(device, 'trace accumulate', COMPUTE, [uniform, uniform, uint, texture, texture, half4, half4]),
     tiles: groupLayout(device, 'trace tiles', COMPUTE, [texture, half4]),
     sun: groupLayout(device, 'trace sun filter', COMPUTE, [uniform, uniform, uint, texture, texture, texture, texture, half4]),
@@ -66,7 +69,8 @@ async function createKernels(device: GPUDevice) {
   const [reprojectOne, reprojectMs, args, rays, accumulate, tiles, sunPrepare, sun1, sun2, sun4, skyPool, sky1, sky2, sky4, compose] = await Promise.all([
     kernel('trace_reproject', layouts.reproject, 'main', 0, { KEY_TEXTURE: 'texture_2d<u32>', COUNTER: 'atomic<u32>' }),
     kernel('trace_reproject', layouts.reprojectMs, 'main', 0, { KEY_TEXTURE: 'texture_multisampled_2d<u32>', COUNTER: 'atomic<u32>' }),
-    kernel('trace_args', layouts.args, 'main', 0, { COUNTER: 'u32' }), kernel('trace_rays', layouts.rays, 'main', 0, { COUNTER: 'u32' }), kernel('trace_accumulate', layouts.accumulate), kernel('trace_tiles', layouts.tiles),
+    kernel('trace_args', layouts.args, 'main', 0, { COUNTER: 'u32' }), kernel('trace_rays', layouts.rays, 'main', 0, RAYS),
+    kernel('trace_accumulate', layouts.accumulate), kernel('trace_tiles', layouts.tiles),
     kernel('trace_sun_filter', layouts.sun, 'prepare'),
     kernel('trace_sun_filter', layouts.sun, 'blur', 1), kernel('trace_sun_filter', layouts.sun, 'blur', 2), kernel('trace_sun_filter', layouts.sun, 'blur', 4),
     kernel('trace_sky_filter', layouts.sky, 'pool'),
@@ -117,6 +121,8 @@ export interface TraceInput {
   ground: boolean;
   shadows: boolean;
   ambientOcclusion: boolean;
+  /** What hullNeeds() lists is there, and so are hulls. */
+  hulls: boolean;
   /** Anything else that makes earlier light worthless when it changes. */
   sun: readonly number[];
   /** Nothing has changed since the previous frame. */
@@ -130,6 +136,11 @@ export class TracedLighting implements VisibilitySource {
   private tileGroup: GPUBindGroup | null = null;
   private bound: readonly unknown[] = [];
   private frameIndex = 0;
+  /** Stands in for the records of hulls. */
+  private readonly noHulls: GPUBuffer;
+  /** What only worlds with hulls need, from the first of them on. */
+  private forHulls: { rays: Kernel; prepass: Record<1 | 4, Drawing> } | null = null;
+  private withHulls = false;
   /** What the previous frame was drawn with; null forgets all history. */
   private last: { camera: CameraFrame; look: string } | null = null;
   /** Rays per frame for pixels that are not scouts, as of the latest frame. */
@@ -140,7 +151,10 @@ export class TracedLighting implements VisibilitySource {
     private readonly scene: TraceScene, private readonly kernels: Kernels, private readonly argsGroup: GPUBindGroup,
     /** Prepass pipelines by sample count. */
     readonly prepass: Record<1 | 4, ScenePipelines['depth']>, private readonly short: (screen: VisibilityTargets) => void,
-  ) {}
+    private readonly sceneLayouts: SceneLayouts,
+  ) {
+    this.noHulls = device.createBuffer({ label: 'no hulls', size: 16, usage: GPUBufferUsage.STORAGE });
+  }
 
   /** `short` is called when the memory does not suffice for the resolution. */
   static async create(device: GPUDevice, frame: GPUBuffer, layouts: SceneLayouts, short: (screen: VisibilityTargets) => void): Promise<TracedLighting> {
@@ -151,8 +165,20 @@ export class TracedLighting implements VisibilitySource {
     const [scene, kernels, single, multi] = await Promise.all([
       TraceScene.create(device, frame, trace), createKernels(device), taggedPipelines(device, layouts, 1), taggedPipelines(device, layouts, 4),
     ]);
-    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi }, short);
+    return new TracedLighting(device, frame, trace, queueInfo, scene, kernels, group(device, kernels.layouts.args, [trace, queueInfo]), { 1: single, 4: multi }, short, layouts);
   }
+
+  /** For worlds with hulls: the rays that know them, and the prepass that draws them. */
+  hullNeeds(samples: 1 | 4): Pending[] {
+    const { device, sceneLayouts, kernels } = this;
+    this.forHulls ??= {
+      rays: background(device, { label: 'trace_rays hulls', code: renderWgsl('trace_rays'), layouts: [kernels.layouts.rays], defines: { ...RAYS, HULLS: 'true' } }),
+      prepass: { 4: taggedHulls(device, sceneLayouts, 4), 1: taggedHulls(device, sceneLayouts, 1) },
+    };
+    return [this.forHulls.rays, this.forHulls.prepass[samples]];
+  }
+  /** Once they are there. */
+  hullPrepass(samples: 1 | 4): Drawing | null { return this.forHulls?.prepass[samples] ?? null; }
 
   /** Whether it holds a world and a screen, that is, drew the latest frame. */
   get active(): boolean { return this.bound.length > 0; }
@@ -172,6 +198,7 @@ export class TracedLighting implements VisibilitySource {
   /** Settles everything that has to be known before the frame is recorded. */
   prepare(input: TraceInput): void {
     this.bind(input);
+    this.withHulls = input.hulls;
     const { camera } = input, { uniforms: out } = this;
     const look = [input.shadows, input.ambientOcclusion, input.ground, ...input.sun].join();
     const before = this.last?.look === look ? this.last.camera : null;
@@ -207,7 +234,7 @@ export class TracedLighting implements VisibilitySource {
     const { width, height } = screen!.targets, halfW = Math.ceil(width / 2), halfH = Math.ceil(height / 2);
     dispatch(pass, k.reproject[screen!.samples], g.reproject, width, height);
     dispatch(pass, k.args, this.argsGroup, 1, 1);
-    pass.setPipeline(k.rays);
+    pass.setPipeline(this.withHulls ? this.forHulls!.rays.pipeline : k.rays);
     pass.setBindGroup(0, g.rays);
     pass.dispatchWorkgroupsIndirect(this.queueInfo, 0);
     dispatch(pass, k.accumulate, g.accumulate, width, height);
@@ -234,15 +261,15 @@ export class TracedLighting implements VisibilitySource {
   /** Follows replaced buffers and textures. Losing the scene or the screen also loses the history. */
   private bind(input: TraceInput): void {
     const { world, insts, skin, targets, samples } = input;
-    const scene = [world.generation, world.visuals, world.springs, world.bvh?.leaves, world.bvh?.colliders, insts, skin?.positions];
+    const scene = [world.generation, world.visuals, world.springs, world.bvh?.leaves, world.bvh?.colliders, world.hulls, insts, skin?.positions];
     const key = [...scene, targets.result, samples];
     if (key.length === this.bound.length && key.every((k, i) => k === this.bound[i])) return;
-    if (!scene.every((k, i) => k === this.bound[i])) this.scene.setWorld(world, insts, skin);
+    if (!scene.every((k, i) => k === this.bound[i])) this.scene.setWorld(world, insts, skin, world.hulls ?? this.noHulls);
     if (this.screen?.targets.result !== targets.result || this.screen.samples !== samples) {
       this.releaseScreen();
       this.screen = allocate(this.device, () => this.createScreen(targets, samples), () => this.short(targets));
     }
-    this.groups = this.createGroups(this.screen);
+    this.groups = this.createGroups(this.screen, world.hulls ?? this.noHulls);
     this.tileGroup = group(this.device, this.kernels.layouts.tiles, [this.screen.tilesRaw, this.screen.tiles]);
     this.bound = key;
     this.last = null;
@@ -276,7 +303,7 @@ export class TracedLighting implements VisibilitySource {
   }
 
   /** One set per parity: what this frame writes is what the next one remembers. */
-  private createGroups(s: Screen): Groups[] {
+  private createGroups(s: Screen, hulls: GPUBuffer): Groups[] {
     const { device, frame, trace, queueInfo } = this, { layouts } = this.kernels;
     const { depth, normal, shadowRaw, aoRaw, result } = s.targets;
     const bind = (layout: GPUBindGroupLayout, ...rest: (GPUBuffer | GPUBindingResource)[]): GPUBindGroup => group(device, layout, [frame, trace, ...rest]);
@@ -288,8 +315,8 @@ export class TracedLighting implements VisibilitySource {
       const sky = (from: GPUTextureView, to: GPUTextureView): GPUBindGroup => bind(layouts.sky, guide, normal, from, to);
       return {
         reproject: bind(s.samples === 4 ? layouts.reprojectMs : layouts.reproject, drawn, last, nodes, extraNodes, s.queue, queueInfo,
-          depth, s.keys, s.guide[1 - parity]!, s.light[1 - parity]!, s.tiles, guide, shadowRaw, s.rays, normal),
-        rays: bind(layouts.rays, drawn, nodes, extraNodes, s.queue, queueInfo, depth, s.rays),
+          depth, s.keys, s.guide[1 - parity]!, s.light[1 - parity]!, s.tiles, guide, shadowRaw, s.rays, normal, hulls),
+        rays: bind(layouts.rays, drawn, nodes, extraNodes, s.queue, queueInfo, depth, s.rays, hulls),
         accumulate: bind(layouts.accumulate, guide, shadowRaw, s.rays, light, s.tilesRaw),
         sunPrepare: bind(layouts.sun, guide, normal, s.tiles, s.rays, light, shadowRaw),
         sunBlur: [sun(shadowRaw, s.rays), sun(s.rays, shadowRaw), sun(shadowRaw, s.rays)],
@@ -321,5 +348,6 @@ export class TracedLighting implements VisibilitySource {
     this.scene.destroy();
     this.trace.destroy();
     this.queueInfo.destroy();
+    this.noHulls.destroy();
   }
 }

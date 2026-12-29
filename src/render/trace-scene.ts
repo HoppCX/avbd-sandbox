@@ -33,7 +33,7 @@ type Kernels = Awaited<ReturnType<typeof createKernels>>;
 
 async function createKernels(device: GPUDevice) {
   const layouts = {
-    place: computeLayout(device, 'trace place', ['uniform', 'uniform', 'read', 'rw', 'rw', 'read']),
+    place: computeLayout(device, 'trace place', ['uniform', 'uniform', 'read', 'rw', 'rw', 'read', 'read']),
     placeSurface: computeLayout(device, 'trace place surface', ['uniform', 'uniform', 'read', 'rw', 'rw', 'read', 'read']),
     sheet: computeLayout(device, 'trace sheet', ['uniform', 'read']),
     match: computeLayout(device, 'trace match', ['uniform', 'uniform', 'read', 'read', 'read', 'rw', 'rw', 'rw', 'rw']),
@@ -165,8 +165,11 @@ export class TraceScene {
   /** Which set belongs to the frame being recorded. */
   get parity(): 0 | 1 { return this.current; }
 
-  /** `insts` are this frame's instances as InstanceStage resolves them, `skin` the triangles SurfaceStage prepares. */
-  setWorld(world: RenderWorld | null, insts: GPUBuffer | null, skin: Skin | null): void {
+  /**
+   * `insts` are this frame's instances as InstanceStage resolves them, `skin` the triangles SurfaceStage prepares,
+   * `hulls` the records of hulls or a stand-in.
+   */
+  setWorld(world: RenderWorld | null, insts: GPUBuffer | null, skin: Skin | null, hulls: GPUBuffer): void {
     this.release();
     if (!world?.bvh || !insts) return;
     const { device, frame, trace, kernels } = this, { layouts } = kernels, { bvh } = world;
@@ -191,13 +194,13 @@ export class TraceScene {
     this.bound = {
       drawn, main, extra, heads, bounds, looseCount, springBase, triangleBase, triangles, empty, hashMask: hash - 1, owned,
       sort: kernels.sorter.job({ keys, values: extra.order, keysAlt, valuesAlt: orderAlt }, empty),
-      place: [0, 1].map((i) => bind(device, layouts.place, [frame, trace, drawn[1 - i]!, drawn[i]!, boxes, insts])),
+      place: [0, 1].map((i) => bind(device, layouts.place, [frame, trace, drawn[1 - i]!, drawn[i]!, boxes, insts, hulls])),
       placeSurface: skin ? [0, 1].map((i) => bind(device, layouts.placeSurface, [frame, trace, drawn[1 - i]!, drawn[i]!, boxes, skin.positions, skin.normals])) : [],
       sheets: (skin?.sheets ?? []).map((s) => {
         const info = device.createBuffer({ label: 'trace sheet', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         owned.push(info);
         // KIND_SHEET and KIND_FACET of trace_drawn.wgsl.
-        device.queue.writeBuffer(info, 0, new Uint32Array([s.firstTriangle, s.triangleCount, s.doubleSided ? 7 : 8, 0]));
+        device.queue.writeBuffer(info, 0, new Uint32Array([s.firstTriangle, s.triangleCount, s.doubleSided ? 8 : 9, 0]));
         return { group: bind(device, layouts.sheet, [info, s.alive]), triangles: s.triangleCount };
       }),
       match: bind(device, layouts.match, [frame, trace, world.visuals, bvh.colliders, bvh.leaves, heads, chain, main.order, claimed]),

@@ -34,8 +34,8 @@ export interface HullMass {
   tensor: mat3.Mat3;
 }
 
-/** The vertices that span the hull; throws if they span no volume or are more than MOST_VERTICES. Vertices keep the order of `points`. */
-export function convexHull(points: readonly ReadonlyVec3[]): Hull {
+/** The vertices that span the hull; throws if they span no volume or are more than `most`. Vertices keep the order of `points`. */
+export function convexHull(points: readonly ReadonlyVec3[], most = MOST_VERTICES): Hull {
   let lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const p of points) {
     lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])];
@@ -47,7 +47,7 @@ export function convexHull(points: readonly ReadonlyVec3[]): Hull {
   for (let share = 1e-5; share < 0.02; share *= 4) {
     const hull = attempt(points, share * size);
     if (!hull) continue;
-    if (hull.vertices.length > MOST_VERTICES) throw new Error(`convexHull: ${hull.vertices.length} vertices, ${MOST_VERTICES} are possible`);
+    if (hull.vertices.length > most) throw new Error(`convexHull: ${hull.vertices.length} vertices, ${most} are possible`);
     return hull;
   }
   throw new Error('convexHull: the points span no volume');
@@ -178,11 +178,13 @@ export interface PlacedHull { shape: { type: 'hull'; points: Vec3[] }; pos: Vec3
 
 /** The convex hull of any points, moved to its centre of mass and turned to its principal axes, as the shape 'hull' wants it. */
 export function placedHull(points: readonly ReadonlyVec3[]): PlacedHull {
-  const { vertices } = convexHull(points), { centroid, tensor } = hullMass(hullOf(vertices));
+  const { vertices, faces, edges } = convexHull(points), { centroid, tensor } = hullMass({ vertices, faces, edges });
   const off = Math.abs(tensor[1]) + Math.abs(tensor[2]) + Math.abs(tensor[5]), trace = tensor[0] + tensor[4] + tensor[8];
   const axes = off <= 1e-7 * trace ? null : mat3.eigenSymmetric(tensor);
   const back = axes && mat3.transpose(axes.vectors);
   const own = vertices.map((p) => { const d = v3.sub(p, centroid); return back ? mat3.mulVec(back, d) : d; });
+  // Its faces and edges are those just found.
+  known.set(own, { vertices: own, faces: faces.map(({ loop }) => planeOf(own, loop)), edges });
   return { shape: { type: 'hull', points: own }, pos: centroid, rot: axes?.rotation ?? [0, 0, 0, 1] };
 }
 
@@ -198,15 +200,19 @@ export const hullRadius = (points: readonly ReadonlyVec3[]): number => points.re
  * A record of vec4f, all of it numbers that a float holds exactly or well:
  *
  *     1       counts: vertices V, faces F, edges E, triangles T
- *     V       vertex, 0
+ *     V       vertex, 0; in the first three the largest coordinate along x, y, z instead of the 0
  *     2 F     normal, offset;  first triangle, number of triangles, 0, 0
  *     E       a, b, left, right
- *     T       three vertices, face
+ *     T       three vertices, face + what lies beyond its sides
  *
  * The triangles of a face are a fan about its first corner, so its loop is the first corner of the first, the second corner of each, and the
  * third corner of the last.
+ *
+ * Whoever wants the face of a triangle rounds its w down. Behind the point, six bits each, are for the renderer, which rounds the edges:
+ * the faces across the first, second and third side, or NO_FACE where the side only divides the fan. There are at most 60 faces, so 24 bits hold it all.
  */
 export const HULL_RECORD = { vertices: 1 } as const;
+const NO_FACE = 63;
 export const hullTriangles = (h: Hull): number => 2 * h.vertices.length - 4;
 /** Size in vec4f. */
 export const hullRecordSize = (h: Hull): number => 1 + h.vertices.length + 2 * h.faces.length + h.edges.length + hullTriangles(h);
@@ -215,7 +221,8 @@ export function packHull(out: Float32Array, at: number, h: Hull): void {
   let o = at;
   const put = (x: number, y: number, z: number, w: number): void => { out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = w; o += 4; };
   put(h.vertices.length, h.faces.length, h.edges.length, hullTriangles(h));
-  for (const p of h.vertices) put(...p, 0);
+  const reach = hullReach(h.vertices);
+  h.vertices.forEach((p, i) => { put(...p, reach[i] ?? 0); });
   let first = 0;
   for (const f of h.faces) {
     put(...f.normal, f.offset);
@@ -223,5 +230,12 @@ export function packHull(out: Float32Array, at: number, h: Hull): void {
     first += f.loop.length - 2;
   }
   for (const e of h.edges) put(e.a, e.b, e.left, e.right);
-  h.faces.forEach(({ loop }, f) => { for (let k = 1; k + 1 < loop.length; k++) put(loop[0]!, loop[k]!, loop[k + 1]!, f); });
+  const across = new Map(h.edges.flatMap((e) => [[`${e.a},${e.b}`, e.right], [`${e.b},${e.a}`, e.left]] as const));
+  const beyond = (a: number, b: number): number => across.get(`${a},${b}`) ?? NO_FACE;
+  h.faces.forEach(({ loop }, f) => {
+    for (let k = 1; k + 1 < loop.length; k++) {
+      const [a, b, c] = [loop[0]!, loop[k]!, loop[k + 1]!];
+      put(a, b, c, f + beyond(a, b) / 64 + beyond(b, c) / 64 ** 2 + beyond(c, a) / 64 ** 3);
+    }
+  });
 }

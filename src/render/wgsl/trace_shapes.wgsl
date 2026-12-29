@@ -1,8 +1,8 @@
-// Ray tests for what is drawn but never collides, and the walk through the tree that holds it. Boxes, spheres and capsules come from
-// the shared module "raycast". All tests share its rule: a ray that starts inside a solid does not hit that solid.
+// Ray tests for what is drawn. Boxes, spheres and capsules come from the shared module "ray_shapes". All tests share its rule: a ray
+// that starts inside a solid does not hit that solid.
 //
-// The importer provides `extraNodes: array<Aabb>` and `drawn: array<Drawn>`.
-#import "raycast"
+// The importer provides `drawn: array<Drawn>` and `hulls: array<vec4f>`.
+#import "ray_shapes"
 #import "render/trace_surface"
 
 /// Range of distances inside the solid cylinder of radius r and half height h around Y; empty (x > y) when missed.
@@ -66,20 +66,52 @@ fn rayTriangle(o: vec3f, d: vec3f, tri: Drawn, frontOnly: bool) -> f32 {
   return dot(e2, q) / det;
 }
 
-/// Distance to a record, negative for a miss.
-fn rayDrawn(o: vec3f, d: vec3f, r: Drawn) -> f32 {
-  let kind = kindOf(r);
-  if (isTriangle(kind)) { return rayTriangle(o, d, r, kind == KIND_FACET); }
+/// Only worlds that have hulls pay for this loop: the others get a variant of the rays without it (traced.ts).
+const HULLS: bool = $HULLS;
+
+/// A hull is what its planes leave over, and so is the part of the ray in it (Cyrus and Beck 1978).
+fn rayHull(o: vec3f, d: vec3f, c: vec3f) -> f32 {
+  let h = hullRecord(c.x);
+  var near = -1e9;
+  var far = 1e9;
+  for (var f = 0u; f < h.faceCount; f++) {
+    let plane = hulls[h.faces + 2u * f];
+    let height = dot(plane.xyz, o) - plane.w * c.z;
+    let speed = dot(plane.xyz, d);
+    if (abs(speed) < 1e-9) {
+      if (height > 0.0) { return -1.0; }
+    } else if (speed < 0.0) {
+      near = max(near, -height / speed);
+    } else {
+      far = min(far, -height / speed);
+    }
+    if (near > far || far < 0.0) { return -1.0; }
+  }
+  return select(-1.0, near, near >= 0.0);
+}
+
+/// Distance to a record of a shape that collides as it is drawn, negative for a miss.
+fn raySolid(o: vec3f, d: vec3f, r: Drawn) -> f32 {
   let q = rotationOf(r);
   let lo = qrotInv(q, o - r.a);
   let ld = qrotInv(q, d);
-  switch (kind) {
+  switch (r.kind) {
     case MESH_BOX: { return rayBox(lo, ld, r.c).w; }
     case MESH_SPHERE: { return raySphere(lo, ld, r.c.x).w; }
     case MESH_CAPSULE: { return rayCapsule(lo, ld, r.c.x, r.c.y).w; }
     case MESH_CYLINDER: { return rayCylinder(lo, ld, r.c.x, r.c.y); }
-    case MESH_TORUS: { return rayWire(lo, ld, r.c, false); }
-    case MESH_COIL: { return rayWire(lo, ld, r.c, true); }
-    default: { return -1.0; }
+    default: {
+      if (HULLS && r.kind == MESH_HULL) { return rayHull(lo, ld, r.c); }
+      return -1.0;
+    }
   }
+}
+
+/// The same for all records.
+fn rayDrawn(o: vec3f, d: vec3f, r: Drawn) -> f32 {
+  let kind = kindOf(r);
+  if (isTriangle(kind)) { return rayTriangle(o, d, r, kind == KIND_FACET); }
+  if (kind != MESH_TORUS && kind != MESH_COIL) { return raySolid(o, d, r); }
+  let q = rotationOf(r);
+  return rayWire(qrotInv(q, o - r.a), qrotInv(q, d), r.c, kind == MESH_COIL);
 }

@@ -21,6 +21,7 @@ const MESH_CAPSULE: u32 = 2u;
 const MESH_CYLINDER: u32 = 4u;
 const MESH_TORUS: u32 = 5u;
 const MESH_COIL: u32 = 6u;
+const MESH_HULL: u32 = 7u;
 
 const THIN: u32 = 128u;
 
@@ -31,7 +32,7 @@ struct Inst {
   p: vec3f,
   bound: f32,        // bounding radius about p; negative = nothing to draw
   q: vec4f,
-  dims: vec4f,       // see shapes in geometry.ts; w = per-instance random number 0..1
+  dims: vec4f,       // see shapes in geometry.ts; hull: 4 * record + class, bounding radius, scale; w = per-instance random number 0..1
   rg: u32,           // linear colour, half floats
   be: u32,           // blue, emissive
   surf: u32,         // roughness, metalness, pattern, shape (8 bits each); pattern THIN + 0..127: width of a wire in pixels, for wires below one

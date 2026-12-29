@@ -1,7 +1,7 @@
 // Scenes for the renderer demo.
 
 import { BF } from '../../src/gpu/layout.ts';
-import type { CameraDesc, Quat, Vec3 } from '../../src/scene/types.ts';
+import type { CameraDesc, MaterialDesc, Quat, Vec3 } from '../../src/scene/types.ts';
 import { SyntheticWorld, axisAngle, hex, random } from './synthetic.ts';
 
 export interface DemoScene { world: SyntheticWorld; camera: CameraDesc; animate?: (time: number) => void }
@@ -185,4 +185,62 @@ export function motion(): DemoScene {
   };
   animate(0);
   return { world: w, camera: { target: [0, 0.6, 0.2], distance: 6.2, yaw: 0.35, pitch: 0.42, fov: 0.72 }, animate };
+}
+
+/** A cut gem standing on its point, up to 32 corners: a girdle, a ring of crown facets and a table. */
+function gem(sides: number, r: number): Vec3[] {
+  const ring = (n: number, radius: number, y: number, turn: number): Vec3[] =>
+    Array.from({ length: n }, (_, i) => { const a = ((i + turn) / n) * 2 * Math.PI; return [radius * Math.cos(a), y, radius * Math.sin(a)]; });
+  return [...ring(sides, r, 0, 0), ...ring(sides, 0.6 * r, 0.32 * r, 0.5), [0, -0.8 * r, 0]];
+}
+
+/** Broken stone: points on a squashed ball, some of them cut off by a plane. */
+function rubble(rnd: () => number, half: Vec3, corners: number): Vec3[] {
+  return Array.from({ length: corners }, (): Vec3 => {
+    const y = 2 * rnd() - 1, a = 2 * Math.PI * rnd(), r = Math.sqrt(1 - y * y), k = 0.85 + 0.15 * rnd();
+    return [half[0] * k * r * Math.cos(a), half[1] * Math.max(-0.7, Math.min(0.75, y)), half[2] * k * r * Math.sin(a)];
+  });
+}
+
+/** Hulls and thin cylinders: gems, a heap of rubble, an arch of voussoirs, coins, and solids in every pattern. */
+export function stones(): DemoScene {
+  const w = new SyntheticWorld(), rnd = random(23);
+  const stone = ['#a9a59c', '#b8ad99', '#8f8f8c'].map((c) => w.material({ color: hex(c), roughness: 0.9, pattern: 3 }));
+  const sand = w.material({ color: hex('#cbb48c'), roughness: 0.9, pattern: 3 });
+  const glass = ['#8e2f45', '#2f7f86', '#37508c', '#dba33c'].map((c) => w.material({ color: hex(c), roughness: 0.16 }));
+  const coin = [['#d9a95b', 0.3], ['#c3c7cc', 0.32], ['#b87350', 0.35]].map(([c, r]) => w.material({ color: hex(c as string), roughness: r as number, metalness: 1 }));
+  const kinds = [{ color: hex('#c99a62'), roughness: 0.6, pattern: 1 }, { color: hex('#b5533c'), roughness: 0.85, pattern: 2 }, { color: hex('#5f7fae'), roughness: 0.5, pattern: 4 },
+    { color: hex('#cc4b34'), roughness: 0.45, pattern: 5 }, { color: hex('#ece7dc'), roughness: 0.8 }].map((m) => w.material(m as MaterialDesc));
+
+  // A semicircle of nine voussoirs on two blocks.
+  const inner = 0.75, outer = 1.15, n = 9;
+  for (let i = 0; i < n; i++) {
+    const at = (k: number, r: number): Vec3 => { const a = ((i + k) / n) * Math.PI; return [r * Math.cos(a), r * Math.sin(a), 0]; };
+    const front = [at(0.004, inner), at(0.004, outer), at(0.996, outer), at(0.996, inner)];
+    w.hull(front.flatMap((p): Vec3[] => [[p[0], p[1], -0.2], [p[0], p[1], 0.2]]), sand, [-1.5, 0.5, -0.9]);
+  }
+  for (const x of [-1.5 - 0.95, -1.5 + 0.95]) w.box([0.26, 0.25, 0.26], stone[0]!, [x, 0.25, -0.9]);
+
+  for (let i = 0; i < 60; i++) {
+    const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 1.1, size = 0.08 + 0.17 * rnd() * rnd(), high = Math.max(0, 0.65 - r * 0.62) * rnd();
+    w.hull(rubble(rnd, [size * 1.3, size * 0.8, size], 7 + Math.floor(rnd() * 16)), stone[i % 3]!, [1.35 + r * Math.cos(a), size * 0.6 + high, -0.7 + r * Math.sin(a)], axisAngle([rnd() - 0.5, rnd(), rnd() - 0.5], rnd() * 6));
+  }
+  // Gems lie on a facet of their pavilion, or on the table.
+  const lean = Math.atan2(1, 0.8);
+  glass.forEach((m, i) => {
+    const r = 0.2 - 0.02 * i, sides = [8, 12, 6, 15][i]!, flank = 0.8 * Math.cos(Math.PI / sides) / Math.hypot(0.8, Math.cos(Math.PI / sides));
+    const down = i === 2 ? axisAngle([1, 0, 0], Math.PI) : axisAngle([0, 0, 1], Math.PI / 2 - lean);
+    w.hull(gem(sides, r), m, [-0.55 + i * 0.5, i === 2 ? 0.32 * r : flank * r, 1.35 + 0.12 * (i % 2)], down);
+  });
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 7 - 2 * k; i++) w.add({ type: 'cylinder', radius: 0.14, halfLength: 0.014 }, coin[k]!, [-2.1 + k * 0.33 + (rnd() - 0.5) * 0.02, 0.014 + i * 0.0282, 1 + (rnd() - 0.5) * 0.02], axisAngle([0, 1, 0], rnd() * 6));
+  w.add({ type: 'cylinder', radius: 0.14, halfLength: 0.014 }, coin[0]!, [-1.55, 0.14, 1.5], axisAngle([1, 0, 0.35], Math.PI / 2));
+  w.add({ type: 'cylinder', radius: 0.14, halfLength: 0.014 }, coin[1]!, [-1.95, 0.079, 1.42], axisAngle([0.3, 0, 1], 0.5));
+  // Prisms and wedges, tumbling.
+  const turning = kinds.map((m, i) => {
+    const sides = 3 + i;
+    const prism = Array.from({ length: 2 * sides }, (_, k): Vec3 => { const a = (k / sides) * 2 * Math.PI; return [0.19 * Math.cos(a), k < sides ? -0.24 : 0.24 - 0.1 * Math.cos(a), 0.19 * Math.sin(a)]; });
+    return w.hull(prism, m, [-0.35 + i * 0.62, 0.34, 0.55], axisAngle([1, 0.4, 0.3], 0.4 + i));
+  });
+  const animate = (time: number): void => turning.forEach((b, i) => { w.rotations[b] = axisAngle([1, 0.4 + i * 0.2, 0.3], 0.4 + i + 2 * time); });
+  return { world: w, camera: { target: [0, 0.42, 0.1], distance: 5.4, yaw: 0.12, pitch: 0.42, fov: 0.72 }, animate };
 }
