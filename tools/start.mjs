@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { build, preview } from 'vite';
+import { WEBGPU } from './browser.mjs';
 import { watch } from './watch.mjs';
 
 /** Pipelines that may be compiled before the first picture of the opening scene. */
@@ -18,7 +19,7 @@ const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-
 const outDir = process.env.DIST ?? made;
 if (made) await build({ build: { outDir: made }, logLevel: 'warn' });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: { outDir }, logLevel: 'silent' });
-const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
+const browser = await chromium.launch({ args: WEBGPU });
 const TIMEOUT = { timeout: 180_000 };
 
 async function open(hash = '', before = []) {
