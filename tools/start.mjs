@@ -89,7 +89,7 @@ try {
     return page;
   });
 
-  await step('a ball thrown at the drawing, another scene and a new window size before the graphics card answers', async () => {
+  await step('a ball thrown at the drawing, a slider, another scene and a new window size before the graphics card answers', async () => {
     const page = await open('scene=jenga&o.layers=6', [holdBack]);
     await drawn(page);
     await page.setViewportSize({ width: 800, height: 600 });
@@ -97,11 +97,13 @@ try {
     await drawn(page);
     const { x, y, w } = await page.evaluate(() => { const { app } = window.__avbd; return { ...app.camera.middle, w: /** @type {HTMLCanvasElement} */ (document.querySelector('.sketch')).clientWidth }; });
     assert.equal(w, 800);
+    await page.evaluate(() => window.__avbd.actions.setParam('iterations', 7));
     await page.keyboard.press('t');
     await page.mouse.click(x, y);
     await answer(page);
     await runs(page);
     const { scene, bodies, sketches } = await page.evaluate(() => ({ scene: window.__avbd.state.scene.value.id, bodies: window.__avbd.app.world.bodyCount, sketches: document.querySelectorAll('.sketch:not(.is-done)').length }));
+    assert.equal(await page.evaluate(() => window.__avbd.app.world.params.iterations), 7, 'the slider was moved in vain');
     assert.deepEqual({ scene, bodies, sketches }, { scene: 'stack', bodies: 9, sketches: 0 });
     return page;
   });

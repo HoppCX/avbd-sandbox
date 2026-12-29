@@ -143,6 +143,8 @@ export class App {
   /** Bumped by every load; whoever finds it changed after an await has been overtaken. */
   private loads = 0;
   private restartedAt = -Infinity;
+  /** What the page opens with, or was changed to since, before there is a world. */
+  private opener: Request | null = null;
   /** The scene that is being loaded. */
   private wanted: Request | null = null;
   /** When the page was last seen again after having been in the background. */
@@ -493,8 +495,12 @@ export class App {
     this.dropSketch();
     this.tools.forgetEarly();
     if (isFigure(request.def)) return;
+    this.opener = request;
     this.prepare(request);
     const { scene } = this.prepared!;
+    // The sliders show the values of this scene from here on.
+    const plate = { ...DEFAULT_PARAMS, ...scene.params };
+    presentScene(this.state, request.def, request.options, { ...plate, ...request.overrides }, plate);
     this.camera.floor = groundHeight(scene);
     this.resize();
     this.camera.setInsets(this.insets());
@@ -670,6 +676,8 @@ export class App {
     }
     this.camera.go();
     state.sceneKeys.value = request.def.keys ?? [];
+    // Somebody may have turned a knob while the scene was being set up.
+    if (!lab) world.setParams({ ...plate, ...request.overrides });
     presentScene(state, request.def, request.options, world.params, plate);
     const sized = request.size === 'card' ? sizeOption(request.def)! : null;
     state.sizedOption.value = sized?.id ?? null;
@@ -999,8 +1007,14 @@ export class App {
     const { state } = this;
     const say = (text: string, tone: 'info' | 'warning' = 'info'): void => void (state.notice.value = { text, tone });
     const setParams = (patch: Partial<SolverParams>): void => {
-      const { world, request } = this;
-      if (!world || !request) return;
+      const { world } = this, request = this.request ?? this.wanted ?? this.opener;
+      if (!request) return;
+      if (!world) {
+        const params = { ...state.params.value, ...patch };
+        state.params.value = params;
+        request.overrides = changed(params, state.plateParams.value);
+        return;
+      }
       world.setParams(patch);
       state.params.value = world.params;
       this.sides.rename();
@@ -1035,7 +1049,7 @@ export class App {
         }, HOVER);
       },
       setOption: (id, value) => {
-        const { request } = this;
+        const request = this.request ?? this.wanted ?? this.opener;
         if (!request) return;
         // Shown at once, so that a slider being dragged does not jump back while the scene is built.
         const option = request.def.options?.find((o) => o.id === id);
