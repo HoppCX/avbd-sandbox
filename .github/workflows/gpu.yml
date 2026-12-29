@@ -23,19 +23,18 @@ jobs:
       cancel-in-progress: false
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: gpu tests 1, run: npx vitest run --project gpu --reporter=verbose --shard=1/8 }
-          - { name: gpu tests 2, run: npx vitest run --project gpu --reporter=verbose --shard=2/8 }
-          - { name: gpu tests 3, run: npx vitest run --project gpu --reporter=verbose --shard=3/8 }
-          - { name: gpu tests 4, run: npx vitest run --project gpu --reporter=verbose --shard=4/8 }
-          - { name: gpu tests 5, run: npx vitest run --project gpu --reporter=verbose --shard=5/8 }
-          - { name: gpu tests 6, run: npx vitest run --project gpu --reporter=verbose --shard=6/8 }
-          - { name: gpu tests 7, run: npx vitest run --project gpu --reporter=verbose --shard=7/8 }
-          - { name: gpu tests 8, run: npx vitest run --project gpu --reporter=verbose --shard=8/8 }
+          # How the files are dealt out is in vitest.config.ts, from the durations in tests/gpu/seconds.json.
+          - { name: gpu tests 1, run: npx vitest run --project gpu --reporter=verbose --shard=1/6 }
+          - { name: gpu tests 2, run: npx vitest run --project gpu --reporter=verbose --shard=2/6 }
+          - { name: gpu tests 3, run: npx vitest run --project gpu --reporter=verbose --shard=3/6 }
+          - { name: gpu tests 4, run: npx vitest run --project gpu --reporter=verbose --shard=4/6 }
+          - { name: gpu tests 5, run: npx vitest run --project gpu --reporter=verbose --shard=5/6 }
+          - { name: gpu tests 6, run: npx vitest run --project gpu --reporter=verbose --shard=6/6 }
           - { name: walk-through, run: npx vite build && node tools/e2e.mjs }
           - { name: every plate 1, run: npx vite build && node tools/tour.mjs 1/2 }
           - { name: every plate 2, run: npx vite build && node tools/tour.mjs 2/2 }

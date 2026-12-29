@@ -5,13 +5,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { WEBGPU } from './browser.mjs';
 import { watch } from './watch.mjs';
 
 const [dir, hash = '', seconds = '20'] = process.argv.slice(2);
 if (!dir) throw new Error('Where should the frames go?');
 const [width, height] = (process.env.SIZE ?? '1280x800').split('x').map(Number);
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: { outDir: process.env.DIST ?? 'dist' }, logLevel: 'silent' });
-const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
+const browser = await chromium.launch({ args: WEBGPU });
 const context = await browser.newContext({ viewport: { width, height }, colorScheme: process.env.THEME === 'dark' ? 'dark' : 'light' });
 
 for (let visit = 1; visit <= Number(process.env.VISITS ?? 1); visit++) {

@@ -3,6 +3,12 @@
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
 
+/**
+ * What headless Chromium needs to draw to a WebGPU canvas; without it the device is lost with the first frame. ANGLE has to use Vulkan as well: through
+ * the driver of the computer or, on GitHub's machines (CI is set there), which have none, through the SwiftShader that comes with Chromium.
+ */
+export const WEBGPU = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', ...(process.env.CI ? ['--use-angle=swiftshader', '--use-vulkan=swiftshader'] : ['--use-angle=vulkan'])];
+
 async function serve() {
   if (process.env.BUILT) return preview({ preview: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' });
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent', clearScreen: false });
@@ -12,8 +18,7 @@ async function serve() {
 /** Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. */
 export async function withApp({ width = 1280, height = 800, renderScale = 1 }, run) {
   const server = await serve();
-  // Without --use-angle=vulkan, headless Chromium on SwiftShader loses the device as soon as a WebGPU canvas is presented.
-  const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
+  const browser = await chromium.launch({ args: WEBGPU });
   try {
     await run(async (hash) => {
       const page = Object.assign(await browser.newPage({ viewport: { width, height } }), { problems: /** @type {string[]} */ ([]) });
@@ -21,12 +26,17 @@ export async function withApp({ width = 1280, height = 800, renderScale = 1 }, r
       page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
       await page.goto(`${server.resolvedUrls.local[0]}#${hash}`);
       await page.waitForFunction(() => window.__avbd, undefined, { timeout: 120_000 });
-      await page.evaluate(async (scale) => {
+      await page.evaluate((scale) => {
         const { actions, ready, state } = window.__avbd;
         state.playing.value = false;
         actions.setView('renderScale', scale);
-        await ready();
+        void ready().then(() => Object.assign(window, { up: true }));
       }, renderScale);
+      const outcome = await page.waitForFunction(() => {
+        const status = window.__avbd.state.status.value;
+        return 'up' in window ? 'up' : 'reason' in status && status.reason;
+      }, undefined, { timeout: 240_000 }).then((h) => h.jsonValue(), String);
+      if (outcome !== 'up') throw new Error(`#${hash} does not come up. ${outcome}\n${page.problems.join('\n')}`);
       return page;
     });
   } finally {
