@@ -12,8 +12,11 @@ import { watch } from './watch.mjs';
 
 /** Pipelines that may be compiled before the first picture of the opening scene, those of the solver not counted. */
 const MOST_PIPELINES = 24;
-/** What may be downloaded, fonts aside: for the interface and the drawing, and for the first picture. */
-const MOST_KILOBYTES = { drawing: 150, picture: 260 };
+/**
+ * What may be downloaded, fonts aside: for the interface and the drawing, and for the first picture. All scenes are part of the first script; the next
+ * large ones should be fetched when they are opened.
+ */
+const MOST_KILOBYTES = { drawing: 185, picture: 305 };
 
 const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-'));
 const outDir = process.env.DIST ?? made;
