@@ -47,7 +47,6 @@
   .transport { z-index: 2; }
   .transport::before { content: ''; position: absolute; z-index: 1; inset: 0; background: var(--slip); pointer-events: none; }
   .transport > :not(.tool-slip, .time-bar) { position: relative; z-index: 2; }
-  .time-bar { z-index: 2; }
 
   /* Where a sheet is held. Its short rule is the one that sets off footnotes. */
   .sheet-hold { touch-action: none; }

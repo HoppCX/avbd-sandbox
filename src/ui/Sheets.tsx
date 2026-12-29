@@ -20,6 +20,7 @@ const POINTER: readonly [string, string][] = [
 const TOUCH: readonly [string, string][] = [
   ['One finger', 'Uses the current tool; turns the view where the tool has nothing to work on'],
   ['Two fingers', 'Move the view and zoom, with any tool; push, pull and turn a body you hold'],
+  ['Bar above the tools', 'Shows the past while it is dragged; the world goes on from where you let go'],
   ['Double tap', 'Looks at the spot under the finger'],
   ['Tap a tool twice', 'Opens its options'],
   ['Pull a sheet by its short line', 'Makes it higher, lower, or puts it away'],

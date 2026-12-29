@@ -35,7 +35,8 @@ export function Transport(): JSX.Element {
       <div class="transport-time" role="group" aria-label="Time">
         <RewindButton />
         <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} shortcut={state.sceneKeys.value.includes(' ') ? 'K' : 'Space'} class="is-primary" onClick={() => actions.togglePlay()} />
-        <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />
+        {/* A thumb asks for the way back rather than for a sixtieth of a second. */}
+        {!narrow.value && <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />}
         <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
         <SpeedControl />
         {!narrow.value && <SoundButton />}

@@ -1,6 +1,6 @@
 /* Time: the axis of the past along the dock, and the words next to the pointer. */
 
-.time-bar { position: absolute; left: -1px; right: -1px; bottom: calc(100% - 3px); height: 18px; cursor: ew-resize; touch-action: none; outline: none; }
+.time-bar { position: absolute; z-index: 3; left: -1px; right: -1px; bottom: calc(100% - 3px); height: 18px; cursor: ew-resize; touch-action: none; outline: none; }
 .time-axis { position: absolute; left: 0; right: 0; bottom: 2px; height: 3px; transition: height 0.14s ease-out; clip-path: inset(0 0 0 calc((1 - var(--reach)) * 100%)); }
 /* A line with a tick per second, counted from the present. */
 .time-axis::before { content: ''; position: absolute; inset: auto 0 0; height: 1px; background: var(--ink-3); }

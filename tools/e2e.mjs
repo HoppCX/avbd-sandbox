@@ -93,15 +93,18 @@ async function walkThrough(open) {
   });
   await step('time runs backwards and goes on from there', async () => {
     const past = () => world(() => { const { first, last, at } = window.__avbd.app.world.past; return { first, last, at }; });
+    // What records it is compiled after the solver.
+    await page.waitForFunction(() => window.__avbd.app.world['recording'], undefined, { timeout: 60_000 });
+    await advance(page, 40);
     const before = await past();
-    assert.equal(before.first, 0);
+    assert.ok(before.last - before.first >= 40);
     await page.evaluate(() => window.__avbd.actions.scrub(0.5));
     await page.waitForFunction((t) => window.__avbd.app.world.past.at === t, before.last - 30, { timeout: 60_000 });
     await page.evaluate(() => window.__avbd.actions.scrub(null));
     await settled(page);
     assert.equal((await past()).last, before.last, 'a paused world forgot what is ahead');
     await press('.');
-    assert.deepEqual(await past(), { first: 0, last: before.last - 28, at: null });
+    assert.deepEqual(await past(), { first: before.first, last: before.last - 28, at: null });
   });
   await step('spawn, throw, link and remove', async () => {
     const { live } = await stats(page);
