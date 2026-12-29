@@ -55,7 +55,7 @@ export class Solver {
     const primalLayout = computeLayout(device, 'primal', ['uniform', 'rw', 'read', 'read', 'read', 'read', 'read', 'read', 'read']);
     const slotLayout = computeLayout(device, 'primal.slot', ['uniform-dynamic']);
     const copyLayout = computeLayout(device, 'primal.copy', ['rw', 'read']);
-    const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read']);
+    const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read', 'read']);
     const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw', 'rw', 'rw']);
 
     const dualKernels = (last: boolean): DualKernels => {
@@ -63,7 +63,7 @@ export class Solver {
       const link = (entryPoint: string): Kernel =>
         kernel(device, { label: `dual.${entryPoint}`, code: wgsl('dual_links'), entryPoint, layouts: [linkLayout], defines, constants });
       return {
-        contacts: kernel(device, { label: 'dual.contacts', code: wgsl('dual_contacts'), layouts: [contactLayout], defines, constants }),
+        contacts: kernel(device, { label: 'dual.contacts', code: wgsl('dual_contacts'), layouts: [contactLayout], defines: { ...defines, ...buffers.meshDefines }, constants }),
         joints: link('dualJoints'), springs: link('dualSprings'), tets: link('dualTets'),
       };
     };
@@ -79,11 +79,11 @@ export class Solver {
       buffers.adjacency, buffers.order,
     ], 'primal');
     const contactGroup = (slot: ManifoldSlot): GPUBindGroup => bind(device, contactLayout, [
-      buffers.params, buffers.counters, buffers.manifolds[slot], buffers.poses, buffers.bodies,
+      buffers.params, buffers.counters, buffers.manifolds[slot], buffers.poses, buffers.bodies, buffers.adjacency,
     ], 'dual.contacts');
     return new Solver(
       buffers, scan, AdjacencyPass.create(device, buffers, scan), ColoringPass.create(device, buffers), InitPass.create(device, buffers), FinishPass.create(device, buffers),
-      kernel(device, { label: 'primal', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines }),
+      kernel(device, { label: 'primal', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines: { ...defines, ...buffers.meshDefines } }),
       kernel(device, { label: 'primal.copy', code: wgsl('primal_copy'), layouts: [copyLayout] }),
       dualKernels(false), dualKernels(true), {
       primal: [primalGroup(0), primalGroup(1)],

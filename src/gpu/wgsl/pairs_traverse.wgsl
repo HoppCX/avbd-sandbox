@@ -90,7 +90,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let j = leaves[at.index];
       let otherBody = colliders[j].body;
       let otherMask = colliders[j].groupMask;
-      let agree = (groupMask & (otherMask >> 16u)) != 0u && (otherMask & 0xffffu & (groupMask >> 16u)) != 0u;
+      let agree = ((groupMask | otherMask) & SURFACE_GROUP) == 0u && (groupMask & (otherMask >> 16u)) != 0u && (otherMask & 0xffffu & (groupMask >> 16u)) != 0u;
       let related = body == otherBody || (family != 0u && family == colliders[j].family) || (tag == TAG_STATIC && node.lo.w == TAG_STATIC);
       if (agree && !related && !excluded(body, otherBody)) {
         found[foundCount] = j | select(0u, BOX_BIT, isBox && colliders[j].shape == SHAPE_BOX);

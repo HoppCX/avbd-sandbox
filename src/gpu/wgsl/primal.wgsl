@@ -5,6 +5,7 @@
 #import "spring"
 #import "tet"
 #import "solve6"
+#import "mesh_corners"
 // Algorithm 1, lines 9-20: one block solve for every body of one colour.
 //
 // f and H are gathered as 3x3 blocks. Nearly every row acts through a point of the body, so contacts, joints, springs and the
@@ -47,7 +48,38 @@ fn motionOf(i: u32, pose: Pose) -> Motion {
   return Motion(pose.p.xyz - bodies[i].x0p.xyz, qlog(pose.q, bodies[i].x0q));
 }
 
+/// A contact with a triangle. The point of contact moves with the three corners, each by its weight, and a corner takes that share of the force.
+fn addTouch(index: u32, i: u32, alpha: f32) {
+  let v = cornersOf(manifolds[index].colliderB);
+  let bodyA = manifolds[index].bodyA;
+  let isA = bodyA == i;
+  let a = motionOf(bodyA, poses[bodyA]);
+  let corners = mat3x3f(poses[v.x].p.xyz - bodies[v.x].x0p.xyz, poses[v.y].p.xyz - bodies[v.y].x0p.xyz, poses[v.z].p.xyz - bodies[v.z].x0p.xyz);
+  let n = manifolds[index].n;
+  let t = tangentOf(n);
+  let basis = mat3x3f(n, t, cross(n, t));
+  let friction = manifolds[index].friction;
+  let count = min(manifolds[index].count, 4u);
+  for (var c = 0u; c < count; c++) {
+    let contact = manifolds[index].c[c];
+    let share = select(-dot(contact.rB, vec3f(v == vec3u(i))), 1.0, isA);
+    if (share == 0.0) { continue; }
+    let r = select(vec3f(0.0), contact.rA, isA);
+    let slide = a.p + cross(a.w, contact.rA) - corners * contact.rB;
+    let force = contactForce(contact.c0, slide * basis, vec3f(contact.lambdaN, contact.lambdaT, contact.lambdaB),
+      vec3f(contact.kN, contact.kT, contact.kB), friction, (contact.feature & CONTACT_STICK) != 0u, alpha,
+      select(contact.lambdaN, -1.0, vbdMode()), share * dot(n, toTarget.p + cross(toTarget.w, r)));
+    if (force.k.x == 0.0 && force.lambda.x == 0.0) { continue; }
+    let k = force.k * (share * share);
+    addPoint(r, -share * (basis * force.lambda), mat3x3f(n * k.x, basis[1] * k.y, basis[2] * k.z) * transpose(basis));
+  }
+}
+
 fn addManifold(index: u32, i: u32, own: Motion, alpha: f32) {
+  if (isTriangle(manifolds[index].colliderB)) {
+    addTouch(index, i, alpha);
+    return;
+  }
   let bodyA = manifolds[index].bodyA;
   let bodyB = manifolds[index].bodyB;
   let isA = bodyA == i;

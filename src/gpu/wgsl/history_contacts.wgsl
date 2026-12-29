@@ -44,7 +44,11 @@ fn bodyOf(collider: u32) -> u32 {
 }
 
 /// How the centre of B lay from that of A when the arms were made.
-fn towardsB(colliderA: u32, colliderB: u32) -> vec3f { return bodies[bodyOf(colliderB)].x0p.xyz - bodies[bodyOf(colliderA)].x0p.xyz; }
+fn towardsB(colliderA: u32, colliderB: u32) -> vec3f {
+  // On a triangle rB is no arm but three weights. They keep a thousandth of its size.
+  if ((colliderB & (TRIANGLE_BIT | PLANE_BIT)) == TRIANGLE_BIT) { return vec3f(0.0); }
+  return bodies[bodyOf(colliderB)].x0p.xyz - bodies[bodyOf(colliderA)].x0p.xyz;
+}
 
 @compute @workgroup_size(64)
 fn keep(@builtin(global_invocation_id) gid: vec3u) {

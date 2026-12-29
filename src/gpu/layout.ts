@@ -2,6 +2,7 @@
 // Every offset is in 32-bit words. tests/gpu/layout.test.ts compares them with what WGSL reports.
 
 import type { BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import { solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { NUMERICS } from '../sim/defaults.ts';
 
@@ -24,9 +25,9 @@ export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
 export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2, BEND: 3 } as const;
 export const CNT = {
   PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
-  COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, COUNT: 16,
+  COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, PAIRS_MESH: 9, MESH_DROPPED: 10, COUNT: 16,
 } as const;
-export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, COLOR0: 8, COUNT: 40 } as const;
+export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, PAIRS_MESH: 4, COLOR0: 8, COUNT: 40 } as const;
 
 /** Strides in words. */
 export const PARAMS_WORDS = 60;
@@ -40,6 +41,8 @@ export const MANIFOLD_WORDS = 76;
 export const JOINT_WORDS = 56;
 export const SPRING_WORDS = 20;
 export const TET_WORDS = 20;
+/** A triangle of a solid surface, see wgsl/mesh.wgsl. */
+export const TRIANGLE_WORDS = 20;
 
 export const PARAMS = {
   gravity: 0, dt: 3, invDt: 4, alpha: 5, beta: 6, gamma: 7, kStart: 8, kMax: 9, vbdStiffness: 10, contactSlop: 11,
@@ -51,7 +54,7 @@ export const PARAMS = {
   triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yq: 12, inertia: 16, radius: 19, flags: 20 } as const;
-export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
+export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, rest: 18 } as const;
 export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
 export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
 export const JOINT = {
@@ -270,6 +273,28 @@ export function buildExclusions(bodyCapacity: number, joints: readonly Pick<Join
   return { offsets, entries };
 }
 
+/** Bit 15 of the group marks the vertices of solid surfaces, whose colliders only touch planes (wgsl/pairs_traverse.wgsl). */
+const SURFACE_GROUP = 0x8000;
+const MESH = { SELF: 8, CLOSED: 16 } as const;
+
+/** The records of wgsl/mesh.wgsl. */
+export function packTriangles(m: SolidTriangles): Words {
+  const w = new Words(m.count * TRIANGLE_WORDS);
+  for (let t = 0; t < m.count; t++) {
+    const at = t * TRIANGLE_WORDS, solid = m.solids[m.solidOf[t]!]!, rest = m.rest.subarray(6 * t, 6 * t + 6);
+    w.u.set(m.corners.subarray(3 * t, 3 * t + 3), at);
+    w.u[at + 3] = (solid.self ? MESH.SELF : 0) | (m.closed[t] ? MESH.CLOSED : 0);
+    w.u.set(m.twins.subarray(3 * t, 3 * t + 3), at + 4);
+    w.u[at + 7] = solid.family;
+    w.u.set(m.tears.subarray(3 * t, 3 * t + 3), at + 8);
+    w.f[at + 11] = solid.friction;
+    w.f.set(rest, at + 12);
+    w.f[at + 18] = solid.radius;
+    w.f[at + 19] = THREAD_SHARE * (solid.stiffness ?? 0);
+  }
+  return w;
+}
+
 export interface PackedScene {
   poses: Words;
   velocities: Words;
@@ -285,6 +310,8 @@ export interface PackedScene {
   /** Degenerate tets are dropped, so this can be lower than scene.tets.length. */
   tetCount: number;
   liveTets: TetDesc[];
+  mesh: SolidTriangles;
+  triangles: Words;
 }
 
 /** Packs exactly the scene's own objects; capacity padding is the buffer owner's job. */
@@ -306,6 +333,17 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   const colliders = new Words(solid.length * COLLIDER_WORDS), planes = new Words(flat.length * COLLIDER_WORDS);
   solid.forEach((c, i) => packCollider(colliders, i * COLLIDER_WORDS, c));
   flat.forEach((c, i) => packCollider(planes, i * COLLIDER_WORDS, c));
+  const mesh = solidTriangles(scene);
+  if (mesh.count > 0) {
+    const rest = new Map<number, number>();
+    mesh.corners.forEach((body, i) => rest.set(body, 2 * i));
+    solid.forEach((c, i) => {
+      const from = rest.get(c.body);
+      if (from === undefined) return;
+      colliders.f.set(mesh.rest.subarray(from, from + 2), i * COLLIDER_WORDS + COLLIDER.rest);
+      colliders.u[i * COLLIDER_WORDS + COLLIDER.groupMask]! |= SURFACE_GROUP;
+    });
+  }
   const mass = carriedMass(inverseMasses(scene.bodies), loadPath(scene.joints, scene.springs));
   const joints = new Words(scene.joints.length * JOINT_WORDS);
   scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h, mass[i]!));
@@ -316,7 +354,7 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   for (const t of scene.tets) if (packTet(tets, liveTets.length * TET_WORDS, t, scene.bodies)) liveTets.push(t);
   return {
     poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
-    joints, springs, tets, tetCount: liveTets.length, liveTets,
+    joints, springs, tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh),
   };
 }
 
@@ -324,6 +362,7 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
 const ENGINE_WORDS: ReadonlySet<number> = new Set([
   PARAMS.pairCapacity, PARAMS.manifoldCapacity, PARAMS.hashMask, PARAMS.adjStaticOffsets, PARAMS.adjStaticEntries, PARAMS.adjContactOffsets,
   PARAMS.adjContactEntries, PARAMS.adjExcludeOffsets, PARAMS.adjExcludeEntries,
+  PARAMS.adjTriangles, PARAMS.meshPairs, PARAMS.meshPairCapacity,
 ]);
 
 /** Takes over counts, solver parameters and the grab from another engine or an earlier moment. */

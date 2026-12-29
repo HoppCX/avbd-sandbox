@@ -1,4 +1,5 @@
 #import "types"
+#import "mesh_corners"
 // Incremental greedy vertex colouring (Sec. 4, "Parallelization"). Colours survive from step to step, so a round only has to
 // repair the clashes that new contacts created. Each round reads one half of `colors` and writes the other.
 
@@ -52,6 +53,11 @@ fn survey(i: u32, readHalf: u32) {
     let m = adjacency[params.adjContactEntries + e];
     look(manifolds[m].bodyA);
     look(manifolds[m].bodyB);
+    if (isTriangle(manifolds[m].colliderB)) {
+      let v = cornersOf(manifolds[m].colliderB);
+      look(v.y);
+      look(v.z);
+    }
   }
   let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
   for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {

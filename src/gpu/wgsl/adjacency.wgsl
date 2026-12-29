@@ -1,4 +1,5 @@
 #import "types"
+#import "mesh_contact"
 // Contacts per body in CSR form: clear, count, (prefix sum by scan.ts), fill.
 // Only dynamic bodies get entries: nothing ever iterates over the contacts of the ground.
 
@@ -18,6 +19,11 @@ fn clear(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 fn manifoldCount() -> u32 { return min(counters[CNT_MANIFOLDS], params.manifoldCapacity); }
+/// Of a triangle. bodyB is its first corner.
+fn otherCorners(colliderB: u32) -> vec2u {
+  let at = params.adjTriangles + 3u * (colliderB & ~TRIANGLE_BIT);
+  return vec2u(atomicLoad(&adjacency[at + 1u]), atomicLoad(&adjacency[at + 2u]));
+}
 fn solved(body: u32) -> bool { return (bodies[body].flags & BF_DYNAMIC) != 0u; }
 
 @compute @workgroup_size(64)
@@ -27,6 +33,11 @@ fn count(@builtin(global_invocation_id) gid: vec3u) {
   let b = manifolds[gid.x].bodyB;
   if (solved(a)) { atomicAdd(&adjacency[params.adjContactOffsets + a], 1u); }
   if (solved(b)) { atomicAdd(&adjacency[params.adjContactOffsets + b], 1u); }
+  if (isTriangle(manifolds[gid.x].colliderB)) {
+    let v = otherCorners(manifolds[gid.x].colliderB);
+    if (solved(v.x)) { atomicAdd(&adjacency[params.adjContactOffsets + v.x], 1u); }
+    if (solved(v.y)) { atomicAdd(&adjacency[params.adjContactOffsets + v.y], 1u); }
+  }
 }
 
 fn insert(body: u32, manifold: u32) {
@@ -40,4 +51,9 @@ fn fill(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= manifoldCount()) { return; }
   insert(manifolds[gid.x].bodyA, gid.x);
   insert(manifolds[gid.x].bodyB, gid.x);
+  if (isTriangle(manifolds[gid.x].colliderB)) {
+    let v = otherCorners(manifolds[gid.x].colliderB);
+    insert(v.x, gid.x);
+    insert(v.y, gid.x);
+  }
 }
