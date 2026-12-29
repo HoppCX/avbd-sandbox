@@ -23,6 +23,8 @@ export const PIGMENT = {
   plum: [0.4, 0.22, 0.42],
   slate: [0.42, 0.46, 0.5],
   charcoal: [0.24, 0.245, 0.27],
+  /** For metals: what they reflect is all there is to see of them, so they have to be lighter than paint. */
+  iron: [0.46, 0.47, 0.5],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 export type Pigment = keyof typeof PIGMENT;

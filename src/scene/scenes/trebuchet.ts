@@ -35,7 +35,7 @@ export const trebuchet: SceneDef = {
     const b = new SceneBuilder();
     floor(b, [0.68, 0.7, 0.55], 0.6);
     const timber = paints(b, ['umber', 'sienna'], { roughness: 0.85, pattern: 1 });
-    const iron = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.8 });
+    const iron = paint(b, 'iron', { roughness: 0.45, metalness: 0.7 });
     const stone = paint(b, 'slate', { roughness: 0.9, pattern: 3 });
     const rim = paint(b, 'bone', { roughness: 0.7 });
     const crates = paints(b, ['vermilion', 'bone', 'ochre', 'verdigris'], { roughness: 0.7, pattern: 1 });
