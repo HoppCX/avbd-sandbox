@@ -3,9 +3,9 @@
 // The bricks keep colliding while jointed (`collide`), so that a broken weld leaves two solid bricks behind.
 
 import { SceneBuilder, type JointOptions } from '../builder.ts';
-import type { SceneDef } from '../types.ts';
+import type { SceneDef, Vec3 } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
-import { floor, integerOption, paint, paints, read } from './common.ts';
+import { floor, integerOption, paint, read } from './common.ts';
 
 const WIDTH = integerOption('width', 'Bricks across', 8, 60, 40);
 const HEIGHT = integerOption('height', 'Courses', 4, 30, 20);
@@ -30,7 +30,9 @@ export const wall: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(13);
     floor(b);
-    const mats = paints(b, ['sienna', 'sienna', 'oxblood', 'umber', 'vermilion'], { roughness: 0.85, pattern: 2 });
+    // Bricks of one firing. Tones further apart look like camouflage: the eye then finds patches instead of bricks and holes.
+    const fired: readonly Vec3[] = [[0.68, 0.34, 0.22], [0.62, 0.29, 0.19], [0.73, 0.41, 0.28], [0.55, 0.25, 0.18], [0.65, 0.31, 0.24]];
+    const mats = fired.map((tone) => paint(b, tone, { roughness: 0.85, pattern: 2 }));
     // The paper breaks a joint on its force alone.
     const mortar: JointOptions = { breakForce: force, collide: true };
 
