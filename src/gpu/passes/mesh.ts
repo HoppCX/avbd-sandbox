@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { NEIGHBOURHOOD } from '../../scene/mesh.ts';
+import { NEIGHBOURHOOD, OWN_GAP } from '../../scene/mesh.ts';
 import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
@@ -27,7 +27,7 @@ export class MeshPass {
     const argsLayout = computeLayout(device, 'mesh.args', ['uniform', 'rw', 'rw']);
     const touchLayout = computeLayout(device, 'narrowphase.pairs', ['uniform', 'read', 'read', 'read', 'rw', 'read', 'read', 'rw', 'read']);
     const make = (name: string, module: string, layout: GPUBindGroupLayout, entryPoint?: string): Kernel =>
-      kernel(device, { label: `mesh.${name}`, code: wgsl(module), layouts: [layout], entryPoint, defines: { NEIGHBOURHOOD } });
+      kernel(device, { label: `mesh.${name}`, code: wgsl(module), layouts: [layout], entryPoint, defines: { NEIGHBOURHOOD, OWN_GAP } });
     const touch = (c: 0 | 1): GPUBindGroup => bind(device, touchLayout, [
       b.params, b.poses, b.bodies, b.colliders, b.manifolds[c], b.manifolds[1 - c]!, b.hash, b.counters, b.mesh,
     ], 'mesh.touch');

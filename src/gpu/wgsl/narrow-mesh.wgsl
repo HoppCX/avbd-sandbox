@@ -281,7 +281,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let step = bodies[body].yp.xyz;
     var towards = 0.0;
     for (var k = 0u; k < 3u; k++) { towards = max(towards, distance(step, bodies[v[k]].yp.xyz)); }
-    margin = selfMargin(margin, thick + size, towards);
+    let rest = array<vec2f, 3>(vec2f(word(at + 12u), word(at + 13u)), vec2f(word(at + 14u), word(at + 15u)), vec2f(word(at + 16u), word(at + 17u)));
+    let gap = ownGap(thick + size, min(distance(rest[0], rest[1]), min(distance(rest[1], rest[2]), distance(rest[2], rest[0]))));
+    margin = selfMargin(margin, gap, towards);
+    thick = gap - size;
   }
   triangle = t;
   edges = 0u;

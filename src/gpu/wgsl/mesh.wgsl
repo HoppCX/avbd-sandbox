@@ -16,6 +16,9 @@ const NEIGHBOURHOOD: f32 = $NEIGHBOURHOOD;
 /// How far two parts of a cloth look ahead for each other, as a share of the way they make towards each other in a step.
 const SELF_LOOK: f32 = 1.5;
 
+/// The distance that a vertex keeps from the triangles of its own cloth, see src/scene/mesh.ts.
+fn ownGap(thickness: f32, cell: f32) -> f32 { return max(thickness, $OWN_GAP * cell); }
+
 /// The gap up to which a sheet and one of its own vertices make contact. It moves as a whole, so only what its parts do towards each other counts, and that
 /// is taken from the step before: bodies still hold the x^t of then.
-fn selfMargin(both: f32, thickness: f32, towards: f32) -> f32 { return min(both, SELF_LOOK * towards + 0.5 * thickness); }
+fn selfMargin(both: f32, gap: f32, towards: f32) -> f32 { return min(both, SELF_LOOK * towards + 0.5 * gap); }

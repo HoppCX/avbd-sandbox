@@ -2,7 +2,7 @@ import { fromRotationVector, mul, rotate } from '../math/quat.ts';
 import type { ColliderDesc, Quat, SceneDesc, Vec3 } from '../scene/types.ts';
 import { DYNAMIC, KINEMATIC, PARTICLE, type Bodies } from './bodies.ts';
 import { collide, ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_PLANE, SOLID_SPHERE, type Solid } from './collide.ts';
-import { NEIGHBOURHOOD, ownsCorner, solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
+import { NEIGHBOURHOOD, ownGap, ownsCorner, solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { realArray, type Precision, type RealArray } from './linalg.ts';
 import { collideTriangle, normalOf, TriangleSet } from './triangle.ts';
 
@@ -219,7 +219,7 @@ export class ContactSystem {
         if (spring !== NO_SPRING && this.isTorn(spring)) torn[t] = 1;
         triMargin[t] = Math.max(triMargin[t], margin[mesh.corners[3 * t + k]]);
       }
-      const [a, b, c] = [3 * mesh.corners[3 * t], 3 * mesh.corners[3 * t + 1], 3 * mesh.corners[3 * t + 2]], grow = mesh.solids[mesh.solidOf[t]].radius + triMargin[t];
+      const [a, b, c] = [3 * mesh.corners[3 * t], 3 * mesh.corners[3 * t + 1], 3 * mesh.corners[3 * t + 2]], grow = mesh.solids[mesh.solidOf[t]].radius + triMargin[t] + ownGap(0, mesh.cell[t]);
       for (let k = 0; k < 3; k++) {
         triLo[3 * t + k] = Math.min(x[a + k], x[b + k], x[c + k]) - grow;
         triHi[3 * t + k] = Math.max(x[a + k], x[b + k], x[c + k]) + grow;
@@ -254,7 +254,7 @@ export class ContactSystem {
     const v0 = mesh.corners[3 * t], v1 = mesh.corners[3 * t + 1], v2 = mesh.corners[3 * t + 2];
     if (a === v0 || a === v1 || a === v2 || !(desc.group & 0xffff) || !(desc.mask & 1)) return;
     if (!((bodies.flags[a] | bodies.flags[v0] | bodies.flags[v1] | bodies.flags[v2]) & DYNAMIC)) return;
-    const own = desc.family !== 0 && desc.family === solid.family, thickness = c.radius + solid.radius;
+    const own = desc.family !== 0 && desc.family === solid.family, thickness = c.radius + solid.radius, gap = own ? ownGap(thickness, mesh.cell[t]) : thickness;
     let margin = this.margin[a] + this.triMargin[t];
     if (own) {
       if (!solid.self || !(bodies.flags[a] & PARTICLE)) return;
@@ -266,9 +266,9 @@ export class ContactSystem {
         towards = Math.max(towards, Math.hypot(v[3 * a] - v[3 * b], v[3 * a + 1] - v[3 * b + 1], v[3 * a + 2] - v[3 * b + 2]) * h);
       }
       // What lies side by side in the sheet does not touch, however it is folded. A cell counts as well, for sheets thinner than that.
-      if (away < Math.max(NEIGHBOURHOOD * thickness, NEIGHBOURHOOD * cellOf(mesh, t))) return;
+      if (away < Math.max(NEIGHBOURHOOD * thickness, NEIGHBOURHOOD * mesh.cell[t])) return;
       // The sheet moves as a whole; only what its parts do towards each other needs looking ahead.
-      margin = Math.min(margin, SELF_LOOK * towards + 0.5 * thickness);
+      margin = Math.min(margin, SELF_LOOK * towards + 0.5 * gap);
     }
     for (let k = 0; k < 3; k++) {
       corners[k] = x[3 * v0 + k];
@@ -291,7 +291,7 @@ export class ContactSystem {
       if (twin === NO_SPRING || twin > t || this.torn[twin]) edges |= 1 << k;
     }
     const drift = (k: number): number => h * ((this.travel(v0, k) + this.travel(v1, k) + this.travel(v2, k)) / 3 - this.travel(a, k));
-    if (collideTriangle(c, corners, solid.radius, where, mesh.closed[t] === 1, margin, old ? margin : 0, edges, (k) => ownsCorner(mesh, this.torn, t, k), touch,
+    if (collideTriangle(c, corners, gap - c.radius, where, mesh.closed[t] === 1, margin, old ? margin : 0, edges, (k) => ownsCorner(mesh, this.torn, t, k), touch,
       drift(0), drift(1), drift(2)) === 0) return;
 
     const m = this.nextManifold(), w = touch.weights;
@@ -528,12 +528,6 @@ const TRIANGLE = 0x2000000;
 /** How far two parts of a cloth look ahead for each other, as a share of the way they make towards each other in a step. */
 const SELF_LOOK = 1.5;
 const side = new Float64Array(3);
-
-/** Shortest edge of a triangle on the flat sheet. */
-function cellOf(mesh: SolidTriangles, t: number): number {
-  const r = mesh.rest, o = 6 * t;
-  return Math.min(Math.hypot(r[o] - r[o + 2], r[o + 1] - r[o + 3]), Math.hypot(r[o + 2] - r[o + 4], r[o + 3] - r[o + 5]), Math.hypot(r[o + 4] - r[o], r[o + 5] - r[o + 1]));
-}
 
 /** Orthonormal basis from one vector; continuous except when n crosses the horizontal plane. */
 function loadBasis(basis: RealArray, nx: number, ny: number, nz: number): void {

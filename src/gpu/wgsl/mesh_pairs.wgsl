@@ -44,15 +44,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let family = mesh[at_ + 7u];
   let radius = bitcast<f32>(mesh[at_ + 18u]);
   let margin = max(a.w, max(b.w, c.w));
-  let lo = min(a.xyz, min(b.xyz, c.xyz)) - (radius + margin);
-  let hi = max(a.xyz, max(b.xyz, c.xyz)) + (radius + margin);
   let up = cross(b.xyz - a.xyz, c.xyz - a.xyz);
   let n = up / max(length(up), 1e-20);
   let touchesSelf = (flags & MESH_SELF) != 0u;
   let restA = vec2f(bitcast<f32>(mesh[at_ + 12u]), bitcast<f32>(mesh[at_ + 13u]));
   let restB = vec2f(bitcast<f32>(mesh[at_ + 14u]), bitcast<f32>(mesh[at_ + 15u]));
   let restC = vec2f(bitcast<f32>(mesh[at_ + 16u]), bitcast<f32>(mesh[at_ + 17u]));
-  let near = NEIGHBOURHOOD * min(distance(restA, restB), min(distance(restB, restC), distance(restC, restA)));
+  let cell = min(distance(restA, restB), min(distance(restB, restC), distance(restC, restA)));
+  let grow = radius + margin + select(0.0, ownGap(0.0, cell), touchesSelf);
+  let lo = min(a.xyz, min(b.xyz, c.xyz)) - grow;
+  let hi = max(a.xyz, max(b.xyz, c.xyz)) + grow;
   // A cloth that does not touch itself is skipped by whole branches of the tree.
   let tag = select(colliderTag(family, true), TAG_NONE, touchesSelf);
   let moving = (state & BF_DYNAMIC) != 0u;
@@ -82,8 +83,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
           let away = min(distance(rest, restA), min(distance(rest, restB), distance(rest, restC)));
           let own = step_(body);
           let towards = max(distance(own, step_(v.x)), max(distance(own, step_(v.y)), distance(own, step_(v.z))));
-          let reach = selfMargin(margin + poses[body].p.w, thickness, towards) + thickness;
-          wanted = away >= max(near, NEIGHBOURHOOD * thickness) && abs(dot(poses[body].p.xyz - a.xyz, n)) <= reach;
+          let gap = ownGap(thickness, cell);
+          let reach = selfMargin(margin + poses[body].p.w, gap, towards) + gap;
+          wanted = away >= NEIGHBOURHOOD * max(cell, thickness) && abs(dot(poses[body].p.xyz - a.xyz, n)) <= reach;
         }
       }
       if (wanted) {
