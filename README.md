@@ -13,13 +13,14 @@ This is an independent implementation written from the paper. It is not by the p
 
 ## What you can do
 
+- Write a word in bricks and knock it down: that is the scene it opens with, and a link sends your word to somebody else.
 - Pick a plate from the index (`P`): scenes from the paper, structures, machines, cloth and soft bodies, large piles.
 - Write a word of up to ten letters. It is built in bricks and shot to pieces, and the link in the address bar shows it to whoever gets it.
 - Get your hands in: grab, throw, spawn, blast, cut, link and remove bodies. Some scenes drive with `W A S D` or act on `Space`.
 - Build a world of your own on the blank plate: while time stands still, blocks snap together, a stroke sets a row or a tower, and links join
   what you point at. Save any scene as it is at this moment to a file, put a small one into a link, and find your last few in the index.
-- Solve exercises with your hands: bring something down with one ball, take three blocks out of a tower that has to stand, and more, each with up to three
-  marks for an elegant way.
+- Solve two exercises with your hands: bring something down with one ball, and take three blocks out of a tower that has to stand, each with up to
+  three marks for an elegant way.
 - Turn back time: hold `Z`, or drag the bar above the tools. Change the solver, let go, and the same moment ends differently. `Q` slows time
   down, `Ctrl+Z` takes back what a tool did, and the last ten seconds can be saved as a film.
 - Change the solver while it runs: iterations, substeps, `alpha`, `beta`, `gamma`, and a switch from AVBD to plain VBD (`V`).
