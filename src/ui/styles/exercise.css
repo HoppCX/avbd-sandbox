@@ -46,6 +46,7 @@
 
 /* A tool that is not part of an exercise is put away: it has sunk into the dock. */
 .transport-tools .icon-button.is-away { opacity: 0.3; translate: 0 9px; }
+.transport-tools .is-away .tool-name { visibility: hidden; }
 .transport-tools .icon-button { transition: translate 0.25s ease-out, opacity 0.25s; }
 
 @media (max-width: 720px), (max-height: 520px) {
@@ -54,6 +55,10 @@
   .goal .moon { margin-top: 2px; }
   .plate > .result { bottom: calc(var(--dock) + 26px); }
   .plate:has(.result) + .notice { bottom: calc(var(--dock) + 196px); }
+}
+/* On its side: next to the title, which takes the left. */
+@media (max-height: 520px) and (min-width: 640px) {
+  .plate > .result, .plate > .result.is-lost { left: auto; right: calc(var(--edge-right) + 8px); translate: none; max-width: calc(100vw - clamp(304px, 44vw, 380px) - var(--edge-left) - var(--edge-right) - 24px); }
 }
 @media (pointer: coarse) {
   .result-ways { gap: 0 18px; margin-bottom: -6px; }

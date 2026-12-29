@@ -275,4 +275,42 @@ describe('building while time stands still', () => {
     expect(pos[1]).toBeCloseTo(0.5);
     expect(pos[0] * 2).toBeCloseTo(Math.round(pos[0] * 2));
   });
+
+  it('carries it there as well when the hand is quicker than the graphics card', async () => {
+    const { tools, world, move, answer } = site('grab', TOP), there = { ...GROUND, point: [3.04, 0, 0.02] as Vec3 };
+    const answers: ((hit: PickHit | null) => void)[] = [];
+    const settle = async (hit: PickHit | null): Promise<void> => { answers.shift()!(hit); await answer(); };
+    world.pick.mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    // Over before it is known what was taken.
+    void tools.begin(500, 350);
+    tools.move(700, 350);
+    tools.end();
+    expect(move).not.toHaveBeenCalled();
+    await settle(TOP);
+    expect(world.pick).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 7);
+    await settle(there);
+    expect(move).toHaveBeenCalledTimes(1);
+    const [body, pos] = move.mock.calls[0] as unknown as [number, Vec3];
+    expect(body).toBe(7);
+    expect(pos[0]).toBeGreaterThan(1);
+    // Over before it is known where it goes.
+    void tools.begin(500, 350);
+    await settle(TOP);
+    tools.move(700, 350);
+    tools.end();
+    expect(move).toHaveBeenCalledTimes(1);
+    await settle(there);
+    expect(move).toHaveBeenCalledTimes(2);
+    expect(tools.waiting).toBe(false);
+    // A click moves nothing, and neither does a stroke that was called off.
+    void tools.begin(500, 350);
+    tools.end();
+    await settle(TOP);
+    void tools.begin(500, 350);
+    tools.move(700, 350);
+    tools.cancel();
+    await settle(TOP);
+    expect(answers).toHaveLength(0);
+    expect(move).toHaveBeenCalledTimes(2);
+  });
 });
