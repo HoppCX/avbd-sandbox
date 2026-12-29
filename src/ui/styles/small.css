@@ -136,7 +136,7 @@
   .transport-tools { order: 1; border-bottom: 0; }
   .transport-panels { border-left: 0; }
   .transport .icon-button { flex: 0 1 50px; min-width: min(44px, (100vw - 8px) / 16); }
-  .masthead { right: auto; width: calc(clamp(316px, 44vw, 380px) + var(--edge-left)); padding-right: 0; }
+  .masthead { right: auto; width: calc(clamp(304px, 44vw, 380px) + var(--edge-left)); padding-right: 0; }
   .masthead-below { right: 0; }
   .inspector, .inspector.is-algorithm, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
     left: auto !important; width: calc(min(400px, 50vw) + env(safe-area-inset-right)); max-height: calc(100dvh - var(--dock)); padding-right: env(safe-area-inset-right) !important; border-left: 1px solid var(--rule);
