@@ -40,7 +40,7 @@ import { stress } from './scenes/stress.ts';
 import { blank } from './scenes/blank.ts';
 
 export const SCENES: readonly SceneDef[] = [
-  letters, contraption, siege, amphora, mangle, walker, suspension, domino,
+  letters, amphora, contraption, siege, mangle, walker, suspension, domino,
   wall, clothrain, cards, pile, chainmail, pendulum, piles, flag, stack, friction, chains, springs,
   demolition, arch, jenga, bridge,
   rover, crane, trebuchet, ragdolls, drum, tensegrity,

@@ -256,7 +256,7 @@ A capsule over a box face gets a contact at both ends at any tilt, so that one t
 ### Surfaces
 
 Cloth and the skins of soft bodies are made of particles, whose spheres alone would let through whatever is smaller than a cell. A surface with
-`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/{mesh_pairs,narrow-mesh}.wgsl`). The particles
+`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/{mesh_pairs,narrow-mesh*}.wgsl`). The particles
 are then as thick as the cloth, a few millimetres, and their own spheres only touch planes.
 
 - **A contact on a triangle** is an ordinary contact whose point on side B moves with three particles: pB - pB^t = sum_i w_i (x_i - x_i^t). Particle i takes the
@@ -265,12 +265,15 @@ are then as thick as the cloth, a few millimetres, and their own spheres only to
 - **Pairs.** The triangles are not in the tree. Each walks down the tree of the colliders with its box, one dispatch per substep.
 - **Contacts** are the corners of a box over the face, the corners of the triangle against the box, edges against edges, and the end points and axis of a round shape.
   An edge or corner belongs to several triangles; the first that is not torn answers for it.
+- **Cylinders and hulls** touch cloth through one function, how far a point is outside of them along the normal of the face it is furthest beyond. It is convex, so its lowest value
+  along an edge of a triangle, where the edge touches, takes a few cuts of the tangents at its two ends. The direction there is the one between their two normals
+  that is square to the edge. The kernel that knows them (`narrow-mesh-convex`) takes the place of `narrow-mesh-plain` in worlds that have both.
 - **Sides.** The skin of a soft body has an outside. A cloth keeps a body on the side on which it was in the last step, or else on that of its centre, and a contact that
   held a step ago is kept somewhat deeper than the body is thick. So a body that outruns the force building up against it is brought back.
 - **Unit of stiffness.** S from the masses alone is that of a vertex of a gram, while whoever pushes it pulls at threads of thousands of N/m. Contacts with other
   bodies therefore add 0.3 of the stiffness of the threads. Then 14 kg at 40 m/s do not go through a sheet of 0.6 kg with 10 iterations (docs/NUMERICS.md, "Cloth").
 - **Folds** stay apart, by a third of a cell at least (`ownGap`), through the contacts of the vertices of a cloth with its own triangles (`self`), except within 1.5 cells or thicknesses on the flat sheet, which is what
-  `Collider.rest` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
+  `restOf()` in `mesh_pairs.wgsl` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
 
 Kernels that read contacts are compiled with MESH = false in worlds without such surfaces, and `MeshPass` does not exist there.
 
