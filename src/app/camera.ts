@@ -108,6 +108,7 @@ export class OrbitCamera {
 
   private glideFrom(from: Orbit, seconds: number, ease: (t: number) => number): void {
     this.glide = { from: copy(from), time: 0, seconds, ease };
+    this.waits = false;
     this.now = copy(from);
   }
 

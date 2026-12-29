@@ -50,6 +50,30 @@ fn visibilityAt(pixel: vec2f, depth: f32, slope: f32, n: vec3f) -> Light {
   return Light(best.r, best.g, root * abs(root), saturate(error - 1.0));
 }
 
+/// The same for cloth, whose folds hide each other everywhere: the average over the pixels around that fit, so that light and shade do not change
+/// in steps along a fold.
+fn visibilityAround(pixel: vec2f, depth: f32, slope: f32, n: vec3f) -> Light {
+  let at = vec2i(pixel);
+  let top = vec2i(frame.viewport.xy) - 1;
+  let slack = slope + 0.004 * depth;
+  var sum = vec2f(0.0);
+  var near = vec3f(0.0);
+  var total = 0.0;
+  for (var i = 0; i < 9; i++) {
+    let o = vec2i(i % 3, i / 3) - 1;
+    let there = clamp(at + o, vec2i(0), top);
+    let v = textureLoad(visibility, there, 0);
+    let off = misfit(v, depth, slack * f32(1 + abs(o.x) + abs(o.y)), n);
+    let w = f32((2 - abs(o.x)) * (2 - abs(o.y))) * saturate(2.0 - off);
+    sum += v.rg * w;
+    near += (textureLoad(bounced, there, 0).rgb * 2.0 - 1.0) * w;
+    total += w;
+  }
+  if (total < 0.5) { return Light(1.0, 1.0, vec3f(0.0), 1.0); }
+  near = select(vec3f(0.0), near / total, (frame.flags & FF_BOUNCE) != 0u);
+  return Light(sum.x / total, sum.y / total, near * abs(near), 0.0);
+}
+
 /// Backdrop: constant below the horizon, so the ground can fade into it without a seam.
 fn voidAt(dir: vec3f) -> vec3f {
   let t = smoothstep(0.0, 0.9, dir.y);
