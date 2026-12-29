@@ -276,9 +276,14 @@ export class OrbitCamera {
     this.glideFrom(this.now, GLIDE, easeInOut);
   }
 
+  /** The window has another shape, and the middle of the picture is elsewhere in it. */
+  recentre(by: Vec3): void {
+    for (const o of [this.home, this.goal, ...(this.glide ? [this.glide.from] : [])]) o.target = v3.add(o.target, by);
+  }
+
   /** Travels along with something that moved, and so does the way home. */
   carry(by: Vec3): void {
-    for (const o of [this.home, this.goal, ...(this.glide ? [this.glide.from] : [])]) o.target = v3.add(o.target, by);
+    this.recentre(by);
     this.carried = v3.add(this.carried, by);
   }
 

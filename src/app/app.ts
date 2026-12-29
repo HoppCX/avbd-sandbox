@@ -134,6 +134,8 @@ export class App {
   world: SimWorld | null = null;
   /** The latest figure of the Lab. */
   private figure: LabWorld | null = null;
+  /** What the present opening view was made for. `null`: somebody's own view came with the link. */
+  private opened: { scene: SceneDesc; target: Vec3 } | null = null;
 
   /** The solver of the present world is compiled. */
   private solvable = false;
@@ -603,7 +605,14 @@ export class App {
     const upright = !camera && !this.figure && !scene.shots && this.canvas.clientWidth < this.canvas.clientHeight;
     const { view, aspect } = upright ? trim(scene) : { view: scene.camera, aspect: DESIGN_ASPECT };
     this.camera.aspect = aspect;
+    this.opened = camera ? null : { scene, target: view.target };
     return view;
+  }
+
+  /** A phone that is turned from its side to upright, or back, gets the picture that it would have opened with. */
+  private turnWindow(): void {
+    const { opened } = this;
+    if (opened && !this.lab) this.camera.recentre(v3.sub(this.opening(opened.scene, null).target, opened.target));
   }
 
   private describe(request: Request): SceneDesc {
@@ -1124,6 +1133,7 @@ export class App {
       const box = entry?.devicePixelContentBoxSize?.[0];
       this.devicePixels = box ? { width: box.inlineSize, height: box.blockSize } : null;
       this.resize();
+      this.turnWindow();
       this.frameLab();
     });
     try {

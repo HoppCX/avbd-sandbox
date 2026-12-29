@@ -107,6 +107,24 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
     }
   });
 
+  await step('opened on its side and turned upright, the scene is as large as if it had opened upright', async () => {
+    const view = async (width, height, reload) => {
+      await page.setViewportSize({ width, height });
+      if (reload) {
+        await page.reload();
+        await until(() => window.__avbd?.app.world && !window.__avbd.state.loading.value);
+      }
+      await pause(1500);
+      await page.evaluate(() => window.__avbd.actions.resetCamera());
+      await pause(1500);
+      return page.evaluate(() => { const { camera } = window.__avbd.app; return [camera.pixelsPerMetre(), ...camera.describe().target]; });
+    };
+    const opened = await view(390, 844, true);
+    await view(844, 390, true);
+    const turned = await view(390, 844, false);
+    opened.forEach((v, i) => assert.ok(Math.abs(v - turned[i]) < 0.02 * Math.max(1, Math.abs(v)), `${opened} became ${turned}`));
+  });
+
   await step('everything is on the screen, upright and on its side', async () => {
     for (const [width, height] of [[320, 568], [360, 640], [430, 932], [640, 360], [667, 375], [844, 390], [932, 430], [390, 844]]) {
       await page.setViewportSize({ width, height });
