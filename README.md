@@ -17,6 +17,8 @@ This is an independent implementation written from the paper. It is not by the p
 - Get your hands in: grab, throw, spawn, blast, cut, link and remove bodies. Some scenes drive with `W A S D` or act on `Space`.
 - Build a world of your own on the blank plate: while time stands still, blocks snap together, a stroke sets a row or a tower, and links join
   what you point at. Save any scene as it is at this moment to a file, put a small one into a link, and find your last few in the index.
+- Solve exercises with your hands: bring something down with one ball, take three blocks out of a tower that has to stand, and more, each with up to three
+  marks for an elegant way.
 - Change the solver while it runs: iterations, substeps, `alpha`, `beta`, `gamma`, and a switch from AVBD to plain VBD (`V`).
 - Solve a scene twice at once (`Y`): as it is on the left, with plain VBD or another setting on the right. Drag the divider across the picture,
   and whatever you throw at one side hits both.
@@ -110,6 +112,7 @@ npm run test:gpu    # shaders and engine in a headless Chromium; slow without a 
 npm run test:e2e    # a walk through the application the way a person would use it
 npm run lint
 node tools/tour.mjs            # loads every plate and runs it for a moment
+node tools/exercises.mjs       # solves every exercise with the mouse
 node tools/monkey.mjs 7 120    # clicks, types and changes scenes at random for two minutes, from seed 7
 ```
 
@@ -124,6 +127,7 @@ development server. [.github/workflows/gpu.yml](.github/workflows/gpu.yml) runs 
 | `src/gpu` | the engine: broadphase, narrowphase, colouring and the AVBD passes, in WGSL |
 | `src/cpu` | double-precision reference solver and the XPBD and sequential impulse baselines |
 | `src/lab` | the side-by-side figures |
+| `src/exercises` | exercises: goals, scenes and judges |
 | `src/render` | renderer, raster and ray traced |
 | `src/app`, `src/ui` | loop, input, tools and the Preact interface |
 | `tests`, `tools` | tests; browser walk-through and thumbnail pictures (`node tools/plates.mjs`) |

@@ -6,7 +6,9 @@
 //     apply and persist it, then write the accepted value back to the signal;
 //   - what only the interface cares about (open panels, overlays): `state.ui`, written by the interface itself.
 // Components never reach past this file into the engine.
-import { batch, signal, type Signal } from '@preact/signals';
+import { batch, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import type { Results } from './progress.ts';
+import type { ExerciseState } from '../exercises/types.ts';
 import type { FieldKind, LinkKind, SimStats } from '../sim/types.ts';
 import type { BenchReport } from './bench.ts';
 import type { MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
@@ -344,6 +346,11 @@ export interface AppState {
   /** What the guided tour says and does. Null without one. */
   tour: Signal<TourState | null>;
 
+  /** Set while an exercise is open. */
+  exercise: Signal<ExerciseState | null>;
+  /** The best results of this visitor, by the ids of the exercises. */
+  results: ReadonlySignal<Results>;
+
   /** Set while a side-by-side figure is loaded. */
   lab: Signal<LabModel | null>;
   /** One per variant, replaced every frame. Applied directly to the DOM, so it does not re-render anything. */
@@ -392,6 +399,8 @@ export interface AppActions {
   stepBack(): void;
   /** Takes back the last thing that a tool did. */
   undo(): void;
+  /** Goes back to before what went wrong: the last stroke, or a few seconds where nothing was done by hand. */
+  retry(): void;
   /** Saves a video of the last seconds, which run once more while it is taken. */
   saveReplay(): void;
 
@@ -444,7 +453,7 @@ export function effectiveView(state: AppState): Readonly<ViewSettings> {
   return { ...view, lighting: 'raster', overlayContacts: false, overlayBvh: false, colorMode: view.colorMode === 'solver-color' ? 'material' : view.colorMode };
 }
 
-export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
+export function createState(theme: ViewSettings['theme'] = 'day', results: ReadonlySignal<Results> = signal({})): AppState {
   return {
     status: signal<AppStatus>({ kind: 'starting' }),
     loading: signal<LoadingInfo | null>(null),
@@ -482,6 +491,8 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     divider: signal(0.5),
     readings: signal<Readings>(NO_READINGS),
     tour: signal<TourState | null>(null),
+    exercise: signal<ExerciseState | null>(null),
+    results,
     lab: signal<LabModel | null>(null),
     labAnchors: signal<readonly LabAnchor[]>([]),
     labVersion: signal(0),
@@ -497,6 +508,18 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     },
   };
 }
+
+/** The tools that the present scene offers. Null: all of them. A figure of the Lab can only be pulled on, and an exercise says what it is solved with. */
+export const usableTools = (state: AppState): readonly ToolId[] | null => {
+  const exercise = state.exercise.value;
+  return exercise ? (Object.keys(exercise.info.tools) as ToolId[]).filter((id) => exercise.left[id] !== 0) : state.lab.value?.tools ?? null;
+};
+
+/** Parameters whose sliders have no effect, or are not allowed to have one. */
+export const pinnedParams = (state: AppState): readonly (keyof SolverParams)[] => {
+  const free = state.exercise.value?.info.params, all = Object.keys(DEFAULT_PARAMS) as (keyof SolverParams)[];
+  return state.exercise.value ? all.filter((key) => !free?.includes(key)) : state.lab.value?.pinned ?? [];
+};
 
 /**
  * The part of the actions that is nothing but bookkeeping on the signals, for the app to spread into its own AppActions and

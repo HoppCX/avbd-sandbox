@@ -1,9 +1,11 @@
 import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { findExercise } from '../exercises/list.ts';
 import type { SceneDef } from '../scene/types.ts';
 import { CompareOffer } from './Compare.tsx';
 import { RecordingButton } from './Colophon.tsx';
+import { ExerciseLine, ExerciseLinks } from './Exercise.tsx';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { Icon } from './icons.tsx';
@@ -45,6 +47,7 @@ export function Masthead(): JSX.Element {
               <Icon name={open ? 'up' : 'down'} size={18} />
             </button>
           </h2>
+          <ExerciseLine />
           {!small && open && <CaptionText def={def} />}
           <CompareOffer />
         </div>
@@ -73,12 +76,17 @@ export function Masthead(): JSX.Element {
   );
 }
 
-const CaptionText = ({ def }: { def: SceneDef }): JSX.Element => (
-  <>
-    <p class="caption-text">{def.caption}</p>
-    {def.hint && <p class="caption-hint">{def.keys && coarsePointer.value ? touchHint(def.hint) : def.hint}</p>}
-  </>
-);
+function CaptionText({ def }: { def: SceneDef }): JSX.Element {
+  const exercise = findExercise(def.id), hint = coarsePointer.value ? exercise?.touch ?? (def.keys && def.hint ? touchHint(def.hint) : def.hint) : def.hint;
+  return (
+    <>
+      {/* The goal of an exercise stands above it already. */}
+      <p class="caption-text">{exercise?.text ?? def.caption}</p>
+      {hint && <p class="caption-hint">{hint}</p>}
+      <ExerciseLinks scene={def.id} />
+    </>
+  );
+}
 
 function MastheadTools(): JSX.Element {
   const { state } = useUi();

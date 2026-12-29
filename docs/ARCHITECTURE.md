@@ -29,6 +29,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback, returning to the past |
 | `src/gpu/{roster,history}.ts` | Who is in the world, as far as the CPU knows; the last seconds of it |
 | `src/render/*` | WebGPU renderer |
+| `src/exercises/*`, `src/app/{referee,progress}.ts` | Exercises: goals, scenes and judges; who watches over them, and what a visitor has solved |
 | `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
 | `src/app/tour/*` | The guided tour: its stops as data, the player, and its hold on the application |
 | `src/audio/*` | Sound: the synthesiser and what it is told of the world |
@@ -488,6 +489,22 @@ The names of the two sides are text on the page. In films and stills `split-titl
 - Filters reach as far as the penumbra is wide (distance of the caster times the size of the sun) and retreat as rays add up. After 250 rays per
   pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`. `FrameInput.still` tells that nothing
   moves, which allows four times as many rays per frame.
+
+## Exercises
+
+An exercise is an ordinary scene of the catalogue with a goal. Three files make one: `src/exercises/info/*` says what the index shows, which tools there
+are and how often, and what counts for the marks; it is on the page from the start. `src/exercises/works/*` builds the scene and has the judge; all of them
+come as one file when the first exercise is opened (`fetchExercises`). `tests/play/plays/*` has solutions, and tricks that must not work.
+
+- The judge is a function of the places of up to 32 bodies (`SceneDesc.watch`), which come back with the statistics every other tick and a few frames late, of
+  the strokes so far and of its own notes. It never waits for the graphics card. It answers how far things are, 0..1, and whether it is done or lost.
+- Notes, result and score lie in `SceneDesc.memory`. Strokes are kept with their marks (`Past.mark`). So all of it goes back when time does: a ball that has been
+  taken back has not been thrown, and what counts is the run that stands in the end.
+- `src/app/referee.ts` hands out the tools and asks the judge. `Tools` asks it, as `ToolRules`, whether a stroke is left, whether a body may be touched, and whether
+  pieces may be placed while time stands still. `permitted` keeps parameters of the solver as they are, also those in a link.
+- The best results are in `localStorage` under `avbd.exercises` and go nowhere else. `&beat=12.3` in an address is the result that a friend asks to beat.
+- `tests/play/cpu-hand.ts` plays with the real tools, camera and referee on the reference solver, some hundred times faster than a browser without a graphics card.
+  `CI=1 node tools/exercises.mjs [id]` performs the same plays with pointer events in a browser.
 
 ## Sound
 

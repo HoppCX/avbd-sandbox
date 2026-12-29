@@ -114,6 +114,19 @@ export function fitted(options: Readonly<ToolOptions>, before: Readonly<ToolOpti
   return { throw: keep('throw'), spawn: keep('spawn'), blast: keep('blast'), link: keep('link') };
 }
 
+/** What an exercise allows, see referee.ts. */
+export interface ToolRules {
+  has(tool: ToolId): boolean;
+  /** Strokes left. */
+  left(tool: ToolId): number;
+  touches(body: number): boolean;
+  /** Pieces may be set and moved while time stands still. */
+  readonly building: boolean;
+  acted(tool: ToolId, mark: Mark): void;
+  /** Nothing came of a stroke. */
+  undone(mark: Mark): void;
+}
+
 export class Tools {
   /** Drawn by the renderer on top of the scene. */
   readonly gizmos = new Gizmos();
@@ -151,6 +164,7 @@ export class Tools {
     private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null, private readonly act: () => void = () => {},
     /** Something has been built: a body or a link was made or taken away. */
     private readonly built: () => void = () => {},
+    private readonly rules: ToolRules | null = null,
   ) {}
 
   get lines(): FrameInput['lines'] { return this.gizmos.lines; }
@@ -158,6 +172,8 @@ export class Tools {
 
   /** True while a body hangs on the cursor; the wheel then pushes and pulls it. */
   get holding(): boolean { return this.grabbed !== null; }
+  /** The body in the hand, or -1. */
+  get held(): number { return this.grabbed?.body ?? -1; }
 
   /** True while the answer to a pick is still on its way from the GPU. */
   get waiting(): boolean { return this.picks > 0; }
@@ -171,6 +187,10 @@ export class Tools {
   async begin(x: number, y: number, finger = false): Promise<boolean> {
     const world = this.world(), tool = this.state.tool.value;
     if (this.state.lab.value?.tools?.includes(tool) === false) return false;
+    if (this.rules && !(this.rules.left(tool) > 0)) {
+      if (this.rules.has(tool)) this.state.notice.value = { text: 'That was all there is of it. Rewind to get some back.', tone: 'info' };
+      return false;
+    }
     if (!world) {
       if (tool === 'grab' || tool === 'cut' || tool === 'link') return false;
       this.early.push({ x, y });
@@ -355,7 +375,9 @@ export class Tools {
 
   private remember(world: SimWorld): void {
     if (!world.past) return;
-    this.marks.push(world.past.mark());
+    const mark = world.past.mark();
+    this.marks.push(mark);
+    this.rules?.acted(this.stroke?.tool ?? this.state.tool.value, mark);
     if (this.marks.length > REMEMBERED) this.marks.shift();
   }
 
@@ -363,7 +385,9 @@ export class Tools {
     this.picks++;
     try {
       const hit = await world.pick(ray.origin, ray.direction, this.carried?.body);
-      return hit && hit.distance < this.camera.horizon ? hit : null;
+      if (!hit || hit.distance >= this.camera.horizon) return null;
+      // What has to stay as it is looks to every tool like a part of the ground.
+      return hit.dynamic && this.rules?.touches(hit.body) === false ? { ...hit, dynamic: false } : hit;
     } finally {
       this.picks--;
     }
@@ -421,7 +445,7 @@ export class Tools {
   }
 
   /** Time stands still, and nothing else than building goes on. */
-  private get still(): boolean { return !this.state.playing.value; }
+  private get still(): boolean { return !this.state.playing.value && this.rules?.building !== false; }
 
   /** What one may take away or move. Fixed parts of a scene stay, unless they have been put there by a visitor. */
   private isPiece(world: SimWorld, hit: PickHit): boolean {
@@ -550,10 +574,15 @@ export class Tools {
     const hit = this.withinReach(found, a);
     if (hit && hit.body === a.body && v3.distance(hit.point, a.point) < 0.02 * this.camera.focusDistance) return; // a click, not a stroke
     const end = hit ?? this.inAir(a, ray);
+    if (this.rules && !(this.rules.touches(a.body) && this.rules.touches(end.body))) {
+      this.state.notice.value = { text: 'Nothing can be tied to that in this exercise.', tone: 'info' };
+      return;
+    }
     this.remember(world);
     if (world.link(a, end, kind) >= 0) this.built();
     else {
-      this.marks.pop();
+      const mark = this.marks.pop();
+      if (mark) this.rules?.undone(mark);
       const text = hit?.body === a.body ? 'A link needs two different bodies.' : !a.dynamic && !end.dynamic ? 'At least one end has to be able to move.' : 'No room for more links.';
       this.state.notice.value = { text, tone: 'info' };
     }

@@ -46,6 +46,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     scrub: (ahead) => void (state.past.value = { behind: 8 - (ahead ?? 0), ahead: ahead ?? 0 }),
     stepBack: () => undefined,
     undo: () => say('There is nothing to take back.'),
+    retry: () => undefined,
     saveReplay: () => say('Video saved.'),
     reset: () => load(state.scene.value?.id ?? ''),
     setSound: (on) => void (state.sound.value = on),

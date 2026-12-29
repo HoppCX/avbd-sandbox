@@ -9,6 +9,7 @@ import { LAB_PANELS } from '../lab/plates.ts';
 import * as v3 from '../math/vec.ts';
 import type { Renderer } from '../render/index.ts';
 import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
+import { exercisesHere, fetchExercises, findExercise } from '../exercises/list.ts';
 import { defaultOptions } from '../scene/catalog.ts';
 import { groundHeight } from '../scene/ground.ts';
 import { FULL_QUALITY, type CameraState, type FrameInput, type ViewSettings } from '../render/types.ts';
@@ -29,11 +30,13 @@ import { RewindHint, browserStore, hintText } from './hint.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
+import type { Progress } from './progress.ts';
 import { Recorder, fileName, handOver } from './recorder.ts';
 import { Sizer, sizeOption } from './sizing.ts';
 import { Sketch } from './sketch.ts';
 import { narrow } from '../ui/media.ts';
 import { Stage, TOUR_HASH } from './tour/stage.ts';
+import { Referee, permitted, rivalHash, rivalInHash } from './referee.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
 import { SideBySide } from './side-by-side.ts';
 import { Tools, fitted } from './tools.ts';
@@ -58,6 +61,8 @@ const RETRIES = [500, 1500, 4000];
 const AFTER_RETURN = 5000;
 /** Seconds of the past in a replay. */
 const REPLAY = 10;
+/** Seconds that an exercise goes back when it has failed by itself. */
+const RETRY = 5;
 /** Beyond two device pixels per CSS pixel the cost quadruples and nobody sees the difference. */
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
@@ -97,6 +102,8 @@ export interface Request {
   size: 'open' | 'card' | 'person';
   /** The scene is solved twice, with this change on the right side. */
   rival: Rival | null;
+  /** The result of an exercise that came with a link, to be beaten. */
+  beat: number | null;
 }
 
 export class App {
@@ -113,6 +120,7 @@ export class App {
   readonly clock: Clock;
   /** The guided tour, and what it needs from the application. */
   readonly stage: Stage;
+  readonly referee: Referee;
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
   world: SimWorld | null = null;
@@ -187,10 +195,11 @@ export class App {
   private shareTimer = 0;
   private hint = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
+  constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState, progress: Progress) {
     this.sides = new SideBySide(state, this.camera);
     this.clock = new Clock(state, { world: () => this.world, returned: (tick, phase) => this.returned(tick, phase) }, () => reducedMotion.matches);
-    this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built());
+    this.referee = new Referee(state, progress);
+    this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built(), this.referee);
     // Before the input: while the tour leads, some keys are its own.
     this.stage = new Stage(this, canvas);
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
@@ -250,7 +259,7 @@ export class App {
     connecting.catch(() => {}); // heard below
     const link = decodeHash(location.hash), saved = worldInHash(location.hash);
     const own = saved && await this.worlds.read(saved), def = own ?? (link.scene === null ? undefined : findDef(link.scene));
-    const request = def ? this.requestFor(def, link.options, link.params, this.sides.follow(link.compare)) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
+    const request = def ? this.requestFor(def, link.options, link.params, this.sides.follow(link.compare), rivalInHash(location.hash)) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
     if (!def) link.camera = null;
     const why = this.state.notice.value;
     // The first thing the interface shows is the caption of the scene to come.
@@ -259,7 +268,11 @@ export class App {
     this.announce(request);
     // The processor builds the scene while the graphics card gets ready.
     await nextPaint();
-    if (location.hash !== BENCH_HASH) this.outline(request, link.camera);
+    if (location.hash !== BENCH_HASH) {
+      // Without it there is nothing to draw, and the load below says what is wrong.
+      if (!isReady(request.def)) await fetchExercises().catch(() => {});
+      this.outline(request, link.camera);
+    }
     this.loop.start();
     try {
       await connecting;
@@ -352,6 +365,7 @@ export class App {
 
   /** The world goes on from an earlier moment. */
   private returned(tick: number, phase: number): void {
+    this.referee.returned(tick, tick >= this.tickCount);
     this.tickCount = tick;
     this.plotted = Math.min(this.plotted, tick);
     const { world, state } = this;
@@ -465,11 +479,14 @@ export class App {
 
   // ------------------------------------------------------------------------------------------------------------------- scenes
 
-  requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>, rival: Rival | null = null): Request {
+  requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>, rival: Rival | null = null, beat: number | null = null): Request {
     const values = defaultOptions(def);
     for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = snap(o, options[o.id]!);
     const size = sizeOption(def);
-    return { def, options: values, overrides, size: size && options[size.id] === undefined ? 'open' : 'person', rival: isFigure(def) ? null : rival };
+    return {
+      def, options: values, overrides: permitted(def, overrides), size: size && options[size.id] === undefined ? 'open' : 'person', beat,
+      rival: isFigure(def) || findExercise(def.id) ? null : rival,
+    };
   }
 
   /** Somebody has changed what there is in the world. */
@@ -484,7 +501,8 @@ export class App {
   private adopt(def: SceneDef): void {
     const { request, world, state } = this;
     if (!request || !world) return;
-    this.request = { def, options: {}, overrides: {}, size: 'person', rival: request.rival };
+    this.request = { def, options: {}, overrides: {}, size: 'person', rival: request.rival, beat: null };
+    this.referee.end();
     this.prepared = null;
     batch(() => {
       state.scene.value = def;
@@ -504,7 +522,7 @@ export class App {
   private prepare(request: Request): void {
     const { def, options } = this.suit(request);
     const key = JSON.stringify([def.id, options]);
-    if (this.prepared?.key === key || isFigure(def)) return;
+    if (this.prepared?.key === key || isFigure(def) || !isReady(def)) return;
     this.prepared = { key, scene: def.build(options) };
   }
 
@@ -514,6 +532,7 @@ export class App {
     this.tools.forgetEarly();
     if (isFigure(request.def)) return;
     this.opener = request;
+    if (!isReady(request.def)) return;
     this.prepare(request);
     const { scene } = this.prepared!;
     // The sliders show the values of this scene from here on.
@@ -609,6 +628,8 @@ export class App {
       return;
     }
     try {
+      if (!isReady(request.def)) await fetchExercises();
+      if (stale()) return;
       if (isFigure(request.def)) {
         const { FIGURES, LabWorld } = await import('../lab/index.ts');
         const figure = FIGURES.find((f) => f.id === request.def.id)!;
@@ -653,6 +674,7 @@ export class App {
     this.wanted = null;
     this.worlds.forgetChanges();
     this.tools.clear();
+    this.referee.end();
     this.fading?.canvas.remove();
     this.fading = null;
     if (this.stage.leading) this.keepPicture();
@@ -701,6 +723,7 @@ export class App {
       state.toolOptions.value = this.fittedTools = fitted(state.toolOptions.value, before, world.scene.camera.distance * (request.def.category === 'own' ? BUILDING : 1));
     }
     this.camera.go();
+    this.referee.begin(request.def, world.scene, request.beat, sameScene);
     state.sceneKeys.value = request.def.keys ?? [];
     // Somebody may have turned a knob while the scene was being set up.
     if (!lab) world.setParams({ ...plate, ...request.overrides });
@@ -977,6 +1000,7 @@ export class App {
         state.history.push(this.plotted * world.params.dt, world.stats);
       }
       this.seenTick = world.stats.tick;
+      if (!travelling) this.referee.look(world, this.tools.held);
       const { follow } = world.scene, followed = follow === undefined ? undefined : world.watched?.get(follow);
       if (followed) {
         if (this.companion) this.camera.carry(v3.sub(followed, this.companion));
@@ -1064,7 +1088,10 @@ export class App {
     let mark = this.tools.takeBack();
     while (mark && !past?.holds(mark)) mark = this.tools.takeBack();
     if (!mark || !this.clock.undo(mark)) this.state.notice.value = { text: 'There is nothing to take back.', tone: 'info' };
-    else this.worlds.built();
+    else {
+      this.referee.undone(mark);
+      this.worlds.built();
+    }
   }
 
   /** Runs the last seconds once more, with the camera free to move, and films them. */
@@ -1103,6 +1130,7 @@ export class App {
     const setParams = (patch: Partial<SolverParams>): void => {
       const { world } = this, request = this.request ?? this.wanted ?? this.opener;
       if (!request) return;
+      if (Object.keys(permitted(request.def, patch)).length < Object.keys(patch).length) return say('In this exercise the solver stays as it is.');
       if (!world) {
         const params = { ...state.params.value, ...patch };
         state.params.value = params;
@@ -1125,6 +1153,11 @@ export class App {
         if (setting) this.governor.pin(setting);
         else if (COSTLY.has(key)) this.governor.relearn();
       },
+      setToolOptions: (tool, patch) => {
+        const locked = state.exercise.value?.info.options?.[tool];
+        if (locked && Object.keys(patch).some((key) => key in locked)) return;
+        plain.setToolOptions(tool, patch);
+      },
       loadScene: (id) => {
         const def = findDef(id);
         if (!def) return;
@@ -1139,6 +1172,7 @@ export class App {
         // A pointer on its way across the index is not a choice.
         this.hint = window.setTimeout(() => {
           if (isFigure(def)) void import('../lab/index.ts').catch(() => {});
+          else if (!isReady(def)) void fetchExercises().catch(() => {});
           else if (!state.loading.value) this.prepare(this.requestFor(def, {}, {}));
         }, HOVER);
       },
@@ -1151,7 +1185,7 @@ export class App {
         void this.load({ ...request, options: { ...state.options.value }, size: id === sizeOption(request.def)?.id ? 'person' : request.size });
       },
       setParam: (key, value) => setParams({ [key]: value }),
-      resetParams: () => setParams(state.plateParams.value),
+      resetParams: () => setParams(permitted(this.request?.def ?? state.scene.value!, state.plateParams.value)),
       setSound: (on) => {
         state.sound.value = on;
         rememberSound(on);
@@ -1183,6 +1217,13 @@ export class App {
       scrub: (ahead) => this.clock.drag(ahead),
       stepBack: () => this.clock.back(),
       undo: () => this.undo(),
+      retry: () => {
+        if (state.exercise.value?.touched) return this.undo();
+        const { past } = state;
+        if (!past.value) return;
+        this.clock.drag(Math.min(RETRY, past.value.behind));
+        this.clock.drag(null);
+      },
       saveReplay: () => this.saveReplay(say),
       reset: () => {
         if (this.lab) {
@@ -1203,7 +1244,7 @@ export class App {
         const url = new URL(location.href);
         url.hash = this.link(true);
         void passOn(url).then((way) => {
-          if (way === 'copied') say('Link copied. It restores the scene, its settings and this view.');
+          if (way === 'copied') say(this.referee.result === null ? 'Link copied. It restores the scene, its settings and this view.' : 'Link copied. Whoever opens it is asked to do better.');
           else if (way === 'address') say('The link is in the address bar.');
         });
       },
@@ -1232,6 +1273,7 @@ export class App {
         state.tool.value = 'spawn';
       },
       compare: (rival) => {
+        if (this.referee.active) return say('In this exercise the solver stays as it is.');
         const { request } = this;
         if (!request || this.lab) return;
         if (rival) {
@@ -1272,10 +1314,11 @@ export class App {
     const options = changed(request.options, defaultOptions(request.def)) as Record<string, number>;
     // Whoever follows the link has another graphics card.
     if (request.size === 'card') delete options[sizeOption(request.def)!.id];
+    const beat = withCamera && this.referee.result !== null ? this.referee.result : request.beat;
     return encodeHash({
       scene: request.def.id, options, params: request.overrides,
-      camera: withCamera ? this.camera.describe() : null, compare: request.rival && { rival: request.rival, at: this.sides.at },
-    });
+      camera: withCamera && !this.referee.active ? this.camera.describe() : null, compare: request.rival && { rival: request.rival, at: this.sides.at },
+    }) + (beat === null ? '' : rivalHash(beat));
   }
 
   /**
@@ -1312,7 +1355,7 @@ export class App {
       this.remember(true);
     }
     if (def?.still) this.setClock(def);
-    if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params, this.sides.follow(link.compare)), link.camera);
+    if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params, this.sides.follow(link.compare), rivalInHash(location.hash)), link.camera);
   }
 
   private missing(id: string): void {
@@ -1332,6 +1375,9 @@ const visible = (): Promise<void> => new Promise((resolve) => {
   document.addEventListener('visibilitychange', look);
   look();
 });
+
+/** Exercises are fetched when somebody wants one. */
+const isReady = (def: SceneDef): boolean => exercisesHere() || !findExercise(def.id);
 
 const rectsOf = (selector: string): DOMRect[] => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
 

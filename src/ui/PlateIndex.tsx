@@ -3,7 +3,9 @@ import type { JSX } from 'preact';
 import { useRef } from 'preact/hooks';
 import type { ShelfCard } from '../app/state.ts';
 import type { SceneDef } from '../scene/types.ts';
+import { EXERCISES } from '../exercises/list.ts';
 import { useUi } from './context.ts';
+import { Marks } from './Exercise.tsx';
 import { IconButton, Modal } from './controls.tsx';
 import { figureLabel, formatCount } from './format.ts';
 import { Icon } from './icons.tsx';
@@ -17,6 +19,7 @@ export function PlateIndex(): JSX.Element {
   const body = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const catalog = state.catalog.value;
+  const results = state.results.value, solved = EXERCISES.filter((e) => results[e.id]).length;
   const found = filterScenes(catalog, query.value), kept = filterKept(state.shelf.value, query.value);
   const close = () => void (state.ui.overlay.value = null);
   const present = state.scene.value?.id;
@@ -71,6 +74,7 @@ export function PlateIndex(): JSX.Element {
               <div class="index-section-head">
                 <h3>{section.title}</h3>
                 <p>{section.note}</p>
+                {section.id === 'exercises' && solved > 0 && <p class="index-tally">{solved} of {EXERCISES.length} solved</p>}
                 {own && <button type="button" class="link" onClick={() => { close(); actions.openWorld(); }}>Open a file</button>}
               </div>
               <ul>
@@ -79,7 +83,7 @@ export function PlateIndex(): JSX.Element {
                     <button type="button" class="plate" aria-current={def.id === present ? 'true' : undefined} onPointerEnter={() => actions.prepareScene(def.id)} onFocus={() => actions.prepareScene(def.id)} onClick={() => open(def)}>
                       {own ? <span class="thumb"><span class="thumb-blank" aria-hidden="true"><Icon name="spawn" size={44} /></span></span> : <Thumbnail id={def.id} label={figureLabel(def, catalog)} />}
                       <span class="plate-text">
-                        <span class="plate-title">{!own && <b>{figureLabel(def, catalog)}. </b>}<i>{def.title}</i></span>
+                        <span class="plate-title">{!own && <b>{figureLabel(def, catalog)}. </b>}<i>{def.title}</i>{results[def.id] && <Marks of={results[def.id]!.marks} />}</span>
                         <span class="plate-caption">{def.caption}</span>
                       </span>
                     </button>

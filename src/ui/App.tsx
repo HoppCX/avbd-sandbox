@@ -6,6 +6,7 @@ import './styles/panels.css';
 import './styles/time.css';
 import './styles/pages.css';
 import './styles/compare.css';
+import './styles/exercise.css';
 import './styles/touch.css';
 import './styles/small.css';
 import './styles/tour.css';
@@ -34,6 +35,7 @@ const PlateIndex = later(() => import('./PlateIndex.tsx').then((m) => m.PlateInd
 const KeepSheet = later(() => import('./Keep.tsx').then((m) => m.KeepSheet));
 const HelpSheet = later(() => import('./Sheets.tsx').then((m) => m.HelpSheet));
 const AboutSheet = later(() => import('./Sheets.tsx').then((m) => m.AboutSheet));
+const ExerciseSlip = later(() => import('./ExerciseSlip.tsx').then((m) => m.ExerciseSlip));
 const Unsupported = later(() => import('./Unsupported.tsx').then((m) => m.Unsupported));
 const TourCaption = later(() => import('./Tour.tsx').then((m) => m.TourCaption));
 const TourSlip = later(() => import('./Tour.tsx').then((m) => m.TourSlip));
@@ -59,6 +61,7 @@ export function App(): JSX.Element {
             <Instruments />
             <Inspector />
             <Transport />
+            {state.exercise.value && !sheet && <ExerciseSlip />}
             {!narrow.value && <Colophon />}
             {narrow.value && !sheet && <ReturnView named />}
             {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}

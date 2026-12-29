@@ -10,7 +10,7 @@ import { dispatchCounted, mostManifolds } from './dispatch.ts';
 const RECORD_BYTES = 32;
 /** The result, the counters, and the positions of a few bodies. */
 const POSITIONS_AT = RECORD_BYTES + CNT.COUNT * 4;
-const MOST_WATCHED = 16;
+const MOST_WATCHED = 32;
 const SAMPLE_BYTES = POSITIONS_AT + MOST_WATCHED * 16;
 /** Readbacks in flight. When the GPU is further behind than this, samples are skipped rather than queued. */
 const RING = 4;
