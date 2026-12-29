@@ -68,6 +68,7 @@ async function walkThrough(open) {
     await press('k');
     await page.waitForFunction(() => window.__avbd.state.stats.value.tick > 4, undefined, { timeout: 120_000 });
     await press('k');
+    await settled(page); // time comes to a stop, not to a halt
     const before = await tick();
     await press('.');
     assert.equal(await tick(), before + 1);
