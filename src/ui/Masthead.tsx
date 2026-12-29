@@ -9,6 +9,7 @@ import { Icon } from './icons.tsx';
 import { figureLabel, formatCount, touchHint } from './format.ts';
 import { coarsePointer, narrow, sideways } from './media.ts';
 import { loadNeighbour, neighbour } from './shortcuts.ts';
+import { SoundButton } from './Transport.tsx';
 
 /** Captions end with a full stop, whether or not the author of the scene typed one. */
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
@@ -82,6 +83,7 @@ function MastheadTools(): JSX.Element {
     <div class="masthead-tools">
       {state.recording.value === null ? <RunningHead /> : <RecordingButton />}
       {sideways.value && document.fullscreenEnabled && <FullScreenButton />}
+      <SoundButton tip="below" />
       <IconButton icon="share" label="Save or share" tip="below" onClick={() => void (state.ui.overlay.value = 'keep')} />
       <IconButton icon="help" label="Help" tip="below" onClick={() => void (state.ui.overlay.value = 'help')} />
     </div>

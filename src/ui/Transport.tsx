@@ -73,7 +73,7 @@ export function Transport(): JSX.Element {
         <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />
         <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
         <SpeedControl />
-        <SoundButton />
+        {!narrow.value && <SoundButton />}
       </div>
       {narrow.value && <PanelButtons />}
       <div class="transport-tools" role="group" aria-label="Tools">
@@ -91,11 +91,11 @@ export function Transport(): JSX.Element {
   );
 }
 
-/** Off until it is asked for. */
-function SoundButton(): JSX.Element {
+/** Off until it is asked for. On a small screen the dock has no room for it, and it stands above. */
+export function SoundButton({ tip }: { tip?: 'below' }): JSX.Element {
   const { state, actions } = useUi();
   const on = state.sound.value;
-  return <IconButton icon={on ? 'sound' : 'silence'} label={on ? 'Sound off' : 'Sound on'} shortcut="U" pressed={on} onClick={() => actions.setSound(!on)} />;
+  return <IconButton icon={on ? 'sound' : 'silence'} label={on ? 'Sound off' : 'Sound on'} shortcut="U" pressed={on} {...(tip && { tip })} onClick={() => actions.setSound(!on)} />;
 }
 
 /** Small screens: the ways to everything that is not on the page, where the thumb is. */
