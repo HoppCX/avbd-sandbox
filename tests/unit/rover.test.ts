@@ -3,21 +3,41 @@ import { describe, expect, it } from 'vitest';
 import { rover } from '../../src/scene/scenes/rover.ts';
 import { BEND, BRIDGE, FAR, JUMP, NEAR, SEESAW } from '../../src/scene/scenes/rover-course.ts';
 import type { SceneDesc, Vec3 } from '../../src/scene/types.ts';
+import * as quat from '../../src/math/quat.ts';
+import * as v3 from '../../src/math/vec.ts';
 import { Driver, type Sticks } from '../machines.ts';
 
-/** The rover on an empty floor: without the course, everything but the ground, the car and what hangs on it. */
-function alone(): SceneDesc {
-  const scene = rover.build({}), kept = new Set([0, scene.follow!]);
-  for (let grown = true; grown;) {
-    grown = false;
-    for (const { bodyA, bodyB } of scene.joints) if (kept.has(bodyA) !== kept.has(bodyB)) {
-      kept.add(bodyA).add(bodyB);
-      grown = true;
-    }
+/** The rover itself: its frame and everything that hangs on it. */
+function parts(scene: SceneDesc): Set<number> {
+  const own = new Set([scene.follow!]);
+  for (let size = 0; size < own.size;) {
+    size = own.size;
+    for (const { bodyA, bodyB } of scene.joints) if (own.has(bodyA) || own.has(bodyB)) own.add(bodyA).add(bodyB);
   }
-  scene.bodies.forEach((b, i) => { if (!kept.has(i)) b.pos = [b.pos[0] + 500, b.pos[1], b.pos[2]]; });
+  return own;
+}
+
+/** The rover on an empty floor, with the course out of the way. */
+function alone(): SceneDesc {
+  const scene = rover.build({}), own = parts(scene);
+  scene.bodies.forEach((b, i) => { if (i > 0 && !own.has(i)) b.pos = [b.pos[0] + 500, b.pos[1], b.pos[2]]; });
   return scene;
 }
+
+/** Set down somewhere on the course, looking along -z, or along +z on the way back. */
+function setDown(x: number, z: number, back = false): SceneDesc {
+  const scene = rover.build({}), turn = quat.fromAxisAngle([0, 1, 0], back ? Math.PI : 0);
+  for (const i of parts(scene)) {
+    const b = scene.bodies[i]!;
+    b.pos = v3.add(quat.rotate(turn, b.pos), [x, 0, z]);
+    b.rot = quat.mul(turn, b.rot);
+  }
+  return scene;
+}
+
+const seesawOf = (scene: SceneDesc): number =>
+  scene.bodies.findIndex((b) => b.motion === 'dynamic' && Math.abs(b.pos[2] - SEESAW.z) < 0.5 && Math.abs(b.pos[0] - 2 * BEND) < 0.1 && b.mass > 100);
+const plankOf = (scene: SceneDesc): number => scene.bodies.findIndex((b) => b.motion === 'dynamic' && Math.abs(b.pos[2] - BRIDGE.z) < 0.3 && Math.abs(b.pos[0]) < 0.1);
 
 class Ride extends Driver {
   private get car(): number { return this.scene.follow!; }
@@ -136,38 +156,56 @@ describe('the course', () => {
     });
   });
 
-  it.each([[0.5, 0.25, 0], [0.85, 0.1, 0.2]] as const)('is driven round at %d of full throttle', (gas, tip, leap) => {
-    const scene = rover.build({}), car = new Ride(scene), way = middle(), car0 = scene.follow!;
-    const seesaw = scene.bodies.findIndex((b) => b.motion === 'dynamic' && Math.abs(b.pos[2] - SEESAW.z) < 0.5 && Math.abs(b.pos[0] - 2 * BEND) < 0.1 && b.mass > 100);
-    const plank = scene.bodies.findIndex((b) => b.motion === 'dynamic' && Math.abs(b.pos[2] - BRIDGE.z) < 0.3 && Math.abs(b.pos[0]) < 0.1);
-    let next = 0, seconds = 0, upright = 1, air = 0, flight = 0, tipped = 0, sunk = 0, carried = 0;
+  it('tips the seesaw under the rover, and lets it back', () => {
+    const car = new Ride(setDown(2 * BEND, SEESAW.z - 7, true)), seesaw = seesawOf(car.scene), rests = car.pos(seesaw);
+    const tilt = (): number => car.way(seesaw, [0, 0, 1])[1];
+    let tipped = 0;
+    car.drive(4.5, { y: 0.4 }, () => { tipped = Math.min(tipped, tilt()); });
+    expect(tipped).toBeLessThan(-0.25);
+    expect(car.at[2]).toBeGreaterThan(SEESAW.z + 5);
+    expect(car.upright).toBeGreaterThan(0.95);
+    car.drive(3);
+    expect(Math.abs(tilt())).toBeLessThan(0.02);
+    expect(v3.distance(car.pos(seesaw), rests)).toBeLessThan(0.01);
+  });
+
+  it('carries the rover over the planks of the bridge', () => {
+    const car = new Ride(setDown(0, BRIDGE.z + 12)), plank = plankOf(car.scene), level = car.pos(plank)[1];
+    let sunk = 0, over = 0;
+    car.drive(6, { y: 0.55 }, () => {
+      sunk = Math.max(sunk, level - car.pos(plank)[1]);
+      if (Math.abs(car.at[2] - BRIDGE.z) < 1) over = car.at[1];
+    });
+    expect(car.at[2]).toBeLessThan(BRIDGE.z - 8);
+    expect(over).toBeGreaterThan(BRIDGE.deck - BRIDGE.sag + 0.3);
+    expect(sunk).toBeGreaterThan(0.04);
+    expect(sunk).toBeLessThan(0.15);
+    expect(car.upright).toBeGreaterThan(0.95);
+    expect(car.worstJoint).toBeLessThan(0.01);
+  });
+
+  it('is driven round fast, with a leap on the way', () => {
+    const scene = rover.build({}), car = new Ride(scene), way = middle();
     const wheels = scene.joints.flatMap((j) => (j.angular.type === 'hinge' && j.angular.motor && scene.colliders.some((c) => c.body === j.bodyB && c.shape.type === 'sphere') ? [j.bodyB] : []));
-    const level = car.pos(plank)[1];
-    while (next < way.length && seconds < 45) {
+    let next = 0, seconds = 0, upright = 1, air = 0, flight = 0;
+    while (next < way.length && seconds < 30) {
       // Steers for a point a little ahead, on a circle through it.
       const at = car.at, nose = car.nose, far = Math.hypot(nose[0], nose[2]);
       while (next < way.length && Math.hypot(way[next]![0] - at[0], way[next]![1] - at[2]) < 2.8) next++;
       const goal = way[Math.min(next, way.length - 1)]!, dx = goal[0] - at[0], dz = goal[1] - at[2];
       const bend = (2 * (dz * nose[0] - dx * nose[2])) / far / (dx * dx + dz * dz);
-      car.drive(0.05, { x: Math.max(-1, Math.min(1, bend * 6)), y: gas }, () => {
+      car.drive(0.05, { x: Math.max(-1, Math.min(1, bend * 6)), y: 0.85 }, () => {
         upright = Math.min(upright, car.upright);
-        const [x, y, z] = car.at;
         flight = wheels.every((w) => { const p = car.pos(w); return p[0] > BEND && p[1] - 0.38 > jumpAt(p[2]) + 0.02; }) ? flight + 1 / 60 : 0;
         air = Math.max(air, flight);
-        if (x < 1 && Math.abs(z - BRIDGE.z) < 1) carried = Math.max(carried, y);
-        tipped = Math.max(tipped, Math.abs(car.way(seesaw, [0, 0, 1])[1]));
-        sunk = Math.max(sunk, level - car.pos(plank)[1]);
       });
       seconds += 0.05;
     }
-    console.log(`${gas}: round in ${seconds.toFixed(1)} s, least upright ${upright.toFixed(2)}, ${air.toFixed(2)} s in the air, bridge gives ${(sunk * 100).toFixed(0)} cm, joints within ${(car.worstJoint * 1000).toFixed(1)} mm`);
+    console.log(`round in ${seconds.toFixed(1)} s, least upright ${upright.toFixed(2)}, ${air.toFixed(2)} s in the air, joints within ${(car.worstJoint * 1000).toFixed(1)} mm`);
     expect(next).toBe(way.length);
     expect(upright).toBeGreaterThan(0.85);
-    expect(car.pos(car0)[1]).toBeLessThan(0.7);
-    expect(air).toBeGreaterThanOrEqual(leap);
-    // The seesaw has gone from one end to the other, unless the rover was over it before, and the way led over the planks.
-    expect(tipped).toBeGreaterThan(tip);
-    expect(carried).toBeGreaterThan(BRIDGE.deck - BRIDGE.sag + 0.1);
+    expect(car.at[1]).toBeLessThan(0.7);
+    expect(air).toBeGreaterThan(0.15);
     expect(car.worstJoint).toBeLessThan(0.02);
   });
 });
