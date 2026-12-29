@@ -11,16 +11,16 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: gpu-${{ github.ref }}
-  # A run that has started finishes, and of the pushes that come meanwhile the latest waits: so with many pushes some states are tested to the end.
-  cancel-in-progress: false
-
 env:
   FORCE_COLOR: 0
 
 jobs:
   test:
+    # Every job has a line of its own: one that has started finishes, and of the pushes that come meanwhile the latest waits for it. So quick jobs
+    # keep up with many pushes while slow ones skip some.
+    concurrency:
+      group: gpu-${{ github.ref }}-${{ matrix.name }}
+      cancel-in-progress: false
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
