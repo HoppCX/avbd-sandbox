@@ -608,7 +608,7 @@ export class App {
         const drawable = renderer.prepare(request.rival ? { ...state.view.value, lighting: 'raster' } : state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
         drawable.catch(() => {}); // heard below
         const single = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
-        world = request.rival ? await this.sides.pair(gpu, renderer, single, request.rival) : single;
+        world = request.rival ? await this.sides.pair(gpu, this.engine!, renderer, single, request.rival) : single;
         if (world === single) request = { ...request, rival: null };
         await drawable;
       }

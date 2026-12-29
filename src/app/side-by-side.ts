@@ -1,9 +1,10 @@
 // The comparison as the app sees it: makes the second world, keeps the interface informed, and says how the renderer divides the picture.
 import type { GpuContext } from '../gpu/device.ts';
-import { GpuWorld } from '../gpu/world.ts';
-import { THEMES, type Renderer } from '../render/index.ts';
+import type { GpuWorld } from '../gpu/world.ts';
+import type { Renderer } from '../render/index.ts';
 import type { SplitTitles } from '../render/split-titles.ts';
 import type { Split } from '../render/split.ts';
+import { THEMES } from '../render/theme.ts';
 import type { SceneDef } from '../scene/types.ts';
 import type { SimWorld } from '../sim/types.ts';
 import { PLOT_INKS } from '../ui/palette.ts';
@@ -33,10 +34,10 @@ export class SideBySide {
   get at(): number { return this.arriving === null ? this.state.divider.value : MIDDLE; }
 
   /** Puts a second world beside this one. Alone it goes on if there is no room for another. */
-  async pair(gpu: GpuContext, renderer: Renderer, first: GpuWorld, rival: Rival): Promise<SimWorld> {
+  async pair(gpu: GpuContext, { GpuWorld: Worlds }: Pick<typeof import('./engine.ts'), 'GpuWorld'>, renderer: Renderer, first: GpuWorld, rival: Rival): Promise<SimWorld> {
     let second: GpuWorld | null = null;
     try {
-      second = await GpuWorld.open(gpu, first.scene, rivalParams(first.params, rival));
+      second = await Worlds.open(gpu, first.scene, rivalParams(first.params, rival));
       await renderer.prepareSplit();
       return new TwinWorld(gpu.device, first, second, rival, (direction) => (this.camera.across(direction) < this.state.divider.value ? 0 : 1));
     } catch (e) {
