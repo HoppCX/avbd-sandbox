@@ -33,6 +33,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     ...stateActions(state),
     loadScene: load,
     prepareScene() {},
+    tour() {},
     setOption: (id, value) => void (state.options.value = { ...state.options.value, [id]: value }),
     setParam: (key, value) => void (state.params.value = { ...state.params.value, [key]: value }),
     resetParams: () => void (state.params.value = state.plateParams.value),

@@ -62,6 +62,7 @@ export function Masthead(): JSX.Element {
             <button type="button" class="link" aria-keyshortcuts="P" onClick={() => void (ui.overlay.value = 'plates')}>
               <Icon name="plates" size={18} /> Index of plates <kbd>P</kbd>
             </button>
+            {!state.tour.value && <a class="link tour-entry" href="#tour"><Icon name="play" size={18} /> Take the tour</a>}
             <span class="pair">
               <IconButton icon="prev" label="Previous plate" shortcut="[" tip="below" onHover={() => prepare(-1)} onClick={() => loadNeighbour(state, actions, -1)} />
               <IconButton icon="next" label="Next plate" shortcut="]" tip="below" onHover={() => prepare(1)} onClick={() => loadNeighbour(state, actions, 1)} />

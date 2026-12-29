@@ -11,7 +11,7 @@ import type { Renderer } from '../render/index.ts';
 import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
 import { defaultOptions } from '../scene/catalog.ts';
 import { groundHeight } from '../scene/ground.ts';
-import { FULL_QUALITY, type CameraState, type ViewSettings } from '../render/types.ts';
+import { FULL_QUALITY, type CameraState, type FrameInput, type ViewSettings } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { RenderWorld, SimWorld } from '../sim/types.ts';
@@ -33,6 +33,7 @@ import { Recorder, fileName, handOver } from './recorder.ts';
 import { Sizer, sizeOption } from './sizing.ts';
 import { Sketch } from './sketch.ts';
 import { narrow } from '../ui/media.ts';
+import { Stage, TOUR_HASH } from './tour/stage.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
 import { SideBySide } from './side-by-side.ts';
 import { Tools, fitted } from './tools.ts';
@@ -87,7 +88,7 @@ const COSTLY: ReadonlySet<keyof ViewSettings> = new Set(['lighting', 'antialias'
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /** What it takes to build a scene again. */
-interface Request {
+export interface Request {
   def: SceneDef;
   options: Record<string, number>;
   /** Changes by the person to the scene's own solver parameters. */
@@ -110,6 +111,8 @@ export class App {
   readonly loop: Loop;
   readonly worlds: Worlds;
   readonly clock: Clock;
+  /** The guided tour, and what it needs from the application. */
+  readonly stage: Stage;
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
   world: SimWorld | null = null;
@@ -137,6 +140,12 @@ export class App {
   private gpu: GpuContext | null = null;
   private engine: typeof import('./engine.ts') | null = null;
   private renderer: Renderer | null = null;
+  /** The latest picture, to be drawn again. */
+  private frame: FrameInput | null = null;
+  /** A picture of the scene before, which gives way to the present one. */
+  private farewell: HTMLCanvasElement | null = null;
+  /** The world of a scene that will be shown next. It takes a while to build and to compile, which nobody has to see. */
+  private waiting: { key: string; world: Promise<{ world: GpuWorld; plate: SolverParams } | null> } | null = null;
   private readonly recorder = new Recorder();
   private readonly rewindHint = new RewindHint(browserStore());
   private request: Request | null = null;
@@ -182,6 +191,8 @@ export class App {
     this.sides = new SideBySide(state, this.camera);
     this.clock = new Clock(state, { world: () => this.world, returned: (tick, phase) => this.returned(tick, phase) }, () => reducedMotion.matches);
     this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built());
+    // Before the input: while the tour leads, some keys are its own.
+    this.stage = new Stage(this, canvas);
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
     this.worlds = new Worlds(state, {
       world: () => this.world,
@@ -244,6 +255,7 @@ export class App {
     const why = this.state.notice.value;
     // The first thing the interface shows is the caption of the scene to come.
     this.setClock(request.def);
+    if (location.hash === TOUR_HASH) this.stage.command('begin');
     this.announce(request);
     // The processor builds the scene while the graphics card gets ready.
     await nextPaint();
@@ -264,6 +276,10 @@ export class App {
     // Why it is not the world that was asked for.
     else if (saved && why) this.state.notice.value = { ...why };
   }
+
+  /** What the present world was made from, and how many ticks ago. */
+  get scene(): SceneDef | null { return this.request?.def ?? null; }
+  get tickNow(): number { return this.tickCount; }
 
   /** The scene is all there and its solver is compiled: time may pass. */
   get running(): boolean { return this.world !== null && this.solvable && this.reveal >= REVEAL_SECONDS; }
@@ -332,7 +348,7 @@ export class App {
   }
 
   /** Simulated seconds per real second by the controls. */
-  private get wantedPace(): number { return this.state.playing.value && this.running ? Math.min(this.state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0; }
+  private get wantedPace(): number { return this.state.playing.value && this.running ? this.stage.pace ?? Math.min(this.state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0; }
 
   /** The world goes on from an earlier moment. */
   private returned(tick: number, phase: number): void {
@@ -399,6 +415,7 @@ export class App {
     this.tools.clear();
     this.world?.destroy();
     this.world = null;
+    this.waiting = null;
     this.renderer = null;
     // The drawing is all there is again.
     if (this.fading) {
@@ -448,7 +465,7 @@ export class App {
 
   // ------------------------------------------------------------------------------------------------------------------- scenes
 
-  private requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>, rival: Rival | null = null): Request {
+  requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>, rival: Rival | null = null): Request {
     const values = defaultOptions(def);
     for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = snap(o, options[o.id]!);
     const size = sizeOption(def);
@@ -565,7 +582,8 @@ export class App {
   }
 
   /** Builds a scene and swaps it in as soon as it can be drawn; the old one keeps running until then. */
-  private async load(request: Request, camera: CameraDesc | null = null, arrive = true): Promise<void> {
+  async load(request: Request, camera: CameraDesc | null = null, arrive = true): Promise<void> {
+    this.stage.loads(request);
     const { gpu, renderer, state } = this;
     // What has been built on the present plate stays, whatever comes next.
     void this.worlds.keep();
@@ -585,6 +603,11 @@ export class App {
     /** As the scene sets them. */
     let plate: Readonly<SolverParams>;
     let lab: LabWorld | null = null, model: LabModel | null = null;
+    const ahead = await this.takeAhead(request);
+    if (stale()) {
+      ahead?.world.destroy();
+      return;
+    }
     try {
       if (isFigure(request.def)) {
         const { FIGURES, LabWorld } = await import('../lab/index.ts');
@@ -594,7 +617,8 @@ export class App {
         await renderer.prepare(effectiveView(state), { springs: world.render.springCount > 0, surfaces: false });
         plate = world.params;
         world.setParams(request.overrides);
-      } else {
+      } else if (ahead) ({ world, plate } = ahead);
+      else {
         request = await this.fit(request);
         if (stale()) return;
         let scene = this.describe(request);
@@ -631,12 +655,13 @@ export class App {
     this.tools.clear();
     this.fading?.canvas.remove();
     this.fading = null;
+    if (this.stage.leading) this.keepPicture();
     const old = this.world;
     this.world = world;
     this.figure = lab;
     this.solvable = false;
     // The same scene again is simply there, and so is a saved one, and every scene for those who want less motion.
-    const calm = sameScene || !arrive || request.def.category === 'own' || reducedMotion.matches;
+    const calm = sameScene || !arrive || this.farewell !== null || request.def.category === 'own' || reducedMotion.matches;
     this.revealed();
     this.reveal = calm ? Infinity : 0;
     if (!calm) void this.engine?.compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
@@ -657,7 +682,7 @@ export class App {
     this.companion = null;
     // Whoever has asked for less motion keeps the view of the whole.
     this.director = world.scene.shots && !reducedMotion.matches ? new Director(world.scene) : null;
-    this.clock.reset();
+    this.clock.reset(this.stage.leading);
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
     this.camera.setInsets(this.insets());
@@ -696,6 +721,69 @@ export class App {
     });
     state.loading.value = null;
     this.remember();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ changes unseen
+
+  /** Builds the world of a scene and has its solver compiled, behind the scene that is on. load() takes it from here. */
+  getReady(request: Request): void {
+    const { gpu, engine, renderer } = this, key = keyOf(request);
+    if (!gpu || !engine || !renderer || isFigure(request.def) || this.waiting?.key === key) return;
+    this.dropAhead();
+    const build = async (): Promise<{ world: GpuWorld; plate: SolverParams } | null> => {
+      await nextPaint();
+      const scene = request.def.build(request.options), plate = { ...DEFAULT_PARAMS, ...scene.params };
+      const drawable = renderer.prepare(this.state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
+      drawable.catch(() => {}); // heard below
+      const world = await engine.GpuWorld.open(gpu, scene, { ...plate, ...request.overrides });
+      await Promise.all([drawable, world.ready]);
+      this.nextIsReady = true;
+      return { world, plate };
+    };
+    // Without the memory for two scenes at a time the next one is built when its turn comes.
+    this.waiting = { key, world: build().catch(() => null) };
+  }
+
+  /** A world waits behind the present one. For the automated checks. */
+  nextIsReady = false;
+
+  private dropAhead(): void {
+    this.nextIsReady = false;
+    void this.waiting?.world.then((ahead) => ahead?.world.destroy());
+    this.waiting = null;
+  }
+
+  private async takeAhead(request: Request): Promise<{ world: GpuWorld; plate: SolverParams } | null> {
+    const { waiting } = this;
+    if (waiting?.key !== keyOf(request)) {
+      this.dropAhead();
+      return null;
+    }
+    const ahead = await waiting.world;
+    this.nextIsReady = false;
+    if (this.waiting === waiting) this.waiting = null;
+    return ahead;
+  }
+
+  /** Lays the present picture over the canvas, until the next scene has been drawn under it. */
+  private keepPicture(): void {
+    if (!this.renderer || !this.frame || !this.world) return;
+    const { width, height } = this.canvas, copy = document.createElement('canvas');
+    Object.assign(copy, { width, height, className: 'farewell' });
+    // What was drawn earlier belongs to the browser. A canvas can be read in the task that has drawn to it.
+    if (!this.renderer.render(this.frame)) return;
+    copy.getContext('2d')?.drawImage(this.canvas, 0, 0);
+    this.farewell?.remove();
+    this.farewell = copy;
+    this.canvas.after(copy);
+  }
+
+  private dissolve(): void {
+    const { farewell } = this;
+    if (!farewell) return;
+    this.farewell = null;
+    farewell.classList.add('is-done');
+    setTimeout(() => farewell.remove(), 1200);
   }
 
   /** Lets time start when the solver is compiled, and says so if that takes a while. */
@@ -798,10 +886,13 @@ export class App {
     // The window has moved to another screen, or the page was zoomed.
     if (window.devicePixelRatio !== this.density) this.resize();
     this.input.update(dt);
-    if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
+    this.stage.update();
+    const led = this.stage.lead;
+    if (led) this.camera.lead(led);
+    else if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
     this.camera.setInsets(this.insets());
     // While paused, or in a figure with captions, nothing should move by itself.
-    this.camera.sways = state.playing.value && !this.lab && !this.director && !reducedMotion.matches;
+    this.camera.sways = state.playing.value && !this.stage.leading && !this.lab && !this.director && !reducedMotion.matches;
     this.camera.update(dt);
     this.tools.update(dt);
     const drawing = this.sketch ?? this.fading;
@@ -827,8 +918,10 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    const drawn = renderer.render({ camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
+    this.frame = { camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal };
+    const drawn = renderer.render(this.frame);
     if (drawn) {
+      this.dissolve();
       this.advanceReveal(dt);
       this.fadeSketch();
     }
@@ -896,7 +989,7 @@ export class App {
     if (before < OVERFLOW_PATIENCE && this.overflowAge >= OVERFLOW_PATIENCE) {
       state.notice.value = { text: 'More contacts than the graphics memory can hold. Some are ignored.', tone: 'warning' };
     }
-    if (world?.past && !travelling && !state.notice.value && this.rewindHint.due(world.stats.brokenJoints, dt)) {
+    if (world?.past && !travelling && !this.stage.active && !state.notice.value && this.rewindHint.due(world.stats.brokenJoints, dt)) {
       state.notice.value = { text: hintText(matchMedia('(pointer: coarse)').matches), tone: 'info' };
     }
     this.readoutAge += dt;
@@ -919,7 +1012,7 @@ export class App {
 
   /** What the panels cover. Figures of the Lab are fitted between them by frameLab. */
   private insets(): Partial<Insets> {
-    if (!this.state.ui.visible.value) return this.lab ? this.labInsets : {};
+    if (!this.state.ui.visible.value) return this.lab ? this.labInsets : this.stage.insets();
     const port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, now = performance.now();
     if (!this.lab) {
       // Asking the page where its panels are makes it lay itself out. Now and then is enough, but not where a sheet can be dragged.
@@ -1104,6 +1197,7 @@ export class App {
           });
         }
       },
+      tour: (what) => this.stage.command(what),
       resetCamera: () => { if (this.lab) this.frameLab(); else this.camera.reset(); },
       shareLink: () => {
         const url = new URL(location.href);
@@ -1172,6 +1266,7 @@ export class App {
   private link(withCamera: boolean): string {
     const { request } = this;
     if (!request) return '';
+    if (!withCamera && this.stage.active) return TOUR_HASH;
     const own = this.worlds.address(request.def);
     if (own) return own;
     const options = changed(request.options, defaultOptions(request.def)) as Record<string, number>;
@@ -1187,7 +1282,7 @@ export class App {
    * Keeps the address bar up to date, so that a reload brings the same scene back and the back button the one before it. Browsers limit how often
    * this may happen, and whoever leafs through the plates does not want to come back to each of them. `renamed`: it is the same world as before.
    */
-  private remember(renamed = false): void {
+  remember(renamed = false): void {
     if (this.state.bench.value) return;
     clearTimeout(this.shareTimer);
     this.shareTimer = window.setTimeout(() => {
@@ -1200,6 +1295,10 @@ export class App {
   /** Someone edited the address or followed a link to this page. */
   private followHash(): void {
     if (this.state.bench.value || location.hash === BENCH_HASH) return location.reload();
+    if (location.hash === TOUR_HASH) {
+      if (!this.stage.active) this.stage.command('begin');
+      return;
+    }
     const saved = worldInHash(location.hash);
     if (saved) {
       // The address of a world that is not there would be lost with the next reload, and the scene on the page with it.
@@ -1220,6 +1319,8 @@ export class App {
     this.state.notice.value = { text: `There is no plate called \u201c${id.slice(0, 40)}\u201d. The index has all of them.`, tone: 'warning' };
   }
 }
+
+const keyOf = ({ def, options, overrides, rival }: Request): string => JSON.stringify([def.id, options, overrides, rival ?? null]);
 
 /** Resolves when somebody can see the page. */
 const visible = (): Promise<void> => new Promise((resolve) => {

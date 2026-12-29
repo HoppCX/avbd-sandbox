@@ -30,6 +30,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/gpu/{roster,history}.ts` | Who is in the world, as far as the CPU knows; the last seconds of it |
 | `src/render/*` | WebGPU renderer |
 | `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
+| `src/app/tour/*` | The guided tour: its stops as data, the player, and its hold on the application |
 | `src/audio/*` | Sound: the synthesiser and what it is told of the world |
 | `how-it-works.html`, `src/essay/*` | The article: plain HTML, ten canvas figures and a 2D AVBD of their own (`solver.ts`). Shares no script with the sandbox |
 | `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
@@ -314,6 +315,15 @@ slots freed by removals are not used again while the history reaches back to the
 replay that is filmed. `src/app/hint.ts` tells about it once, when a lot has just been broken. A scene script sees `SceneRuntime.tick` jump back; what it
 keeps in `SceneBuilder.memory` goes back too.
 
+## The guided tour
+
+`#tour` starts it. `src/app/tour/stops.ts` says what happens: a stop is a scene and a list of beats, and a beat is a caption, a camera move, a pace, perhaps a
+return to an earlier tick with another solver, and the tick that ends it. No beat ends before its caption can have been read, and none waits forever for a
+slow computer. `player.ts` runs the beats and knows the application only as `TourHost`, which `stage.ts` implements; so the tests run the whole tour on
+a clock of their own. Three things make it seamless: `App.getReady` builds the next world and compiles its solver behind the present one, `App.load` takes it
+from there, and the last picture of the old scene lies over the new one until that has been drawn, and dissolves. Whoever touches the scene has it: the tour
+gives back camera, pace and panels and offers to go on. Phones, and cards that would not keep up by the time that a tick takes, get smaller scenes.
+
 ## Broadphase tree
 
 Colliders sorted by 30-bit Morton code of their centre form the leaves of a complete 4-ary tree: level 0 is `bvhLeafCount` leaf boxes, node j
@@ -588,6 +598,7 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
   application runs on one made of paper that offers the least a browser may and reports what goes beyond.
 - `npm run check:lost`: takes the graphics card away from the application in the ways that happen to visitors, on the same card made of paper;
   with `BROWSER=webkit` or `firefox` in the engines of Safari and Firefox.
+- `npm run check:tour`: takes the guided tour on the same card, by mouse, finger and keyboard, and interrupts it.
 - `npm run check:phone`: uses the application on a phone, with touches and on the same card: what fingers do to the view and to sheets, and that everything is on
   the screen.
 - `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.

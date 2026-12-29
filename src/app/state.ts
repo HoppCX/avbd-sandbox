@@ -11,6 +11,7 @@ import type { FieldKind, LinkKind, SimStats } from '../sim/types.ts';
 import type { BenchReport } from './bench.ts';
 import type { MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import type { TourState } from './tour/player.ts';
 import { DEFAULT_VIEW, FULL_QUALITY, type Quality, type ViewSettings } from '../render/types.ts';
 import { NO_READINGS, clampDivider, type Readings, type Rival, type SideName } from './compare.ts';
 
@@ -340,6 +341,8 @@ export interface AppState {
   divider: Signal<number>;
   /** How large the errors of both are. */
   readings: Signal<Readings>;
+  /** What the guided tour says and does. Null without one. */
+  tour: Signal<TourState | null>;
 
   /** Set while a side-by-side figure is loaded. */
   lab: Signal<LabModel | null>;
@@ -397,6 +400,8 @@ export interface AppActions {
   /** Starts the scene again, twice: as it is, and beside it with this change. Null goes back to one, which goes on. */
   compare(rival: Rival | null): void;
   moveDivider(at: number): void;
+  /** The guided tour: from the beginning; pause it or go on with it; a stop ahead; a stop back; enough. */
+  tour(what: 'begin' | 'toggle' | 'forward' | 'back' | 'leave'): void;
 
   /** Copies a link that restores the scene, options, parameters and camera, and reports through `notice`. */
   shareLink(): void;
@@ -476,6 +481,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     compare: signal<Readonly<{ rival: Rival; names: readonly [SideName, SideName] }> | null>(null),
     divider: signal(0.5),
     readings: signal<Readings>(NO_READINGS),
+    tour: signal<TourState | null>(null),
     lab: signal<LabModel | null>(null),
     labAnchors: signal<readonly LabAnchor[]>([]),
     labVersion: signal(0),

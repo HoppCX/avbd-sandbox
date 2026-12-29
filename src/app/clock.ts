@@ -23,6 +23,8 @@ type Trip =
   | { kind: 'drag'; to: number }
   /** On the way back to the moment before an action. */
   | { kind: 'undo'; mark: Mark; pace: number }
+  /** On the way back to a tick by itself, over some seconds. */
+  | { kind: 'wind'; to: number; pace: number }
   /** Shows it all again up to the present, for a film. */
   | { kind: 'replay'; done: () => void }
   | { kind: 'rest' };
@@ -47,7 +49,7 @@ export class Clock {
   get travelling(): boolean { return this.trip !== null; }
 
   /** Someone is winding time back with a key or a finger right now. */
-  get winding(): boolean { return this.trip?.kind === 'rewind' || this.trip?.kind === 'undo'; }
+  get winding(): boolean { return this.trip?.kind === 'rewind' || this.trip?.kind === 'undo' || this.trip?.kind === 'wind'; }
 
   /** Seconds the visitor can go back, and how far back the picture is. Null in worlds without a past. */
   get reach(): { behind: number; ahead: number } | null {
@@ -124,6 +126,18 @@ export class Clock {
     return true;
   }
 
+  /** Winds back to a tick, or as far as the past goes, and lets time go on from there. False if there is nothing to go back to. */
+  wind(tick: number, seconds: number): boolean {
+    const world = this.host.world(), past = world?.past;
+    if (!past || past.first > past.last || !this.enter()) return false;
+    const to = Math.max(tick, past.first);
+    if (this.calm()) {
+      past.show(to);
+      this.settle();
+    } else this.trip = { kind: 'wind', to, pace: (past.at! - to) / seconds };
+    return true;
+  }
+
   /** Shows the last `seconds` again. `done` is called at the end, or when somebody interferes. */
   replay(seconds: number, done: () => void): boolean {
     const world = this.host.world(), past = world?.past;
@@ -152,12 +166,12 @@ export class Clock {
     if (trip?.kind === 'replay') trip.done();
   }
 
-  /** Another world. */
-  reset(): void {
+  /** Another world. `rest`: its time starts from a standstill, and not at the chosen speed. */
+  reset(rest = false): void {
     const { trip } = this;
     this.trip = null;
     this.phase = 1;
-    this.pace = this.state.speed.peek();
+    this.pace = rest ? 0 : this.state.speed.peek();
     if (trip?.kind === 'replay') trip.done();
   }
 
@@ -214,6 +228,13 @@ export class Clock {
         this.trip = null;
         past.revert(trip.mark);
         this.host.returned(trip.mark.tick, 1);
+        break;
+      }
+      case 'wind': {
+        // Slows down towards the moment it goes back to.
+        const left = at - trip.to, next = at - trip.pace * dt * Math.min(1.35, 0.12 + (2.2 * left) / Math.max(1, trip.pace));
+        past.show(Math.max(trip.to, next));
+        if (next <= trip.to + 0.05) this.settle();
         break;
       }
       case 'replay': {

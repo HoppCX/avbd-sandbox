@@ -43,6 +43,7 @@ jobs:
           - { name: shaders, run: cargo install naga-cli@31.0.1 --locked && REQUIRE=naga npm run check:wgsl }
           - { name: lost devices, run: npm run check:lost }
           - { name: phone, run: npm run check:phone }
+          - { name: guided tour, run: npm run check:tour }
           # The engines of the other browsers, everything but their WebGPU.
           - { name: Safari, run: npx playwright install --with-deps webkit && BROWSER=webkit npm run check:lost }
           - { name: Firefox, run: npx playwright install --with-deps firefox && BROWSER=firefox npm run check:lost }
