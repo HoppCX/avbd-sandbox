@@ -136,7 +136,7 @@ export class WorldBuffers {
   readonly joints: GPUBuffer;
   readonly springs: GPUBuffer;
   readonly tets: GPUBuffer;
-  /** [triangles of solid surfaces | pairs of colliders with them], see wgsl/mesh.wgsl. */
+  /** [triangles of solid surfaces | pairs of colliders with them], see wgsl/late/mesh.wgsl. */
   readonly mesh: GPUBuffer;
   /** Links that gave way lately: a count, then an entry each (wgsl/break_log.wgsl). Emptied by whoever reads it, passes/impacts.ts. */
   readonly breaks: GPUBuffer;

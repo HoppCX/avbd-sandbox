@@ -12,7 +12,7 @@ import { areCompiled, compileNow } from './compile.ts';
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
 import { History, type Edit, type Moment, type Reel } from './history.ts';
-import { readBuffer, type Kernel } from './kernel.ts';
+import { lateShaders, readBuffer, type Kernel } from './kernel.ts';
 import {
   BF, BODY, BODY_WORDS, CNT, COLLIDER, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING, SPRING_WORDS, VELOCITY_WORDS, Words,
   adoptParams, bodyFlags, boundingRadius, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
@@ -228,6 +228,8 @@ export class GpuWorld implements SimWorld {
     this.ready = compileNow(this.opening);
     // The past should reach back to the beginning, so what records it comes right after that.
     this.ready.then(() => compileNow([...this.history.needs(), ...this.engine.links.needs()])).catch(() => {}); // `ready` itself is for those who wait for it
+    // Somebody may set down a gem when there is no line any more.
+    this.ready.then(lateShaders).catch(() => {});
     // And its first buffer is asked for now: something may be built, and taken back, before time has ever passed.
     this.remembers = this.history.prepare(engine, this.moment());
   }

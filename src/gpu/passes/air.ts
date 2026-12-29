@@ -1,9 +1,8 @@
 import type { SceneDesc } from '../../scene/types.ts';
 import { AIR, airTriangles, windShader } from '../../sim/air.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, lateWgsl, type Kernel } from '../kernel.ts';
 import { PARAMS, Words } from '../layout.ts';
-import { wgsl } from '../shader.ts';
 
 const TRIANGLE_WORDS = 8;
 
@@ -47,8 +46,8 @@ export class AirPass {
     const defines = { WIND: windShader(), PRESSURE: AIR.pressure, FRICTION: AIR.friction };
     return new AirPass(
       buffers,
-      kernel(device, { label: 'air.press', code: wgsl('air'), entryPoint: 'press', layouts: [pressLayout], defines }),
-      kernel(device, { label: 'air.gather', code: wgsl('air_gather'), layouts: [gatherLayout] }),
+      kernel(device, { label: 'air.press', code: lateWgsl('air'), late: true, entryPoint: 'press', layouts: [pressLayout], defines }),
+      kernel(device, { label: 'air.gather', code: lateWgsl('air_gather'), late: true, layouts: [gatherLayout] }),
       bind(device, pressLayout, [params, sheet, poses, bodies, springs, velocities, pushes], 'air'),
       bind(device, gatherLayout, [params, members, pushes, bodies, velocities], 'air.gather'),
       around.size, [sheet, members, pushes],

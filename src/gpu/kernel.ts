@@ -58,6 +58,8 @@ export interface KernelDesc {
   label: string;
   /** WGSL with #import lines. */
   code: string;
+  /** Some of it lies in wgsl/late, which is fetched before it is compiled. */
+  late?: boolean;
   entryPoint?: string;
   layouts: readonly GPUBindGroupLayout[];
   defines?: Record<string, string | number>;
@@ -89,7 +91,21 @@ export async function createKernel(device: GPUDevice, desc: KernelDesc): Promise
   return made.pipeline;
 }
 
+let coming: Promise<unknown> | null = null;
+/**
+ * The shaders that only some worlds need. Nobody waits for them who opens another one, and since compiling happens in the background anyway, a kernel
+ * waits for its text there.
+ */
+export const lateShaders = (): Promise<unknown> => (coming ??= import('./late-shaders.ts').catch((reason: unknown) => {
+  // A line that was down may be up again.
+  coming = null;
+  throw reason;
+}));
+/** A shader of wgsl/late as the `code` of a kernel that is `late`. */
+export const lateWgsl = (name: string): string => `#import "${name}"\n`;
+
 async function compile(device: GPUDevice, desc: KernelDesc): Promise<GPUComputePipeline> {
+  if (desc.late) await lateShaders();
   const { label } = desc, code = linkWgsl(desc.code, desc.defines), { modules } = cacheOf(device);
   let module = modules.get(code);
   if (!module) modules.set(code, (module = device.createShaderModule({ label, code })));

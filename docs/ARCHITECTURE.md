@@ -256,7 +256,7 @@ A capsule over a box face gets a contact at both ends at any tilt, so that one t
 ### Surfaces
 
 Cloth and the skins of soft bodies are made of particles, whose spheres alone would let through whatever is smaller than a cell. A surface with
-`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/{mesh_pairs,narrow-mesh*}.wgsl`). The particles
+`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/late/{mesh_pairs,narrow-mesh*}.wgsl`). The particles
 are then as thick as the cloth, a few millimetres, and their own spheres only touch planes.
 
 - **A contact on a triangle** is an ordinary contact whose point on side B moves with three particles: pB - pB^t = sum_i w_i (x_i - x_i^t). Particle i takes the
@@ -465,7 +465,7 @@ out (`exclusions.wgsl`). The narrowphase receives only pairs worth testing.
 
 ## Cylinders and hulls
 
-`src/cpu/convex.ts` and, in the same order, `wgsl/convex.wgsl` with four kernels: `narrow-hull` (hull against hull and box), `narrow-cylinder` (against
+`src/cpu/convex.ts` and, in the same order, `wgsl/late/convex.wgsl` with four kernels: `narrow-hull` (hull against hull and box), `narrow-cylinder` (against
 box, hull, cylinder), `narrow-round-convex` (ball and capsule against both) and `narrow-convex-plane`. They read the list of pairs that are not box against
 box, like `narrow-round`, and return at once from pairs of others. None of them is compiled or dispatched before the first collider that needs it is
 in the world (`WorldBuffers.holds`).
@@ -494,6 +494,8 @@ of the urgent line. The order in which things are asked for is therefore the ord
 Whoever encodes asks `areCompiled(needs())` first. What is missing is asked for and either left out for now (a mark, bloom, a measurement) or done later in
 the order of the calls (`GpuWorld.edit`, a pick, a field); time stands still while a kernel of the tick itself is missing. `create()` of both classes
 waits for everything, for tests and tools. The traced lighting is compiled, and its code fetched, only when it is turned on.
+The shaders in `src/gpu/wgsl/late`, for hulls, cylinders, cloth and wind, are a file of their own too. A kernel that is `late` fetches it before it is compiled, and
+every world does once it runs, so that they are there when somebody sets down a gem without a line.
 
 ## From click to scene
 

@@ -1,5 +1,5 @@
 import { nextPow2, type WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, kernel, type BindingKind, type Kernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, lateWgsl, type BindingKind, type Kernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { dispatchCounted, mostManifolds, mostPairs } from './dispatch.ts';
@@ -104,7 +104,7 @@ export class Narrowphase {
     if (!made) {
       const { module, polyhedra, candidates } = CONVEX[name], onPlanes = name === 'convexPlane';
       made = kernel(this.device, {
-        label: `narrowphase.${name}`, code: wgsl(module), layouts: [onPlanes ? this.layouts.planes : this.layouts.pairs],
+        label: `narrowphase.${name}`, code: lateWgsl(module), late: true, layouts: [onPlanes ? this.layouts.planes : this.layouts.pairs],
         defines: { POLYHEDRA: polyhedra, CANDIDATES: `${candidates}u`, ...(onPlanes ? { PLANES: this.buffers.caps.planes } : {}) },
       });
       this.convex.set(name, made);

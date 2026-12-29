@@ -1,8 +1,7 @@
 import type { WorldBuffers } from '../buffers.ts';
 import { NEIGHBOURHOOD, OWN_GAP } from '../../scene/mesh.ts';
-import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, lateWgsl, type Kernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
-import { wgsl } from '../shader.ts';
 import { dispatchCounted } from './dispatch.ts';
 
 type PerParity<T> = readonly [T, T];
@@ -32,7 +31,7 @@ export class MeshPass {
     const argsLayout = computeLayout(device, 'mesh.args', ['uniform', 'rw', 'rw']);
     const touchLayout = computeLayout(device, 'narrowphase.pairs', ['uniform', 'read', 'read', 'read', 'rw', 'read', 'read', 'rw', 'read']);
     const make = (name: string, module: string, layout: GPUBindGroupLayout, entryPoint?: string, defines = {}): Kernel =>
-      kernel(device, { label: `mesh.${name}`, code: wgsl(module), layouts: [layout], entryPoint, defines: { NEIGHBOURHOOD, OWN_GAP, ...defines } });
+      kernel(device, { label: `mesh.${name}`, code: lateWgsl(module), late: true, layouts: [layout], entryPoint, defines: { NEIGHBOURHOOD, OWN_GAP, ...defines } });
     const makeTouch = (convex: boolean): Kernel =>
       convex ? make('touch.convex', 'narrow-mesh-convex', touchLayout, undefined, { CANDIDATES: '38u' }) : make('touch', 'narrow-mesh-plain', touchLayout, undefined, { CANDIDATES: '20u' });
     const touch = (c: 0 | 1): GPUBindGroup => bind(device, touchLayout, [

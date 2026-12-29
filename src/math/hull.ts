@@ -7,7 +7,7 @@ import * as mat3 from './mat3.ts';
 import * as v3 from './vec.ts';
 import type { ReadonlyVec3, Vec3 } from './vec.ts';
 
-/** What the shaders have room for (src/gpu/wgsl/hull.wgsl). */
+/** What the shaders have room for (src/gpu/wgsl/late/hull.wgsl). */
 export const MOST_VERTICES = 32;
 
 export interface HullFace {

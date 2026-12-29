@@ -1,4 +1,4 @@
-// Contacts of a box, sphere, capsule, cylinder or hull with a triangle of a solid surface. The mirror of wgsl/narrow-mesh.wgsl.
+// Contacts of a box, sphere, capsule, cylinder or hull with a triangle of a solid surface. The mirror of wgsl/late/narrow-mesh*.wgsl.
 //
 // A is the shape, B the triangle, and the normal points from A to B as everywhere. A contact names its point on the triangle by the weights of the three
 // corners. A corner or an edge belongs to several triangles, of which one answers for it.

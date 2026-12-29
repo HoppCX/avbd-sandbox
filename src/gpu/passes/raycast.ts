@@ -129,7 +129,7 @@ export class Raycaster {
 }
 
 const kernelOf = (device: GPUDevice, layout: GPUBindGroupLayout, hulls: boolean): Kernel =>
-  kernel(device, { label: hulls ? 'raycast.hulls' : 'raycast', code: `${wgsl('raycast_query')}\n#import "${hulls ? 'ray_hull' : 'ray_no_hull'}"\n`, layouts: [layout] });
+  kernel(device, { label: hulls ? 'raycast.hulls' : 'raycast', code: `${wgsl('raycast_query')}\n#import "${hulls ? 'ray_hull' : 'ray_no_hull'}"\n`, late: hulls, layouts: [layout] });
 
 /** Mirrors struct Answer in raycast_query.wgsl. */
 function decode(bytes: ArrayBuffer): PickHit | null {

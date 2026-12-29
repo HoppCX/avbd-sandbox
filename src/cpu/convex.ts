@@ -1,4 +1,4 @@
-// Contacts of cylinders and convex hulls, with each other and with everything else. src/gpu/wgsl/convex*.wgsl does the same in the same order.
+// Contacts of cylinders and convex hulls, with each other and with everything else. src/gpu/wgsl/late/convex*.wgsl does the same in the same order.
 //
 // The normal is the direction in which the two shapes are furthest apart, or overlap least. Which directions can be that one follows from the
 // features that may meet: a face with anything, two edges, the side of a cylinder with an edge or a corner, its rim with an edge, and so on. For
