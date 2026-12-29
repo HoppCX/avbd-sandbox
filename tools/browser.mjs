@@ -15,35 +15,47 @@ async function serve() {
   return server.listen();
 }
 
-/** Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. */
-export async function withApp({ width = 1280, height = 800, renderScale = 1 }, run) {
+/** Calls `run(browser, address)` with the address of the application. Cleans up afterwards. */
+export async function withBrowser(run) {
   const server = await serve();
   const browser = await chromium.launch({ args: WEBGPU });
   try {
-    await run(async (hash) => {
-      const page = Object.assign(await browser.newPage({ viewport: { width, height } }), { problems: /** @type {string[]} */ ([]) });
-      page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
-      page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
-      await page.goto(`${server.resolvedUrls.local[0]}#${hash}`);
-      await page.waitForFunction(() => window.__avbd, undefined, { timeout: 120_000 });
-      await page.evaluate((scale) => {
-        const { actions, ready, state } = window.__avbd;
-        state.playing.value = false;
-        actions.setView('renderScale', scale);
-        void ready().then(() => Object.assign(window, { up: true }));
-      }, renderScale);
-      const outcome = await page.waitForFunction(() => {
-        const status = window.__avbd.state.status.value;
-        return 'up' in window ? 'up' : 'reason' in status && status.reason;
-      }, undefined, { timeout: 240_000 }).then((h) => h.jsonValue(), String);
-      if (outcome !== 'up') throw new Error(`#${hash} does not come up. ${outcome}\n${page.problems.join('\n')}`);
-      return page;
-    });
+    await run(browser, server.resolvedUrls.local[0]);
   } finally {
     await browser.close();
     await server.close();
   }
 }
+
+/** An empty page that notes in `problems` what goes wrong in it. */
+export async function newPage(browser, options) {
+  const page = Object.assign(await browser.newPage(options), { problems: /** @type {string[]} */ ([]) });
+  page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
+  page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
+  return page;
+}
+
+/** Resolves to a page with the application running and paused. */
+export async function openApp(browser, address, hash, { width = 1280, height = 800, renderScale = 1, pixelRatio = 1 }) {
+  const page = await newPage(browser, { viewport: { width, height }, deviceScaleFactor: pixelRatio });
+  await page.goto(`${address}#${hash}`);
+  await page.waitForFunction(() => window.__avbd, undefined, { timeout: 120_000 });
+  await page.evaluate((scale) => {
+    const { actions, ready, state } = window.__avbd;
+    state.playing.value = false;
+    actions.setView('renderScale', scale);
+    void ready().then(() => Object.assign(window, { up: true }));
+  }, renderScale);
+  const outcome = await page.waitForFunction(() => {
+    const status = window.__avbd.state.status.value;
+    return 'up' in window ? 'up' : 'reason' in status && status.reason;
+  }, undefined, { timeout: 240_000 }).then((h) => h.jsonValue(), String);
+  if (outcome !== 'up') throw new Error(`#${hash} does not come up. ${outcome}\n${page.problems.join('\n')}`);
+  return page;
+}
+
+/** Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. */
+export const withApp = (options, run) => withBrowser((browser, address) => run((hash) => openApp(browser, address, hash, options)));
 
 /** Waits until the picture on the canvas is up to date. */
 export async function settled(page) {
