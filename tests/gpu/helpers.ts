@@ -57,7 +57,7 @@ export function testCanvas(device: GPUDevice, width: number, height: number) {
 
 /** Keeps account of the buffers and textures of a device from now on. Call stop() in the end. */
 export function trackMemory(device: GPUDevice) {
-  const live = new Map<object, number>(), original = { createBuffer: device.createBuffer, createTexture: device.createTexture };
+  const live = new Map<GPUBuffer | GPUTexture, number>(), original = { createBuffer: device.createBuffer, createTexture: device.createTexture };
   const track = <T extends GPUBuffer | GPUTexture>(made: T, bytes: number): T => {
     live.set(made, bytes);
     const destroy = made.destroy.bind(made);
@@ -72,6 +72,8 @@ export function trackMemory(device: GPUDevice) {
   return {
     get count(): number { return live.size; },
     get bytes(): number { return [...live.values()].reduce((a, b) => a + b, 0); },
+    /** Labels and sizes of all but those with this label, in order. */
+    without: (label: string): string[] => [...live].filter(([made]) => made.label !== label).map(([made, bytes]) => `${made.label} ${bytes}`).toSorted(),
     stop: (): void => void Object.assign(device, original),
   };
 }
