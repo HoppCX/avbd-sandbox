@@ -1,10 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCENES, defaultOptions } from '../../src/scene/catalog.ts';
-import { validateScene } from '../../src/scene/builder.ts';
+import { SceneBuilder, validateScene } from '../../src/scene/builder.ts';
+import { placedHull } from '../../src/math/hull.ts';
+import * as quat from '../../src/math/quat.ts';
+import * as v3 from '../../src/math/vec.ts';
 import { createRng } from '../../src/math/rng.ts';
 import { decodeWorld, encodeWorld, fromLinkText, MOST, readWorld, toLinkText, WorldFormatError, writeWorld, type SavedWorld } from '../../src/scene/serial.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
-import type { Quat, SceneDesc } from '../../src/scene/types.ts';
+import type { Quat, SceneDesc, Vec3 } from '../../src/scene/types.ts';
 
 const CAP = 3000;
 const build = (id: string): SceneDesc => {
@@ -108,6 +111,106 @@ describe('saved worlds', () => {
   });
 });
 
+const wedgeCorners: Vec3[] = [[-1, 0, -1], [1, 0, -1], [-1, 1, -1], [-1, 0, 1], [1, 0, 1], [-1, 1, 1]];
+const pebble = (seed: number, corners = 30): Vec3[] => {
+  const rng = createRng(seed);
+  return Array.from({ length: corners }, () => v3.scale(v3.normalize([rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)]), rng.range(0.9, 1)));
+};
+/** A world of these hulls as they are, right or wrong. */
+const hulls = (...list: Vec3[][]): SceneDesc => {
+  const b = new SceneBuilder();
+  // Without a mass, which nobody could work out for the wrong ones.
+  for (const _ of list) b.box([1, 1, 1], { at: [0, 0, 0], motion: 'kinematic' });
+  const scene = b.build();
+  list.forEach((points, i) => { scene.colliders[i]!.shape = { type: 'hull', points }; });
+  return scene;
+};
+
+const stones = (): SceneDesc => {
+  const b = new SceneBuilder();
+  for (const k of [1, 2, 3]) b.hull(pebble(k, 6 * k), { at: [k, 0, 0] });
+  b.hull(wedgeCorners, { at: [0, 0, 0] });
+  b.cylinder(1, 1, { at: [0, 3, 0] });
+  return b.build();
+};
+
+describe('cylinders and hulls in a file', () => {
+  const b = new SceneBuilder();
+  b.ground();
+  b.cylinder(0.3, 0.1, { at: [0, 1, 0] });
+  b.compound([{ shape: { type: 'cylinder', radius: 0.1, halfLength: 0.5 } }, { ...placedHull(wedgeCorners), pos: [0, 0.5, 0] }], { at: [1, 1, 0] });
+  for (let i = 0; i < 20; i++) b.hull(pebble(i), { at: [i, 3, 0], rot: quat.normalize([1, i, 2, 5]) });
+  b.hull(wedgeCorners, { at: [0, 5, 0], motion: 'static' });
+  const scene = b.build();
+
+  it('come back as they were', () => {
+    const { scene: now } = trip(wrap(scene));
+    expect(() => validateScene(now)).not.toThrow();
+    for (const key of ['bodies', 'colliders', 'visuals'] as const) expect(difference(scene[key], now[key], key), key).toBeLessThan(key === 'bodies' ? 5e-4 : 1e-5);
+    expect(difference(now.colliders, trip(wrap(now)).scene.colliders)).toBe(0);
+    // One object, so that its faces are found once.
+    const [collider, visual] = [now.colliders.at(-1)!.shape, now.visuals.at(-1)!.shape];
+    expect(collider.type === 'hull' && visual.type === 'hull' && collider.points === visual.points).toBe(true);
+  });
+
+  it('are what pages from before them cannot open, and nothing else is', async () => {
+    expect((await encodeWorld(wrap(scene)))[4]).toBe(3);
+    const only = new SceneBuilder();
+    only.cylinder(1, 1, { at: [0, 0, 0] });
+    expect((await encodeWorld(wrap(only.build())))[4]).toBe(3);
+    // Cylinders that are only drawn have been there from the start.
+    const drawn = build('walker');
+    expect(drawn.visuals.some((v) => v.shape.type === 'cylinder')).toBe(true);
+    expect((await encodeWorld(wrap(drawn)))[4]).toBe(1);
+  });
+
+  it('are refused, or made sound, when they are not what they claim to be', () => {
+    const good = placedHull(wedgeCorners).shape.points, opened = (points: Vec3[]): Vec3[] | string => {
+      try {
+        const { shape } = run(readWorld(run(writeWorld(wrap(hulls(points)))))).scene.colliders[0]!;
+        return shape.type === 'hull' ? shape.points : shape.type;
+      } catch (e) {
+        expect(e).toBeInstanceOf(WorldFormatError);
+        return (e as Error).message;
+      }
+    };
+    expect(opened(good)).toHaveLength(6);
+    // Twice the same, a point inside, and one within a face.
+    for (const extra of [good[2]!, [0, 0, 0], v3.scale(v3.add(good[0]!, good[4]!), 0.5)] as Vec3[]) expect(opened([...good, extra])).toEqual(opened(good));
+    const refused: [string, Vec3[]][] = [
+      ['flat', [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]]],
+      ['on a line', [[-1, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0]]],
+      ['a point', Array.from({ length: 8 }, (): Vec3 => [0, 0, 0])],
+      ['three corners', good.slice(0, 3)],
+      ['33 corners', pebble(1, 33)],
+      ['no number', good.map((p, i): Vec3 => (i === 2 ? [NaN, 0, 0] : p))],
+      ['endless', good.map((p, i): Vec3 => (i === 2 ? [Infinity, 0, 0] : p))],
+      ['around another place', good.map((p) => v3.add(p, [0.01, 0, 0]))],
+      ['along other axes', good.map((p) => quat.rotate(quat.fromAxisAngle([0, 0, 1], 0.3), p))],
+      ['too small to have a mass', good.map((p) => v3.scale(p, 1e-6))],
+    ];
+    for (const [what, points] of refused) expect(opened(points), what).toMatch(/damaged/);
+  });
+
+  it('take time in proportion, a slice at a time, and only so many of them', async () => {
+    const many = Array.from({ length: 1500 }, (_, i) => pebble(i, 32).map((p, k): Vec3 => [p[0], p[1] * (k % 2 ? 1 : 1e-4), p[2]]));
+    const job = readWorld(run(writeWorld(wrap(hulls(...many.map((p) => placedHull(p).shape.points)))))), start = performance.now();
+    let longest = 0, before = start;
+    for (;;) {
+      const { done } = job.next(), now = performance.now();
+      longest = Math.max(longest, now - before);
+      before = now;
+      if (done) break;
+    }
+    console.log(`1500 hulls: ${(before - start).toFixed(0)} ms, the longest slice ${longest.toFixed(0)} ms`);
+    expect(before - start).toBeLessThan(20_000);
+    const shape = placedHull(wedgeCorners).shape.points, crowd = Array.from({ length: MOST.hulls + 1 }, (_, i) => shape.map((p) => v3.scale(p, 1 + i / 1000)));
+    expect(() => trip(wrap(hulls(...crowd)))).toThrow(/4,096 different hulls/);
+    // The same one over and over is one.
+    expect(trip(wrap(hulls(...crowd.map(() => shape)))).scene.colliders).toHaveLength(MOST.hulls + 1);
+  }, 60_000);
+});
+
 describe('a file from a stranger', () => {
   let file: Uint8Array<ArrayBuffer>;
   beforeAll(async () => { file = await encodeWorld(wrap(build('rover'))); });
@@ -150,8 +253,8 @@ describe('a file from a stranger', () => {
 
   it('is either refused or sound, whatever its bytes are', () => {
     const rng = createRng(77);
-    const samples = ['rover', 'ragdolls', 'jelly', 'curtain', 'tensegrity'].map((id) => {
-      const scene = build(id);
+    const samples = ['rover', 'ragdolls', 'jelly', 'curtain', 'tensegrity', 'stones'].map((id) => {
+      const scene = id === 'stones' ? stones() : build(id);
       return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i), memory: '[]' }, still: true }));
     });
     let opened = 0;
