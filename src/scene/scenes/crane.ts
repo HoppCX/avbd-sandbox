@@ -9,7 +9,9 @@ import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
 import { DEFAULT_PARAMS } from '../../sim/defaults.ts';
-import { floor, onAction, paint } from './common.ts';
+import { floor, integerOption, onAction, paint, read } from './common.ts';
+
+const COURSES = integerOption('courses', 'Courses of the chimney', 4, 20, 17);
 
 /** Height of the slewing ring, and of the lower chords of the jib, on which the trolley runs. */
 const RING = 8.2;
@@ -53,12 +55,13 @@ const DRAG = 0.12;
 const START = { angle: 0.95, out: 6.2 };
 const PORTAL = { angle: 0.2, out: 6.2 };
 const CHIMNEY = { angle: -0.72, out: 7.6 };
-const BALL = { angle: -1.75, out: 7.2, radius: 0.5, mass: 1300 };
+const BALL = { angle: -1.75, out: 7.2, radius: 0.5, mass: 1900 };
 
+/** Height of a course of bricks, and how deep each sits in the one below: as deep as a resting contact is, so that the welds start without load. */
 const COURSE = 0.25;
-const COURSES = 17;
+const SINK = 0.002;
 /** N. */
-const MORTAR = 14_000;
+const MORTAR = 10_000;
 
 const spot = (angle: number, out: number, y: number): Vec3 => [out * Math.sin(angle), y, -out * Math.cos(angle)];
 /** Turns +X to point away from the mast and +Z along the circle round it, clockwise. */
@@ -73,18 +76,17 @@ function bar(b: SceneBuilder, body: number, from: Vec3, to: Vec3, radius: number
 }
 
 /** A chimney of bricks that are welded to their neighbours, with a crown. */
-function chimney(b: SceneBuilder, brick: readonly number[], band: number): number[] {
+function chimney(b: SceneBuilder, courses: number, brick: readonly number[], band: number): void {
   const rng = createRng(7);
   const at = spot(CHIMNEY.angle, CHIMNEY.out, 0), rot = facing(CHIMNEY.angle);
   const wide = 1.3, deep = 0.28, gap = 0.0005;
   interface Brick { id: number; lo: [number, number]; hi: [number, number] }
   const world = (x: number, y: number, z: number): Vec3 => v3.add(at, quat.rotate(rot, [x, y, z]));
-  const all: number[] = [];
   let below: Brick[] = [];
-  for (let n = 0; n <= COURSES; n++) {
+  for (let n = 0; n <= courses; n++) {
     // Each side reaches from one corner almost to the next, in the next course from the other end. The crown stands out a little.
-    const crown = n === COURSES, h = wide / 2 + (crown ? 0.09 : 0), d = crown ? deep + 0.12 : deep;
-    const y = (n + 0.5) * COURSE;
+    const crown = n === courses, h = wide / 2 + (crown ? 0.09 : 0), d = crown ? deep + 0.12 : deep;
+    const y = (n + 0.5) * COURSE - (n + 1) * SINK;
     const row: Brick[] = [];
     for (let side = 0; side < 4; side++) {
       for (let i = 0; i < 2; i++) {
@@ -95,10 +97,10 @@ function chimney(b: SceneBuilder, brick: readonly number[], band: number): numbe
         const lo = [0, 1].map((k) => Math.min(turned[0]![k]!, turned[1]![k]!)) as [number, number];
         const hi = [0, 1].map((k) => Math.max(turned[0]![k]!, turned[1]![k]!)) as [number, number];
         const id = b.box([(hi[0] - lo[0]) / 2 - gap, COURSE / 2, (hi[1] - lo[1]) / 2 - gap], {
-          at: world((lo[0] + hi[0]) / 2, y, (lo[1] + hi[1]) / 2), rot, density: 1800, friction: 0.8,
-          material: crown || n === COURSES - 3 ? band : rng.pick(brick),
+          at: world((lo[0] + hi[0]) / 2, y, (lo[1] + hi[1]) / 2), rot, density: 1500, friction: 0.8,
+          material: crown || n === courses - 3 ? band : rng.pick(brick),
         });
-        for (const [others, level] of [[row, y], [below, n * COURSE]] as const) {
+        for (const [others, level] of [[row, y], [below, n * (COURSE - SINK)]] as const) {
           for (const o of others) {
             const from = [0, 1].map((k) => Math.max(lo[k]!, o.lo[k]!)), to = [0, 1].map((k) => Math.min(hi[k]!, o.hi[k]!));
             const x = to[0]! - from[0]!, z = to[1]! - from[1]!;
@@ -108,12 +110,10 @@ function chimney(b: SceneBuilder, brick: readonly number[], band: number): numbe
           }
         }
         row.push({ id, lo, hi });
-        all.push(id);
       }
     }
     below = row;
   }
-  return all;
 }
 
 export const crane: SceneDef = {
@@ -121,7 +121,7 @@ export const crane: SceneDef = {
   title: 'Tower crane',
   category: 'machines',
   caption: 'A tower crane that nothing but its ballast keeps upright. Four ropes carry the magnet, and two more pull the trolley along the jib.',
-  hint: 'The magnet is on: lower it onto the lintel, hoist, slew it over to the two piers, and let go with Space. On the other side a wrecking ball waits next to a chimney. The iron block is too heavy for the far end of the jib.',
+  hint: 'The magnet is on, and the red line shows what is below it. Lower it onto the long stone, hoist, slew to the two piers until the line meets the cross, and let go with Space. The ball on the other side is for the chimney, and the striped iron is too heavy for the far end of the jib.',
   keys: ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', ' '],
   controls: {
     left: { x: { label: 'Slew', ends: ['left', 'right'] }, y: { label: 'Trolley', ends: ['in', 'out'] } },
@@ -129,7 +129,8 @@ export const crane: SceneDef = {
     action: 'Magnet on or off',
     triggers: 'right',
   },
-  build() {
+  options: [COURSES],
+  build(options) {
     const b = new SceneBuilder();
     floor(b, [0.78, 0.74, 0.66], 0.8);
     const yellow = paint(b, 'ochre', { roughness: 0.45, metalness: 0.1 });
@@ -248,6 +249,8 @@ export const crane: SceneDef = {
     b.visual(magnet, { type: 'cylinder', radius: disc * 0.8, halfLength: 0.045 }, { pos: [0, 0.19, 0], material: accent });
     b.visual(magnet, { type: 'cylinder', radius: 0.13, halfLength: 0.12 }, { pos: [0, 0.32, 0], material: dark });
     for (const x of [-1, 1]) for (const z of [-1, 1]) bar(b, magnet, [x * SPREAD[0], 0.52, z * SPREAD[1]], [x * 0.27, 0.2, z * 0.27], 0.02, dark);
+    // A plumb line of light shows what is right below. The ground hides the rest of it.
+    b.visual(magnet, { type: 'cylinder', radius: 0.009, halfLength: 3.6 }, { pos: [0, -3.6, 0], material: lamp });
     const falls = [-1, 1].flatMap((x) => [-1, 1].map((z) =>
       b.rope(trolley, aloft(START.out + x * SPREAD[0], TROLLEY, z * SPREAD[1]), magnet, aloft(START.out + x * SPREAD[0], face + MAGNET, z * SPREAD[1]), { ...thin, radius: 0.014 })));
     const grip: GripSpec = {
@@ -314,7 +317,8 @@ export const crane: SceneDef = {
 
     // Two piers, and what belongs on top of them, turned so that slewing brings it round the right way.
     const plinth = 0.16;
-    b.box([0.75, plinth / 2, 1.45], { at: spot(PORTAL.angle, PORTAL.out, plinth / 2), rot: facing(PORTAL.angle), motion: 'static', friction: 0.8, material: rough });
+    const foundation = b.box([0.75, plinth / 2, 1.45], { at: spot(PORTAL.angle, PORTAL.out, plinth / 2), rot: facing(PORTAL.angle), motion: 'static', friction: 0.8, material: rough });
+    for (const half of [[0.2, 0.004, 0.02], [0.02, 0.004, 0.2]] as const) b.visual(foundation, { type: 'box', half: [...half] }, { pos: [0, plinth / 2, 0], material: accent });
     for (const side of [-1, 1]) {
       for (const [n, wide] of [[0, 0.3], [1, 0.27]] as const) {
         b.box([wide, 0.45, wide], {
@@ -344,7 +348,7 @@ export const crane: SceneDef = {
     ], { at: spot(BALL.angle, BALL.out, radius), rot: facing(BALL.angle), mass: BALL.mass, friction: 0.6, material: iron });
     b.visual(ball, { type: 'torus', radius: radius * 0.985, tube: 0.03 }, { material: accent });
 
-    chimney(b, ([[0.66, 0.36, 0.23], [0.62, 0.31, 0.2], [0.69, 0.4, 0.27], [0.55, 0.27, 0.19]] as const).map((c) => paint(b, [...c], { roughness: 0.88, pattern: 2 })), concrete);
+    chimney(b, read(options, COURSES), ([[0.66, 0.36, 0.23], [0.62, 0.31, 0.2], [0.69, 0.4, 0.27], [0.55, 0.27, 0.19]] as const).map((c) => paint(b, [...c], { roughness: 0.88, pattern: 2 })), concrete);
 
     b.params({ substeps: 2, linearDamping: DRAG, angularDamping: 0.3 });
     b.camera({ target: [0.2, 4.7, -1.6], distance: 23, yaw: 0.32, pitch: 0.22 });
