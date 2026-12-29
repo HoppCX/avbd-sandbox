@@ -209,7 +209,7 @@ async function piecesOf(renderer: Renderer, device: GPUDevice): Promise<{ p: Vec
   const { pieces, args } = renderer.debug.surfaces.debug!.pieces[0]!;
   const count = new Uint32Array(await readBuffer(device, args))[0]!, data = await readBuffer(device, pieces, 0, Math.max(16, count * 16));
   const f = new Float32Array(data), u = new Uint32Array(data);
-  const vertex = (i: number) => ({ p: [f[4 * i]!, f[4 * i + 1]!, f[4 * i + 2]!] as Vec3, triangle: u[4 * i + 3]! & 0x7ffffff, loose: (u[4 * i + 3]! & 0x8000000) !== 0, corner: (u[4 * i + 3]! >>> 28) & 3 });
+  const vertex = (i: number) => ({ p: [f[4 * i]!, f[4 * i + 1]!, f[4 * i + 2]!] as Vec3, triangle: u[4 * i + 3]! & 0x7ffffff, loose: (u[4 * i + 3]! & 0x8000000) !== 0, corner: ((u[4 * i + 3]! >>> 28) & 3) === 3 ? u[4 * i + 3]! >>> 30 : (u[4 * i + 3]! >>> 28) & 3 });
   return Array.from({ length: count / 3 }, (_, i) => [vertex(3 * i), vertex(3 * i + 1), vertex(3 * i + 2)]);
 }
 const areaOf = (a: Vec3, b: Vec3, c: Vec3): number => length(cross(sub(b, a), sub(c, a))) / 2;

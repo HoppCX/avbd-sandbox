@@ -10,7 +10,7 @@ struct Surface {
   roughness: f32,
   metalness: f32,
   emissive: f32,
-  thin: f32,      // 0 solid .. 1 lets light through from behind (cloth)
+  thin: f32,      // 0 solid .. 1 lets all light through from behind (cloth)
   jelly: f32,     // 0 solid .. 1 light wanders through the body and comes out all over
 }
 
@@ -145,10 +145,15 @@ fn shade(s: Surface, vis: Light) -> vec3f {
   let f = f0 + (f90 - f0) * pow(1.0 - saturate(dot(v, h)), 5.0);
   // sunColor is the radiance of a white matte surface, so irradiance is pi times that.
   let key = frame.sunColor.rgb * (vis.key * mix(1.0, vis.open, 0.25));
-  var color = key * lit * (diffuse + min(d * g * f * PI, vec3f(4.0)));
+  // What passes through does not come back. Up to DEFAULT_SHEER (render-data.ts) the pigments are meant as they are seen.
+  let kept = min(1.0, (1.0 - s.thin) / 0.58);
+  var color = key * lit * (diffuse * kept + min(d * g * f * PI, vec3f(4.0)));
 
-  let through = saturate(-nl) * 0.42 * s.thin;
-  color += key * through * diffuse * mix(vec3f(1.0), s.albedo + 0.35, 0.5);
+  // Light from behind has gone through the pigment instead of coming off it, which deepens the colour, and the threads scatter it a little forwards.
+  // Behind a second layer `vis.key` is zero: there the shadow map tells no cloth from a wall.
+  let stained = mix(vec3f(1.0), s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 1e-3), 0.5);
+  let glow = 0.35 * pow(saturate(-dot(v, l)), 6.0);
+  color += key * s.thin * (saturate(-nl) * 0.92 + glow * saturate(0.4 - 2.0 * nl)) * diffuse * stained;
 
   if (s.jelly > 0.0) {
     // What entered on the lit side has crossed the body: little of it, and deeper in colour, where the body is thick, more towards its outline and
@@ -158,7 +163,7 @@ fn shade(s: Surface, vis: Light) -> vec3f {
   }
 
   let ao = multiBounce(vis.open, diffuse);
-  color += (ambientFrom(s.n) * ao + vis.near) * diffuse;
+  color += (mix(ambientFrom(s.n), ambientFrom(-s.n) * stained, 0.35 * s.thin) * ao + vis.near) * diffuse;
   let r = reflect(-v, s.n);
   let specAo = saturate(pow(nv + vis.open, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + vis.open);
   color += studio(r, s.roughness) * environmentBrdf(f0, s.roughness, nv) * specAo;

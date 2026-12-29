@@ -21,23 +21,26 @@ struct DrawSlot { draw: u32, view: u32, _p0: u32, _p1: u32 }
 #import "render/palette"
 #import "render/lighting"
 #import "render/patterns"
+#import "render/fabric"
 
 const TORN: vec4f = vec4f(0.0, 0.0, -1.0, 1.0);   // behind the clip volume
 
-/// Soft bodies are coarse: each of their triangles is drawn as SPLIT^2 smaller ones on a curved patch, so that outlines are round.
-const SPLIT: u32 = 3u;   // SKIN_SPLIT in surfaces.ts
+/// Meshes are coarse: each triangle is drawn as so many smaller ones along each edge, on a curved patch, so that outlines and folds are round. Cloth
+/// has more triangles than soft bodies to begin with.
+const SPLIT_SKIN: u32 = 3u;    // SPLIT in surfaces.ts
+const SPLIT_CLOTH: u32 = 2u;
 
 struct Point { pos: vec3f, weights: vec3f, triangle: u32, torn: bool }
 
 /// Weights of the corners at point `k` of small triangle `i`. Row r has 2r + 1 of them, alternately upright and upside down.
-fn weightsAt(i: u32, k: u32) -> vec3f {
+fn weightsAt(i: u32, k: u32, split: u32) -> vec3f {
   let r = u32(sqrt(f32(i) + 0.5));
   let q = i - r * r;
   let c = q / 2u;
   let flipped = (q & 1u) == 1u;
   let row = r + select(0u, 1u, k == 1u || (k == 2u && !flipped));
   let at = c + select(0u, 1u, k == 2u || (k == 1u && flipped));
-  return vec3f(f32(SPLIT - row), f32(row - at), f32(at)) / f32(SPLIT);
+  return vec3f(f32(split - row), f32(row - at), f32(at)) / f32(split);
 }
 
 fn normalOf(body: u32) -> vec3f {
@@ -63,15 +66,11 @@ fn curved(p: array<vec3f, 3>, n: array<vec3f, 3>, w: vec3f) -> vec3f {
 }
 
 fn pointOf(vid: u32) -> Point {
-  if (surface.doubleSided != 0u) {
-    let body = alive[vid];
-    if (body == NONE) { return Point(vec3f(0.0), vec3f(0.0), 0u, true); }
-    return Point(positions[body].xyz, vec3f(vec3u(0u, 1u, 2u) == vec3u(vid % 3u)), vid / 3u, false);
-  }
-  let triangle = vid / (3u * SPLIT * SPLIT);
+  let split = select(SPLIT_SKIN, SPLIT_CLOTH, surface.doubleSided != 0u);
+  let triangle = vid / (3u * split * split);
   let b = vec3u(alive[triangle * 3u], alive[triangle * 3u + 1u], alive[triangle * 3u + 2u]);
   if (b.x == NONE) { return Point(vec3f(0.0), vec3f(0.0), 0u, true); }
-  let w = weightsAt((vid / 3u) % (SPLIT * SPLIT), vid % 3u);
+  let w = weightsAt((vid / 3u) % (split * split), vid % 3u, split);
   let p = array(positions[b.x].xyz, positions[b.y].xyz, positions[b.z].xyz);
   return Point(curved(p, array(normalOf(b.x), normalOf(b.y), normalOf(b.z)), w), w, triangle, false);
 }
@@ -133,6 +132,9 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   var n = normalize(v.normal + vec3f(0.0, 1e-9, 0.0));
   let seen = select(-geometric, geometric, dot(geometric, toEye) >= 0.0);
   if (dot(n, seen) < 0.0) { n = -n; }
+  // At a silhouette the smooth normal may already have turned away from the eye that still sees the surface.
+  let v_ = normalize(toEye);
+  n = normalize(n + v_ * max(0.04 - dot(n, v_), 0.0));
 
   var s: Surface;
   s.pos = v.pos;
@@ -141,21 +143,29 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   s.roughness = m.roughness;
   s.metalness = select(0.0, m.metalness, frame.colorMode == MODE_MATERIAL);
   s.emissive = select(0.0, m.emissive, frame.colorMode == MODE_MATERIAL);
-  s.thin = f32(surface.doubleSided);
-  s.jelly = 1.0 - s.thin;
+  s.thin = select(0.0, m.sheer, surface.doubleSided != 0u);
+  s.jelly = 1.0 - f32(surface.doubleSided);
   if (frame.colorMode == MODE_SOLVER) { s.albedo = classColor(v, baryPx); }
   else if (frame.colorMode != MODE_MATERIAL) { s.albedo = rampColor(frame.colorMode, rampPosition(frame.colorMode, v.info)); }
   else if (surface.hasUv != 0u && m.pattern != 0u) { clothPattern(&s, m.pattern, v.uv, uvPx); }
+  var f = Fabric(vec3f(0.0), vec3f(0.0), vec2f(0.0), n, 1.0);
+  if (surface.doubleSided != 0u && surface.hasUv != 0u && surface.size.x > 0.0) {
+    f = fabricAt(n, v.pos, v.uv * surface.size, surface.size, s.roughness);
+    if (frame.colorMode == MODE_MATERIAL) { s.albedo *= f.shade; }
+    // The gloss of threads is not that of a smooth sheet, see sheen().
+    s.roughness = mix(s.roughness, 1.0, 0.85);
+  }
   var vis = visibilityAround(v.clip.xy, depth, depthSlope, n);
   // Where the light only grazes a triangle, or falls on its back, it shades itself, in facets that the smooth normals do not have. Those already
   // darken there.
   let facet = dot(normalize(seen + vec3f(0.0, 1e-20, 0.0)), frame.sun.xyz);
   let grazing = min(abs(dot(n, frame.sun.xyz)), select(facet, abs(facet), surface.doubleSided != 0u));
   vis.key = mix(1.0, vis.key, smoothstep(0.0, mix(0.2, 0.4, s.jelly), grazing) * (1.0 - vis.doubt));
-  var color = shade(s, vis);
+  s.n = f.n;
+  var color = shade(s, vis) + sheen(f, s, m.roughness, vis, v_);
   // Woven fuzz scatters a little light at grazing angles.
-  let rim = pow(1.0 - saturate(abs(dot(n, normalize(toEye)))), 4.0);
-  color += s.albedo * ambientFrom(n) * rim * 0.35 * s.thin * vis.open;
+  let rim = pow(1.0 - saturate(abs(dot(n, v_))), 4.0);
+  color += s.albedo * ambientFrom(n) * rim * 0.35 * f32(surface.doubleSided) * vis.open;
   return vec4f(toPicture(haze(color, v.pos)), 1.0);
 }
 

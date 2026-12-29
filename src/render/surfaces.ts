@@ -9,8 +9,8 @@ import { B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts'
 import { SLOT_STRIDE } from './instances.ts';
 import { renderWgsl } from './modules.ts';
 
-/** Small triangles along each edge of a triangle of a soft body, as in surface.wgsl. */
-const SKIN_SPLIT = 3;
+/** Small triangles along each edge of a triangle, as in surface.wgsl. */
+const SPLIT = { skin: 3, cloth: 2 } as const;
 
 /** Of the list of torn triangles, see skin_sheet.wgsl: arguments of three dispatches and the number of triangles. */
 const TORN_HEADER = [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0];
@@ -104,7 +104,7 @@ export class SurfaceStage {
       sheet: computeLayout(device, 'skin sheet', ['uniform', 'read', 'read', 'read', 'rw', 'rw']),
       threads: computeLayout(device, 'skin threads', ['uniform', 'read', 'read', 'read']),
       weigh: computeLayout(device, 'skin weigh', ['rw', 'rw', 'read', 'read', 'rw']),
-      cut: computeLayout(device, 'skin cut', ['uniform', 'read', 'read', 'read', 'read', 'read', 'rw', 'rw']),
+      cut: computeLayout(device, 'skin cut', ['uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'rw', 'rw']),
     };
     const make = (entryPoint: string, ...groups: GPUBindGroupLayout[]): Kernel =>
       kernel(device, { label: `skin ${entryPoint}`, code: renderWgsl('skin'), entryPoint, layouts: groups });
@@ -181,7 +181,7 @@ export class SurfaceStage {
           tears: tears && breaks && uvs && threads ? {
             sheet: bind(device, layouts.threads, [info, triangles, uvs, positions]),
             threads: bind(device, layouts.weigh, [normals, threads.sums, tearSprings, springs, threads.ends]),
-            cut: bind(device, layouts.cut, [frame, triangles, uvs, positions, threads.ends, tears.torn, tears.pieces, tears.args]),
+            cut: bind(device, layouts.cut, [frame, triangles, uvs, positions, normals, threads.ends, tears.torn, tears.pieces, tears.args]),
             draw: bind(device, this.pieceLayout, [look, triangles, uvs, tears.pieces]),
           } : null,
         };
@@ -234,7 +234,7 @@ export class SurfaceStage {
     const { sheets } = this.groups;
     this.sheets.forEach((sheet, i) => {
       pass.setBindGroup(3, sheets[i]!.draw);
-      pass.draw(sheet.triangleCount * 3 * (sheet.doubleSided ? 1 : SKIN_SPLIT ** 2));
+      pass.draw(sheet.triangleCount * 3 * (sheet.doubleSided ? SPLIT.cloth : SPLIT.skin) ** 2);
     });
     if (!pieces) return;
     pass.setPipeline(pieces.pipeline);

@@ -12,16 +12,17 @@
 @vertex fn pieceLit(@builtin(vertex_index) vid: u32) -> Varyings {
   let piece = pieces[vid];
   let first = triangleOfCode(piece.code) * 3u;
-  let corner = cornerOfCode(piece.code);
   let at = weightsOfCode(piece.code);
   var out: Varyings;
   out.pos = piece.p;
   out.clip = frame.views[slot.view] * vec4f(piece.p, 1.0);
   out.corners = vec3u(alive[first], alive[first + 1u], alive[first + 2u]);
-  // The pattern goes on as on whole cloth; everything else is that of the corner which the piece hangs on.
-  for (var k = 0u; k < 3u; k++) { out.uv += uvs[first + k] * at[k]; }
-  out.bary[corner] = 1.0;
-  out.normal = normalOf(out.corners[corner]);
-  out.info = bodyInfo[out.corners[corner]];
+  // The pattern goes on as on whole cloth; everything else is that of the corners which the piece hangs on.
+  out.bary = holdersOfCode(piece.code);
+  for (var k = 0u; k < 3u; k++) {
+    out.uv += uvs[first + k] * at[k];
+    out.normal += normalOf(out.corners[k]) * out.bary[k];
+    out.info += bodyInfo[out.corners[k]] * out.bary[k];
+  }
   return out;
 }
