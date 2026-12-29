@@ -34,8 +34,8 @@ export interface HullMass {
   tensor: mat3.Mat3;
 }
 
-/** The vertices that span the hull; throws if they span no volume or are more than MOST_VERTICES. Vertices keep the order of `points`. */
-export function convexHull(points: readonly ReadonlyVec3[]): Hull {
+/** The vertices that span the hull; throws if they span no volume or are more than `most`. Vertices keep the order of `points`. */
+export function convexHull(points: readonly ReadonlyVec3[], most = MOST_VERTICES): Hull {
   let lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const p of points) {
     lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1]), Math.min(lo[2], p[2])];
@@ -47,7 +47,7 @@ export function convexHull(points: readonly ReadonlyVec3[]): Hull {
   for (let share = 1e-5; share < 0.02; share *= 4) {
     const hull = attempt(points, share * size);
     if (!hull) continue;
-    if (hull.vertices.length > MOST_VERTICES) throw new Error(`convexHull: ${hull.vertices.length} vertices, ${MOST_VERTICES} are possible`);
+    if (hull.vertices.length > most) throw new Error(`convexHull: ${hull.vertices.length} vertices, ${most} are possible`);
     return hull;
   }
   throw new Error('convexHull: the points span no volume');
@@ -184,11 +184,13 @@ export interface PlacedHull { shape: { type: 'hull'; points: Vec3[] }; pos: Vec3
 
 /** The convex hull of any points, moved to its centre of mass and turned to its principal axes, as the shape 'hull' wants it. */
 export function placedHull(points: readonly ReadonlyVec3[]): PlacedHull {
-  const { vertices } = convexHull(points), { centroid, tensor } = hullMass(hullOf(vertices));
+  const { vertices, faces, edges } = convexHull(points), { centroid, tensor } = hullMass({ vertices, faces, edges });
   const off = Math.abs(tensor[1]) + Math.abs(tensor[2]) + Math.abs(tensor[5]), trace = tensor[0] + tensor[4] + tensor[8];
   const axes = off <= 1e-7 * trace ? null : mat3.eigenSymmetric(tensor);
   const back = axes && mat3.transpose(axes.vectors);
   const own = vertices.map((p) => { const d = v3.sub(p, centroid); return back ? mat3.mulVec(back, d) : d; });
+  // Its faces and edges are those just found.
+  known.set(own, { vertices: own, faces: faces.map(({ loop }) => planeOf(own, loop)), edges });
   return { shape: { type: 'hull', points: own }, pos: centroid, rot: axes?.rotation ?? [0, 0, 0, 1] };
 }
 
