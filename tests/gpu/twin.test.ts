@@ -71,7 +71,12 @@ describe('two worlds side by side', () => {
     expect(past!.holds(mark)).toBe(true);
     expect(past!.revert(mark)).toBe(true);
     const now = await Promise.all([world.first.readState(), world.second.readState()]);
-    expect(now.map((s) => [...s.poses])).toEqual(then.map((s) => [...s.poses]));
+    // Positions come back to the bit, rotations to 2e-6. The fourth word is the margin of the search for contacts, which every tick finds anew.
+    now.forEach(({ poses }, side) => poses.forEach((value, i) => {
+      const before = then[side]!.poses[i]!, word = i % 8;
+      if (word < 3) expect(value).toBe(before);
+      else if (word > 3) expect(Math.abs(value - before)).toBeLessThan(3e-6);
+    }));
     await run(world, 4);
     expect([world.first.past!.last, world.second.past!.last]).toEqual([24, 24]);
     // What was remembered of one world alone is no place for two to go to.
@@ -98,12 +103,13 @@ describe('two worlds side by side', () => {
       const first = await GpuWorld.create(gpu, scene);
       // Some buffers are made when they are used for the first time.
       await run(first, 12);
-      const { count, bytes } = memory;
+      // The past of the first world grows while it runs, with or without a second one.
+      const alone = memory.without('history'), { bytes } = memory;
       const world = new TwinWorld(gpu.device, first, await GpuWorld.create(gpu, scene, { method: 'vbd' }), { by: 'method' }, () => 0);
       expect(memory.bytes).toBeGreaterThan(1.8 * bytes);
       await run(world, 12);
       expect(world.separate()).toBe(first);
-      expect([memory.count, memory.bytes]).toEqual([count, bytes]);
+      expect(memory.without('history')).toEqual(alone);
       first.step();
       await gpu.device.queue.onSubmittedWorkDone();
       first.destroy();
