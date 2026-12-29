@@ -3,32 +3,31 @@ import type { JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { findExercise } from '../exercises/list.ts';
 import type { SceneDef } from '../scene/types.ts';
-import { CompareOffer } from './Compare.tsx';
+import { toggleCaption } from './caption.ts';
 import { RecordingButton } from './Colophon.tsx';
+import { CompareOffer } from './Compare.tsx';
 import { ExerciseLine, ExerciseLinks } from './Exercise.tsx';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { Icon } from './icons.tsx';
 import { figureLabel, formatCount, touchHint } from './format.ts';
 import { coarsePointer, narrow, sideways } from './media.ts';
+import { PlateOptions } from './PlateOptions.tsx';
 import { loadNeighbour, neighbour } from './shortcuts.ts';
 import { SoundButton } from './Transport.tsx';
 
 /** Captions end with a full stop, whether or not the author of the scene typed one. */
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
-/** Title block of the plate: name, figure number and caption, set as the journal sets them. */
+/**
+ * Title block of the plate: name, figure number and caption, set as the journal sets them. The way to the other plates stands above the caption, whose
+ * length changes, so that the arrows stay under the pointer. What has been asked for is announced at once, whatever is still on the page.
+ */
 export function Masthead(): JSX.Element {
-  const { state, actions } = useUi();
-  const { ui } = state;
-  const def = state.scene.value;
+  const { state } = useUi();
+  const def = state.coming.value ?? state.scene.value;
   const small = narrow.value;
-  const open = ui.captionOpen.value;
-  const toggleCaption = () => void (ui.captionOpen.value = !open);
-  const prepare = (offset: 1 | -1) => {
-    const next = neighbour(state, offset);
-    if (next) actions.prepareScene(next.id);
-  };
+  const open = state.ui.captionOpen.value, brief = state.ui.captionBrief.value;
 
   return (
     <header class="masthead">
@@ -36,55 +35,71 @@ export function Masthead(): JSX.Element {
         <h1>AVBD Sandbox</h1>
         {small
           ? <MastheadTools />
-          : <button type="button" class="link byline" onClick={() => void (ui.overlay.value = 'about')}>After Giles, Diaz and Yuksel, 2025</button>}
+          : <button type="button" class="link byline" onClick={() => void (state.ui.overlay.value = 'about')}>After Giles, Diaz and Yuksel, 2025</button>}
         {!small && <a class="link byline" href="./how-it-works.html">How it works</a>}
+        {!small && <Loading />}
       </div>
+      {!small && <Leafing />}
       {def && (
         <div class="caption" key={def.id}>
           <h2>
-            <button type="button" class="caption-title" aria-expanded={open} onClick={toggleCaption}>
+            <button type="button" class="caption-title" aria-expanded={open && !brief} onClick={() => toggleCaption(state)}>
               <span><b>{sentence(figureLabel(def, state.catalog.value))}</b> <i>{sentence(def.title)}</i></span>
-              <Icon name={open ? 'up' : 'down'} size={18} />
+              <Icon name={open && !brief ? 'up' : 'down'} size={18} />
             </button>
           </h2>
-          <ExerciseLine />
-          {!small && open && <CaptionText def={def} />}
-          <CompareOffer />
+          {!state.coming.value && <ExerciseLine />}
+          {!small && open && <CaptionText def={def} brief={brief} />}
+          {!small && open && !state.coming.value && <div class="caption-options"><PlateOptions /></div>}
+          {!small && open && !state.coming.value && <CompareOffer />}
         </div>
       )}
-      {small
-        ? (
-          <div class="masthead-below">
-            {def && <div class={`caption-body${open ? '' : ' is-folded'}`} key={def.id} inert={!open}><CaptionText def={def} /></div>}
-            <Loading />
-          </div>
-        )
-        : <Loading />}
-      {!small && (
-          <nav class="masthead-nav" aria-label="Plates">
-            <button type="button" class="link" aria-keyshortcuts="P" onClick={() => void (ui.overlay.value = 'plates')}>
-              <Icon name="plates" size={18} /> Index of plates <kbd>P</kbd>
-            </button>
-            {!state.tour.value && <a class="link tour-entry" href="#tour"><Icon name="play" size={18} /> Take the tour</a>}
-            <span class="pair">
-              <IconButton icon="prev" label="Previous plate" shortcut="[" tip="below" onHover={() => prepare(-1)} onClick={() => loadNeighbour(state, actions, -1)} />
-              <IconButton icon="next" label="Next plate" shortcut="]" tip="below" onHover={() => prepare(1)} onClick={() => loadNeighbour(state, actions, 1)} />
-            </span>
-          </nav>
-        )}
+      {small && (
+        <div class="masthead-below">
+          {def && <div class={`caption-body${open ? '' : ' is-folded'}`} key={def.id} inert={!open}><CaptionText def={def} /><CompareOffer /></div>}
+          <Loading />
+        </div>
+      )}
     </header>
   );
 }
 
-function CaptionText({ def }: { def: SceneDef }): JSX.Element {
+function CaptionText({ def, brief = false }: { def: SceneDef; brief?: boolean }): JSX.Element {
   const exercise = findExercise(def.id), hint = coarsePointer.value ? exercise?.touch ?? (def.keys && def.hint ? touchHint(def.hint) : def.hint) : def.hint;
   return (
     <>
       {/* The goal of an exercise stands above it already. */}
-      <p class="caption-text">{exercise?.text ?? def.caption}</p>
+      {!(brief && hint) && <p class="caption-text">{exercise?.text ?? def.caption}</p>}
       {hint && <p class="caption-hint">{hint}</p>}
-      <ExerciseLinks scene={def.id} />
+      {!brief && <ExerciseLinks scene={def.id} />}
     </>
+  );
+}
+
+/** The index, and the arrows to the plates before and after this one. */
+function Leafing(): JSX.Element {
+  const { state, actions } = useUi();
+  const list = state.catalog.value;
+  const at = list.findIndex((d) => d.id === (state.coming.value ?? state.scene.value)?.id);
+  const arrow = (offset: 1 | -1) => {
+    const to = neighbour(state, offset);
+    return {
+      label: offset > 0 ? 'Next plate' : 'Previous plate', shortcut: offset > 0 ? ']' : '[', tip: 'below' as const, hint: to?.title,
+      onHover: () => { if (to) actions.prepareScene(to.id); }, onClick: () => loadNeighbour(state, actions, offset),
+    };
+  };
+  return (
+    <nav class="masthead-nav" aria-label="Plates">
+      <button type="button" class="link" aria-label="Index of plates" aria-keyshortcuts="P" onClick={() => void (state.ui.overlay.value = 'plates')}>
+        <Icon name="plates" size={18} /> Index <kbd>P</kbd>
+      </button>
+      {!state.tour.value && <a class="link" href="#tour"><Icon name="play" size={18} /> Take the tour</a>}
+      <span class="pair">
+        <IconButton icon="prev" {...arrow(-1)} />
+        <span class="place">{at >= 0 && `${at + 1} of ${list.length}`}</span>
+        <IconButton icon="next" {...arrow(1)} />
+      </span>
+    </nav>
   );
 }
 

@@ -1,6 +1,8 @@
 // Every keyboard shortcut, in one table that both the key handler and the help sheet read.
 import { offeredRival } from '../app/compare.ts';
-import { usableTools, type AppActions, type AppState, type ToolId } from '../app/state.ts';
+import type { AppActions, AppState, ToolId } from '../app/state.ts';
+import { setTheme } from './theme.ts';
+import { chooseTool } from './tools.ts';
 import type { SceneDef } from '../scene/types.ts';
 
 export type ShortcutGroup = 'Time' | 'Tools' | 'Panels' | 'Plates';
@@ -21,18 +23,13 @@ export interface Shortcut {
 
 const tool = (keys: string, id: ToolId, what: string, match: readonly string[] = [keys.toLowerCase()]): Shortcut => ({
   keys, what, group: 'Tools', match,
-  run: (state, actions) => {
-    if (usableTools(state)?.includes(id) === false) return;
-    // Pressing the key again opens or closes the tool's options, as clicking its button does.
-    state.ui.toolOptionsOpen.value = state.tool.value === id ? !state.ui.toolOptionsOpen.value : true;
-    actions.setTool(id);
-  },
+  run: (state, actions) => chooseTool(state, actions, id),
 });
 
 /** The neighbour of the current scene in the index, wrapping around. */
 export function neighbour(state: AppState, offset: 1 | -1): SceneDef | undefined {
   const list = state.catalog.value;
-  const at = list.findIndex((d) => d.id === state.scene.value?.id);
+  const at = list.findIndex((d) => d.id === (state.coming.value ?? state.scene.value)?.id);
   return list[(Math.max(at, offset > 0 ? -1 : 0) + offset + list.length) % list.length];
 }
 
@@ -66,7 +63,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'M', what: 'Enlarge the measurements', group: 'Panels', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
   { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
   { keys: 'Y', what: 'Divide the picture: this plate, and beside it the same with plain VBD', group: 'Panels', match: ['y'], run: (s, a) => { if (!s.lab.value) a.compare(s.compare.value ? null : offeredRival(s.scene.value)); } },
-  { keys: 'N', what: 'Day or night', group: 'Panels', match: ['n'], run: (s, a) => a.setView('theme', s.view.value.theme === 'day' ? 'night' : 'day') },
+  { keys: 'N', what: 'Day or night', group: 'Panels', match: ['n'], run: (s, a) => setTheme(a, s.view.value.theme === 'day' ? 'night' : 'day') },
   { keys: 'C', what: 'Return the view', group: 'Panels', match: ['c'], run: (_, a) => a.resetCamera() },
   { keys: 'H', what: 'Hide or show everything', group: 'Panels', match: ['h'], run: (s) => {
     s.ui.visible.value = !s.ui.visible.value;

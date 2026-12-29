@@ -40,4 +40,10 @@ p.compare-side { left: auto; right: 14px; text-align: right; }
 .compare-offer { margin-top: 5px; }
 @media (pointer: coarse) { .compare-offer kbd { display: none; } }
 .compare-offer .aside { margin: -3px 0 0 25px; }
+/* Lines of text stay below the handle. */
+.plate:has(.compare) + .notice { bottom: calc(var(--edge) + var(--dock) + 14px); }
+@media (max-width: 720px), (max-height: 520px) {
+  .compare-knob { bottom: calc(var(--dock) + 108px); }
+  .plate:has(.compare) + .notice { bottom: calc(var(--dock) + 12px); }
+}
 .is-bare .compare-knob:not(:hover, :focus-visible, .is-held) { opacity: 0; }

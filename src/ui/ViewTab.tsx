@@ -6,6 +6,7 @@ import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider, type Choice } from './controls.tsx';
 import { narrow } from './media.ts';
 import { linearScale, logScale } from './scales.ts';
+import { setTheme } from './theme.ts';
 
 type Toggle = { [K in keyof ViewSettings]: ViewSettings[K] extends boolean ? K : never }[keyof ViewSettings];
 
@@ -16,7 +17,7 @@ const COLOUR_MODES: readonly Choice<ColorMode>[] = [
   { value: 'solver-color', label: 'Solver colour' },
   { value: 'speed', label: 'Speed' },
   { value: 'load', label: 'Load' },
-  { value: 'error', label: 'Constraint error' },
+  { value: 'error', label: 'Error' },
 ];
 const COLOUR_NOTES: Readonly<Record<ColorMode, string>> = {
   material: 'Bodies as they are.',
@@ -41,7 +42,7 @@ export function ViewTab(): JSX.Element {
       <section class="section">
         <div class="setting">
           <h3>Theme</h3>
-          <Choices label="Theme" value={view.theme} choices={[{ value: 'day', label: 'Day' }, { value: 'night', label: 'Night' }]} onChange={(v) => actions.setView('theme', v)} />
+          <Choices label="Theme" value={view.theme} choices={[{ value: 'day', label: 'Day' }, { value: 'night', label: 'Night' }]} onChange={(v) => setTheme(actions, v)} />
         </div>
         <div class="setting">
           <h3>Lighting</h3>

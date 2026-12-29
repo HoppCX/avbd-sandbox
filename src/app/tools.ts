@@ -383,7 +383,10 @@ export class Tools {
     if (count > 0) this.state.notice.value = { text: count === 1 ? 'One link cut.' : `${count.toLocaleString('en')} links cut.`, tone: 'info' };
   }
 
+  /** Called whenever a tool takes effect. */
   private remember(world: SimWorld): void {
+    const { used, tool } = this.state;
+    if (!used.peek().has(tool.peek())) used.value = new Set([...used.peek(), tool.peek()]);
     if (!world.past) return;
     const mark = world.past.mark();
     this.marks.push(mark);

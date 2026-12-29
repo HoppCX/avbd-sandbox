@@ -1,6 +1,8 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 
-function media(query: string): ReadonlySignal<boolean> {
+export function media(query: string): ReadonlySignal<boolean> {
+  // Outside a browser, where only the logic is tested, nothing is small and nobody has asked for anything.
+  if (typeof window === 'undefined') return signal(false);
   const list = window.matchMedia(query);
   const matches = signal(list.matches);
   list.addEventListener('change', (e) => void (matches.value = e.matches));
@@ -19,3 +21,5 @@ export const roomy = media('(min-width: 1400px)');
 export const coarsePointer = media('(pointer: coarse)');
 /** There is a mouse or a trackpad, and so most likely a keyboard. */
 export const finePointer = media('(any-pointer: fine)');
+/** Somebody who gets unwell from things that move. */
+export const calm = media('(prefers-reduced-motion: reduce)');

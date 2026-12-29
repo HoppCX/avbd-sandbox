@@ -17,7 +17,7 @@ const KINDS: readonly Choice<RivalKind>[] = [
 ];
 
 /** What stands along the upper edge of the page. The titles go below it where they would meet. */
-const BLOCKS = '.masthead, .inspector:not(.is-open) .tabs';
+const BLOCKS = '.masthead, .caption-body:not(.is-folded), .inspector:not(.is-open) .tabs';
 /** Pixels between the titles and everything else, and between a title and the line. */
 const CLEAR = 10, GAP = 14;
 
@@ -44,7 +44,7 @@ export function CompareOffer(): JSX.Element | null {
       <button type="button" class="link" aria-keyshortcuts="Y" onClick={() => actions.compare(on ? null : offer?.rival ?? PLAIN_VBD)}>
         <Icon name="compare" size={18} /> {on ? 'Stop comparing' : offer && offer.rival.by !== 'method' ? 'Compare two settings' : 'Compare with plain VBD'} <kbd>Y</kbd>
       </button>
-      {!on && offer && state.ui.captionOpen.value && <p class="aside">{offer.fate}</p>}
+      {!on && offer && <p class="aside">{offer.fate}</p>}
     </div>
   );
 }
@@ -76,7 +76,7 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
     for (const el of document.querySelectorAll('.masthead, .inspector, .compare-side')) observer.observe(el);
     observer.observe(document.documentElement);
     return () => observer.disconnect();
-  }, [state.ui.visible.value, state.ui.inspector.value]);
+  }, [state.ui.visible.value, state.ui.inspector.value, state.ui.captionOpen.value]);
 
   const drag = (e: PointerEvent): void => {
     if (e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return;

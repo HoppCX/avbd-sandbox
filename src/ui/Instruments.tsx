@@ -6,6 +6,7 @@ import { useUi } from './context.ts';
 import { Check, IconButton, Swatch } from './controls.tsx';
 import { energyUnit, formatCount, formatMs, formatValue, gpuTotals, lengthUnit, type Unit } from './format.ts';
 import { LabPanel } from './Lab.tsx';
+import { useLinger } from './linger.ts';
 import { narrow } from './media.ts';
 import { SheetGrip, useSheet } from './sheet.tsx';
 import { PLOT_INKS, SERIES_COLORS } from './palette.ts';
@@ -39,14 +40,19 @@ const chosen = signal<Readonly<Record<HistorySeries, boolean>>>({ jointError: tr
 
 export function Instruments(): JSX.Element | null {
   const { state } = useUi();
-  const open = state.ui.instrumentsOpen.value;
   const small = narrow.value;
+  const [lingering, leaving] = useLinger(state.ui.instrumentsOpen.value || null);
+  // In a large window the small panel takes over at once.
+  const open = state.ui.instrumentsOpen.value || (small && lingering !== null);
+  const measured = useRef(false);
   const sheet = useSheet<HTMLElement>(open, () => void (state.ui.instrumentsOpen.value = false));
   if (small && !open) return null;
   const toggle = () => void (state.ui.instrumentsOpen.value = !open);
   const lab = state.lab.value;
+  // Zeros and an empty chart say nothing. From the first measured tick on it stays, also from plate to plate.
+  if (state.stats.value.tick > 0) measured.current = true;
   return (
-    <section class={`instruments slip${open ? ' is-open' : ''}${lab ? ' is-lab' : ''}`} aria-label="Measurements" ref={sheet}>
+    <section class={`instruments slip${open ? ' is-open' : ''}${lab ? ' is-lab' : ''}${leaving && small ? ' is-leaving' : ''}${open || measured.current ? '' : ' is-blank'}`} aria-label="Measurements" ref={sheet}>
       <SheetGrip />
       <IconButton class="corner" icon={small ? 'close' : open ? 'shrink' : 'expand'} label={open ? 'Smaller' : 'Larger'} shortcut={small ? undefined : 'M'} expanded={open} onClick={toggle} />
       <Readouts />
@@ -61,10 +67,12 @@ function Readouts(): JSX.Element {
   const { state } = useUi();
   const stats = state.stats.value;
   const ms = gpuTotals(stats.gpu);
+  /** Between two plates there is nothing to count. */
+  const count = (n: number): string => (stats.tick > 0 ? formatCount(n) : '\u2013');
   const cells: readonly (readonly [string, string, string?])[] = [
-    ['bodies', formatCount(stats.bodies)],
-    ['contacts', formatCount(stats.contacts)],
-    ...(stats.cpuMs === undefined ? [['colours', formatCount(stats.colors)] as const] : []),
+    ['bodies', count(stats.bodies)],
+    ['contacts', count(stats.contacts)],
+    ...(stats.cpuMs === undefined ? [['colours', count(stats.colors)] as const] : []),
     ['fps', state.fps.value > 0 ? String(Math.round(state.fps.value)) : '\u2013'],
     stats.cpuMs !== undefined ? ['solver ms', formatMs(stats.cpuMs), 'Processor time per step, all solvers together'] : ['solver ms', ms ? formatMs(ms.solver) : '\u2013', ms ? `${formatMs(ms.total)} ms with collision detection` : 'This browser does not expose GPU timestamps'],
   ];
@@ -154,7 +162,7 @@ function Strip({ strip, series, height, xLabels, log = false, cursor, at, aside 
       xRange: [start, Math.max(end, start + 2)], xUnit: 's', xLabels, cursor: cursor?.value ?? null,
     }, PLOT_INKS[state.view.value.theme]);
     if (at) at.value = time;
-  }, [state.history.version, state.view, settings, ...(cursor ? [cursor] : [])]);
+  }, state.history.version, [state.view, settings, ...(cursor ? [cursor] : [])]);
 
   return (
     <figure class="strip">

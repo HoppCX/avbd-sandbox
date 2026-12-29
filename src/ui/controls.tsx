@@ -183,13 +183,15 @@ export interface IconButtonProps {
   pressed?: boolean;
   expanded?: boolean;
   disabled?: boolean;
+  /** Shown in the tooltip in place of the label, where that says more: the title of the next plate. */
+  hint?: string | undefined;
   /** Which side the tooltip opens on. */
   tip?: 'above' | 'below';
   class?: string;
   children?: ComponentChildren;
 }
 
-export function IconButton({ icon, label, shortcut, onClick, onHover, pressed, expanded, disabled, tip = 'above', class: extra = '', children }: IconButtonProps): JSX.Element {
+export function IconButton({ icon, label, shortcut, onClick, onHover, pressed, expanded, disabled, hint, tip = 'above', class: extra = '', children }: IconButtonProps): JSX.Element {
   return (
     <button
       type="button" class={`icon-button tip-${tip} ${extra}`} aria-label={label} aria-pressed={pressed} aria-expanded={expanded}
@@ -197,7 +199,7 @@ export function IconButton({ icon, label, shortcut, onClick, onHover, pressed, e
     >
       <Icon name={icon} />
       {children}
-      <span class="tip" aria-hidden="true">{label}{shortcut && <kbd>{shortcut}</kbd>}</span>
+      <span class="tip" aria-hidden="true">{hint ?? label}{shortcut && <kbd>{shortcut}</kbd>}</span>
     </button>
   );
 }

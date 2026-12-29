@@ -602,6 +602,25 @@ has just struck rests for 0.07 s. `synth.ts` plays them on the audio thread (`wo
   dispatches of `passes/dispatch.ts`, cost of a picture, and frames per second without a display to wait for. `tools/bench-count.mjs` counts dispatches,
   workgroups, passes and bytes per tick, which needs no graphics card.
 
+## Interface
+
+Panels are Preact components that read the signals of `src/app/state.ts` and change nothing but through `AppActions`. Nothing in them runs per frame:
+readouts follow `state.stats` eight times a second, curves are drawn at most twenty times a second and only while their canvas is on the page
+(`src/ui/usePlot.ts`), and what has to move with the camera is moved by writing its `transform`.
+
+- **Where things stand.** Three layouts: one column with sheets on small screens (`styles/small.css`, `sheet.tsx`), measurements above the dock below 1200
+  pixels, everything on one line above that (`.footer` in `styles/layout.css`, a grid that keeps the dock in the middle as long as its neighbours let it).
+  The dock names its tools from 1280 pixels on. What the camera has to keep clear of is read off the page by `src/app/clearance.ts`.
+- **Captions** shorten themselves when panels or a low window take their room (`caption.ts`), first by what there is to see, then by what there is to do.
+  A press on the title brings all of it back, whatever the room. The options of a plate stand under its caption; while that is closed, and on small
+  screens, the Solver tab has them.
+- **Leafing.** `state.coming` is the plate that has been asked for while another one is still there. Title and arrows go by it at once, so that every press
+  counts, and the picture fades into the paper. Of a quick series only the last plate is built.
+- **Suggestions.** `guide.ts` prints one line at a time for newcomers: pull, throw, compare, go on. The deed itself ends a step, and so do 45 seconds;
+  closing one ends them all. What has been seen is kept under `avbd.guide` in the browser.
+- **Tools** are ready at the first press, which prints how to use them. The second press opens their options.
+- **Closing.** `linger.ts` keeps what has been closed on the page for the 0.15 seconds in which it fades. With reduced motion it is gone at once.
+
 ## Memory
 
 A graphics card need not offer more than 128 MB in one storage binding and 256 MB in one buffer, 16 KB of memory for a workgroup and 8 storage

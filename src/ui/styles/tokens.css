@@ -72,6 +72,10 @@ body {
 .sketch { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: set-up 0.45s cubic-bezier(0.3, 0, 0.3, 1); }
 .sketch.is-done { opacity: 0; transition: opacity 0.6s; }
 @keyframes set-up { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+/* While the next plate is set up, this one fades into the paper. */
+#view { transition: opacity 0.25s ease-out; }
+.is-leafing #view { opacity: 0.2; transition-delay: 0.1s; }
+::view-transition-group(root) { animation-duration: 0.35s; }
 /* Around the page while the keyboard has the scene. */
 :root:has(.aim) #view { outline: 2px solid var(--accent); outline-offset: -4px; }
 
@@ -101,4 +105,13 @@ b { font-weight: 700; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Readers who have asked for more contrast get one ink and stronger rules; those with colours of their own get those. */
+@media (prefers-contrast: more) {
+  :root, :root[data-theme='night'] { --ink-2: var(--ink); --ink-3: var(--ink); --rule: var(--control); --rule-strong: var(--ink); --control: var(--ink); }
+}
+@media (forced-colors: active) {
+  :root, :root[data-theme='night'] { --page: Canvas; --slip: Canvas; --ink: CanvasText; --ink-2: CanvasText; --ink-3: CanvasText; --rule: GrayText; --rule-strong: CanvasText; --control: CanvasText; --accent: Highlight; --on-accent: HighlightText; }
+  .slider > div, .check-box, .key-line, .swatch, .ramp, .cost-bar, .loading-rule, .transport-tools::after { forced-color-adjust: none; }
 }

@@ -3,6 +3,7 @@ import type { InspectorTab } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { later } from './later.tsx';
+import { useLinger } from './linger.ts';
 import { narrow } from './media.ts';
 import { SheetGrip, useSheet } from './sheet.tsx';
 import { SolverTab } from './SolverTab.tsx';
@@ -19,7 +20,7 @@ const TABS: readonly { id: InspectorTab; name: string }[] = [
 /** The tabs are always there; choosing the open one closes the panel. */
 export function Inspector(): JSX.Element | null {
   const { inspector } = useUi().state.ui;
-  const open = inspector.value;
+  const [open, leaving] = useLinger(inspector.value);
   const small = narrow.value;
   const sheet = useSheet<HTMLElement>(open !== null, () => void (inspector.value = null));
   if (small && !open) return null;
@@ -35,14 +36,14 @@ export function Inspector(): JSX.Element | null {
   };
 
   return (
-    <aside class={`inspector${open ? ` is-open is-${open}` : ''}`} aria-label="Inspector" ref={sheet}>
+    <aside class={`inspector${open ? ` is-open is-${open}` : ''}${leaving ? ' is-leaving' : ''}`} aria-label="Inspector" ref={sheet}>
       <SheetGrip />
       <div class="tabs sheet-hold" role="tablist" onKeyDown={onKeyDown}>
         {TABS.map((t) => (
           <button
             key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={open === t.id} aria-controls={open === t.id ? 'inspector-panel' : undefined}
             tabIndex={open === t.id || !open ? 0 : -1}
-            onClick={() => void (inspector.value = open === t.id && !small ? null : t.id)}
+            onClick={() => void (inspector.value = inspector.value === t.id && !small ? null : t.id)}
           >
             {t.name}
           </button>

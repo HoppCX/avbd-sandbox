@@ -8,10 +8,11 @@
 .masthead .icon, .tabs .icon, .colophon .icon { filter: drop-shadow(0 0 1.5px var(--h)) drop-shadow(0 0 2px var(--h)); }
 .tip, .masthead .tip { text-shadow: none; }
 
+.masthead-name { position: relative; }
 .masthead h1 { font: 700 1.5rem / 1.2 var(--serif); letter-spacing: -0.005em; }
 .byline { min-height: 24px; color: var(--ink-2); font: italic 400 var(--t-text) / 1.2 var(--serif); text-decoration-color: transparent; }
 a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
-.caption { margin-top: 11px; padding-top: 11px; border-top: 2px solid var(--ink); }
+.caption { margin-top: 2px; }
 .caption-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; width: 100%; font: 400 var(--t-title) / 1.25 var(--serif); }
 .caption-title .icon { margin-top: 4px; color: var(--ink-3); }
 .caption-title:hover .icon { color: var(--accent); }
@@ -21,13 +22,24 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 /* A new caption is set from left to right, like a line of type. */
 @keyframes set-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -20% -20% -20%); } }
 
-.masthead-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.masthead-nav .pair { display: flex; margin-right: -9px; }
+/* Under the caption name, slider and value share a line. */
+.caption-options { margin-top: 6px; }
+.caption-options .param.is-option { grid-template-columns: 128px 1fr auto; align-items: center; padding-top: 0; }
+.caption-options .param-name { overflow-wrap: anywhere; white-space: normal; line-height: 1.2; }
+.caption-options .param.is-option .slider { grid-area: auto; order: 1; height: var(--hit); margin: 0; }
+.caption-options .param.is-option .number { order: 2; }
+.caption-options .number input { width: 3.4em; }
+.caption-options .aside { order: 3; grid-column: 2 / 4; margin-top: -5px; padding-left: 6px; }
 
-/* Below the masthead and not in it, so that nothing moves when it comes and goes. Most waits are over before it shows. */
-.loading { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; margin-top: 10px; color: var(--ink-2); font-style: normal; animation: fade-in 0.2s 0.35s both; }
+.masthead-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; padding-top: 2px; border-top: 2px solid var(--ink); }
+.masthead-nav .pair { display: flex; align-items: center; margin-right: -9px; }
+.place { min-width: 54px; color: var(--ink-2); font: 400 var(--t-body) / 1 var(--serif); text-align: center; }
+
+/* The rule under the name turns into the measure of the work. Most waits are over before the words show. */
+.loading { position: absolute; top: 5px; right: 0; bottom: -11px; left: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+.loading span { margin-left: auto; white-space: nowrap; color: var(--ink-2); font-size: var(--t-small); line-height: 1.25; text-align: right; animation: fade-in 0.2s 0.35s both; }
 @keyframes fade-in { from { opacity: 0; } }
-.loading-rule { height: 2px; margin-top: 5px; background: var(--rule); }
+.loading-rule { height: 2px; overflow: hidden; background: var(--rule-strong); }
 .loading-rule::after { content: ''; display: block; height: 100%; width: calc(var(--at) * 100%); background: var(--accent); transition: width 0.2s; }
 .loading-rule.is-open::after { animation: shuttle 1.4s ease-in-out infinite alternate; }
 @keyframes shuttle { to { translate: 233% 0; } }
@@ -83,6 +95,20 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .equation math { justify-self: center; }
 .equation .is-new, .algorithm .is-new { color: var(--accent); }
 
+/* A low window: name, slider and value share a line, and the equations wait in the Algorithm tab. */
+@media (max-height: 800px) and (min-width: 721px) {
+  .inspector .param:not(.is-option) { grid-template-columns: 42px 108px 1fr auto; align-items: center; min-height: 28px; padding-top: 0; }
+  .inspector .param:not(.is-option) .slider { grid-area: auto; order: 1; margin: 0; }
+  .inspector .param:not(.is-option) .number { order: 2; }
+  .inspector .param:not(.is-option) .number input { width: 3.2em; }
+  .inspector .param:not(.is-option) .ref { display: none; }
+}
+
+/* The units of a column that has other rows below end where those end. */
+.section .field .number .unit { width: auto; }
+.section .field { grid-template-columns: 76px 1fr 64px; }
+.tool-slip .field { grid-template-columns: 56px 1fr 88px; }
+
 .checks.is-pairs { display: grid; grid-template-columns: 1fr 1.25fr; }
 .legend-ramp { margin-top: 10px; }
 .legend-ramp figcaption { color: var(--ink-2); font-size: var(--t-small); }
@@ -120,9 +146,19 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .transport .icon-button { height: 100%; min-width: 42px; }
 .transport .is-primary { min-width: 50px; }
 .transport .is-primary .icon { width: 26px; height: 26px; fill: currentColor; }
-.transport-tools .icon-button::after { content: ''; position: absolute; left: 7px; right: 7px; bottom: -1px; height: 3px; background: var(--accent); scale: 0 1; transition: scale 0.16s ease-out; }
-.transport-tools [aria-pressed='true']::after { scale: 1 1; }
+/* One mark for all tools, which slides from the last one to the next. */
+.transport-tools { position: relative; }
+.transport-tools .icon-button { flex: 1 1 0; }
+.transport-tools::after {
+  content: ''; position: absolute; left: 6px; bottom: -1px; width: calc((100% - 12px) / var(--count)); height: 3px; background: linear-gradient(var(--accent) 0 0) center / calc(100% - 14px) 100% no-repeat;
+  translate: calc(var(--at) * 100%) 0; transition: translate 0.22s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
 .tool-name { display: none; }
+/* Room for the names between the measurements and the corner. */
+@media (min-width: 1280px) {
+  .transport-tools .icon-button { flex-direction: column; gap: 1px; min-width: 52px; }
+  .tool-name { display: block; font-size: 0.8125rem; line-height: 1.1; }
+}
 .speed { cursor: pointer; font: 400 var(--t-text) / 1 var(--serif); gap: 0; }
 .speed select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .speed select option { background: var(--slip); color: var(--ink); font-family: var(--sans); }
@@ -140,10 +176,21 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .piece-row { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
 .tool-slip .aside { margin-top: 5px; }
 @keyframes rise { from { opacity: 0; translate: 0 6px; } }
+/* Whatever was opened goes the way it came, a little faster. See linger.ts. */
+.is-leaving { pointer-events: none; }
+.tool-slip.is-leaving, .notice .is-leaving { animation: sink 0.15s ease-in forwards; }
+.inspector.is-leaving .inspector-panel { animation: lift-off 0.15s ease-in forwards; }
+@keyframes sink { to { opacity: 0; translate: 0 6px; } }
+@keyframes lift-off { to { opacity: 0; translate: 0 -6px; } }
 
 /* ------------------------------------------------------------- instruments */
 
-.instruments { padding: 8px 14px 10px; }
+.instruments { padding: 8px 14px 10px; transition: opacity 0.25s, visibility 0.25s; }
+/* Nothing has been measured yet. The room stays free. */
+/* Growing out of the small panel, from the corner that they share. */
+.instruments.is-open { animation: unfold 0.18s ease-out; }
+@keyframes unfold { from { opacity: 0; translate: 0 10px; } }
+.instruments.is-blank { opacity: 0; visibility: hidden; }
 .instruments .corner { position: absolute; top: 2px; right: 3px; min-width: 32px; height: 32px; }
 .instruments .corner .icon { width: 17px; height: 17px; }
 .readouts { display: flex; justify-content: space-between; gap: 12px; padding: 0 24px 8px 0; border-bottom: 1px solid var(--rule); }
@@ -181,7 +228,6 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .lab-key-name { flex: 1; font-family: var(--serif); font-size: 1rem; }
 .lab-key-value { font: 400 var(--t-body) / 1 var(--sans); }
 
-
 /* ---------------------------------------------------------------- colophon */
 
 .capture { display: flex; }
@@ -200,12 +246,11 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .crop-marks i:nth-child(4) { bottom: 0; right: 0; }
 @keyframes crop { 0% { inset: -30px; opacity: 0; } 35% { inset: 14px; opacity: 1; } 75% { inset: 14px; opacity: 1; } 100% { inset: 14px; opacity: 0; } }
 
-.notice p { max-width: min(460px, calc(100vw - 28px)); padding: 8px 16px 9px; font: 400 var(--t-text) / 1.3 var(--serif); animation: rise 0.18s ease-out; }
-.notice .link { pointer-events: auto; }
+.notice p { max-width: min(460px, 100% - 28px); padding: 8px 16px 9px; font: 400 var(--t-text) / 1.3 var(--serif); animation: rise 0.18s ease-out; }
 .notice .is-warning { border-top-color: var(--accent); }
-.welcome { display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 28px); padding-right: 4px; pointer-events: auto; animation: rise 0.3s ease-out; }
-.notice .welcome p { max-width: none; padding: 7px 0 8px 16px; animation: none; text-wrap: balance; }
-.welcome .link { display: inline; min-height: 0; text-decoration-color: var(--accent); }
+.guide { display: flex; align-items: center; gap: 6px; max-width: calc(100% - 28px); padding-right: 4px; pointer-events: auto; animation: rise 0.3s ease-out; }
+.notice .guide p { max-width: none; padding: 7px 0 8px 16px; animation: none; text-wrap: pretty; }
+.notice .link { display: inline; min-height: 0; text-decoration-color: var(--accent); pointer-events: auto; }
 .return-view { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px 0 9px; animation: rise 0.18s ease-out; }
 
 .aim { position: absolute; pointer-events: none; }

@@ -32,7 +32,7 @@ export function TourSlip(): JSX.Element | null {
   if (!tour || !state.ui.visible.value || state.ui.toolOptionsOpen.value || (tour.mode !== 'aside' && tour.mode !== 'over')) return null;
   const over = tour.mode === 'over';
   return (
-    <div class="welcome tour-slip slip">
+    <div class="guide tour-slip slip">
       <p>
         {over ? 'That was the tour. ' : 'It is yours. The tour waits. '}
         {over

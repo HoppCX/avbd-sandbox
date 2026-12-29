@@ -20,16 +20,19 @@ import { Colophon, ReturnView } from './Colophon.tsx';
 import { installCaption } from './caption.ts';
 import { UiProvider, useUi } from './context.ts';
 import { DrivePad } from './DrivePad.tsx';
+import { installGuide } from './guide.ts';
+import { GuideLine } from './GuideLine.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Instruments } from './Instruments.tsx';
 import { later } from './later.tsx';
+import { useLinger } from './linger.ts';
 import { LabLabels } from './Lab.tsx';
 import { Masthead } from './Masthead.tsx';
-import { coarsePointer, narrow } from './media.ts';
+import { coarsePointer, narrow, roomy } from './media.ts';
 import { installShortcuts } from './shortcuts.ts';
 import { Tag } from './TimeBar.tsx';
-import { TOOLS, Transport } from './Transport.tsx';
-import { endWelcome, isFirstVisit, Welcome } from './Welcome.tsx';
+import { TOOLS } from './tools.ts';
+import { Transport } from './Transport.tsx';
 
 const PlateIndex = later(() => import('./PlateIndex.tsx').then((m) => m.PlateIndex));
 const KeepSheet = later(() => import('./Keep.tsx').then((m) => m.KeepSheet));
@@ -43,11 +46,11 @@ const Failed = later(() => import('./Unsupported.tsx').then((m) => m.Failed));
 
 export function App(): JSX.Element {
   const { state, actions } = useUi();
+  const [overlay, closing] = useLinger(state.ui.overlay.value);
   const status = state.status.value;
   if (status.kind === 'unsupported') return <Unsupported reason={status.reason} />;
   if (status.kind === 'failed') return <Failed reason={status.reason} onRestart={() => actions.restart()} />;
   if (state.bench.value) return <><BenchPage report={state.bench.value} /><NoticeLine /></>;
-  const overlay = state.ui.overlay.value;
   /** On a small screen, a panel leaves no room for anything else that floats. */
   const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
   return (
@@ -58,11 +61,13 @@ export function App(): JSX.Element {
         {state.ui.visible.value && (
           <>
             <Masthead />
-            <Instruments />
             <Inspector />
-            <Transport />
+            <div class="footer">
+              <Instruments />
+              <Transport />
+              {!narrow.value && <Colophon />}
+            </div>
             {state.exercise.value && !sheet && <ExerciseSlip />}
-            {!narrow.value && <Colophon />}
             {narrow.value && !sheet && <ReturnView named />}
             {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}
           </>
@@ -72,10 +77,12 @@ export function App(): JSX.Element {
         <Tag />
       </div>
       <NoticeLine />
-      {overlay === 'plates' && <PlateIndex />}
-      {overlay === 'keep' && <KeepSheet />}
-      {overlay === 'help' && <HelpSheet />}
-      {overlay === 'about' && <AboutSheet />}
+      <div class={`overlay${closing ? ' is-leaving' : ''}`}>
+        {overlay === 'plates' && <PlateIndex />}
+        {overlay === 'keep' && <KeepSheet />}
+        {overlay === 'help' && <HelpSheet />}
+        {overlay === 'about' && <AboutSheet />}
+      </div>
     </>
   );
 }
@@ -92,8 +99,8 @@ function BenchPage({ report }: { report: BenchReport }): JSX.Element | null {
 }
 
 function NoticeLine(): JSX.Element {
-  const { notice, bench, tour } = useUi().state, now = notice.value;
-  if (!now) return <div class="notice" role="status">{!bench.value && <><Welcome />{tour.value && <TourSlip />}</>}</div>;
+  const { notice, bench, tour } = useUi().state, [now, leaving] = useLinger(notice.value);
+  if (!now) return <div class="notice" role="status">{!bench.value && (tour.value ? <TourSlip /> : <GuideLine />)}</div>;
   const { text, tone, action } = now;
   const act = (): void => {
     notice.value = null;
@@ -101,7 +108,7 @@ function NoticeLine(): JSX.Element {
   };
   return (
     <div class="notice" role="status">
-      <p key={text} class={`slip is-${tone}`}>{text}{action && <> <button type="button" class="link" onClick={act}>{action.label}</button></>}</p>
+      <p key={text} class={`slip is-${tone}${leaving ? ' is-leaving' : ''}`}>{text}{action && <> <button type="button" class="link" onClick={act}>{action.label}</button></>}</p>
     </div>
   );
 }
@@ -120,6 +127,7 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   const stops = [
     installShortcuts(state, actions),
     installCaption(state),
+    installGuide(state),
 
     effect(() => {
       const { theme } = state.view.value;
@@ -138,6 +146,12 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
       const timer = setTimeout(() => void (state.notice.value = null), Math.max(notice.tone === 'warning' || notice.action ? 8000 : 4000, notice.text.length * READING));
       return () => clearTimeout(timer);
     }),
+
+    // The next plate has been asked for: this one steps back.
+    effect(() => void document.documentElement.classList.toggle('is-leafing', state.coming.value !== null)),
+
+    // The options of a tool lie where a panel opens, or beside it.
+    effect(() => { if (ui.instrumentsOpen.value || (ui.inspector.value && !roomy.value)) ui.toolOptionsOpen.value = false; }),
 
     // Small screens have room for one sheet: whichever opened last closes the others.
     ...[ui.inspector, ui.instrumentsOpen, ui.toolOptionsOpen].map((opened, _, all) =>
@@ -163,14 +177,10 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   const keepSize = (e: Event) => e.preventDefault();
   document.addEventListener('gesturestart', keepSize);
 
-  ui.welcome.value = isFirstVisit();
-  let strokes = 0;
-  // Working in the scene puts the tool's options away, except from someone who builds piece by piece and has room for them. By the third stroke nobody needs to be told how it goes, and where the line covers much of
-  // the scene, the first one is enough.
+  // Working in the scene puts the tool's options away, except from someone who builds piece by piece and has room for them.
   const closeSlip = (e: PointerEvent) => {
     if (!(e.target instanceof Node) || root.contains(e.target)) return;
     if (narrow.peek() || state.playing.peek() || state.tool.peek() !== 'spawn') ui.toolOptionsOpen.value = false;
-    if (++strokes === (narrow.peek() ? 1 : 3)) endWelcome(ui);
   };
   window.addEventListener('pointerdown', closeSlip);
 

@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
-import { useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ShelfCard } from '../app/state.ts';
 import type { SceneDef } from '../scene/types.ts';
 import { EXERCISES } from '../exercises/list.ts';
@@ -9,8 +9,11 @@ import { Marks } from './Exercise.tsx';
 import { IconButton, Modal } from './controls.tsx';
 import { figureLabel, formatCount } from './format.ts';
 import { Icon } from './icons.tsx';
-import { coarsePointer } from './media.ts';
+import { calm, coarsePointer } from './media.ts';
 import { SECTIONS, filterKept, filterScenes, neighbourEntry, sectionOf } from './plates.ts';
+
+/** Milliseconds. */
+const LAUNCH = 420;
 
 /** The scene gallery, laid out as a journal's list of figures. */
 export function PlateIndex(): JSX.Element {
@@ -23,10 +26,16 @@ export function PlateIndex(): JSX.Element {
   const found = filterScenes(catalog, query.value), kept = filterKept(state.shelf.value, query.value);
   const close = () => void (state.ui.overlay.value = null);
   const present = state.scene.value?.id;
-  const open = (def: SceneDef) => {
+  const open = (def: SceneDef, from?: Element | null) => {
+    if (from) launch(from);
     close();
     actions.loadScene(def.id);
   };
+  // Leafing through the plates ends up here: at the place one has come from.
+  useLayoutEffect(() => {
+    const here = body.current!.querySelector('[aria-current]');
+    if (here && here.getBoundingClientRect().bottom > window.innerHeight) here.scrollIntoView({ block: 'center' });
+  }, []);
 
   const openKept = (world: ShelfCard) => {
     close();
@@ -80,7 +89,10 @@ export function PlateIndex(): JSX.Element {
               <ul>
                 {scenes.map((def) => (
                   <li key={def.id}>
-                    <button type="button" class="plate" aria-current={def.id === present ? 'true' : undefined} onPointerEnter={() => actions.prepareScene(def.id)} onFocus={() => actions.prepareScene(def.id)} onClick={() => open(def)}>
+                    <button type="button" class="plate" aria-current={def.id === present ? 'true' : undefined}
+                      onPointerEnter={(e) => { if (e.pointerType !== 'touch') actions.prepareScene(def.id); }} onFocus={() => actions.prepareScene(def.id)}
+                      onClick={(e) => open(def, e.currentTarget.querySelector('.thumb'))}
+                    >
                       {own ? <span class="thumb"><span class="thumb-blank" aria-hidden="true"><Icon name="spawn" size={44} /></span></span> : <Thumbnail id={def.id} label={figureLabel(def, catalog)} />}
                       <span class="plate-text">
                         <span class="plate-title">{!own && <b>{figureLabel(def, catalog)}. </b>}<i>{def.title}</i>{results[def.id] && <Marks of={results[def.id]!.marks} />}</span>
@@ -129,4 +141,16 @@ export function Thumbnail({ id, label }: { id: string; label: string }): JSX.Ele
       <img src={`${import.meta.env.BASE_URL}plates/${id}.webp`} alt="" loading="lazy" decoding="async" class={loaded.value ? 'is-loaded' : ''} onLoad={() => void (loaded.value = true)} />
     </span>
   );
+}
+
+/** The picture that was chosen rises towards the stage and dissolves, while the index makes way for the scene. */
+function launch(thumb: Element): void {
+  if (calm.peek()) return;
+  const box = thumb.getBoundingClientRect(), copy = thumb.cloneNode(true) as HTMLElement;
+  copy.classList.add('is-launched');
+  Object.assign(copy.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px` });
+  document.body.append(copy);
+  const dx = (window.innerWidth - box.left - box.right) / 2, dy = (window.innerHeight - box.top - box.bottom) / 2;
+  const grown = Math.min(window.innerWidth / box.width, window.innerHeight / box.height) * 0.8;
+  copy.animate([{ opacity: 1 }, { translate: `${dx}px ${dy}px`, scale: String(grown), opacity: 0 }], { duration: LAUNCH, easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)' }).onfinish = () => copy.remove();
 }

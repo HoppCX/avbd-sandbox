@@ -48,7 +48,11 @@ div.plate .scroll { touch-action: pan-y; }
   .algorithm { font-size: 15px; }
 }
 /* The names under the tools make the dock wider, and the measurements go above it sooner. */
-@media (pointer: coarse) and (min-width: 1271px) and (max-width: 1366px) and (min-height: 521px) {
-  .instruments { bottom: calc(var(--edge) + var(--dock) + 12px); }
-  .notice { bottom: calc(var(--edge) + var(--dock) + 80px); }
+@media (pointer: coarse) and (min-width: 1200px) and (max-width: 1366px) and (min-height: 521px) {
+  .footer { grid-template-columns: auto 1fr; row-gap: 14px; }
+  .instruments { grid-area: 1 / 1 / 2 / 3; }
+  .transport { grid-area: 2 / 1; }
+  .colophon { grid-area: 2 / 2; }
+  .notice { left: calc(var(--edge) + 326px); bottom: calc(var(--edge) + var(--dock) + 14px); }
+  .plate:has(.inspector.is-open, .instruments.is-open) + .notice { left: 0; bottom: calc(var(--edge) + var(--dock) + 80px); }
 }

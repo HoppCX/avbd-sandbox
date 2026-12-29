@@ -263,8 +263,6 @@ export type Overlay = 'plates' | 'keep' | 'help' | 'about';
 
 /** Owned by the interface. The app may read it, for example to keep the subject clear of an open panel. */
 export interface UiState {
-  /** The line that tells a first visitor what to do with the mouse. */
-  welcome: Signal<boolean>;
   overlay: Signal<Overlay | null>;
   /** Null when the inspector is closed. */
   inspector: Signal<InspectorTab | null>;
@@ -273,6 +271,8 @@ export interface UiState {
   /** The large plot. */
   instrumentsOpen: Signal<boolean>;
   captionOpen: Signal<boolean>;
+  /** Only what to do, because there is no room for more. */
+  captionBrief: Signal<boolean>;
   /** False hides every panel, for a clean picture. */
   visible: Signal<boolean>;
 }
@@ -287,6 +287,8 @@ export interface AppState {
 
   catalog: Signal<readonly SceneDef[]>;
   scene: Signal<SceneDef | null>;
+  /** The plate that has been asked for, while another one is still on the page. */
+  coming: Signal<SceneDef | null>;
   options: Signal<Readonly<Record<string, number>>>;
   /** The last few worlds of the visitor, latest first. */
   shelf: Signal<readonly ShelfCard[]>;
@@ -306,6 +308,8 @@ export interface AppState {
 
   tool: Signal<ToolId>;
   toolOptions: Signal<Readonly<ToolOptions>>;
+  /** Tools that have taken effect since the page was opened. */
+  used: Signal<ReadonlySet<ToolId>>;
 
   playing: Signal<boolean>;
   speed: Signal<Speed>;
@@ -461,6 +465,7 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
     notice: signal<Notice | null>(null),
     catalog: signal<readonly SceneDef[]>([]),
     scene: signal<SceneDef | null>(null),
+    coming: signal<SceneDef | null>(null),
     options: signal<Readonly<Record<string, number>>>({}),
     shelf: signal<readonly ShelfCard[]>([]),
     sizedOption: signal<string | null>(null),
@@ -472,6 +477,7 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
     legend: signal<ColorLegend | null>(null),
     tool: signal<ToolId>('grab'),
     toolOptions: signal<Readonly<ToolOptions>>(DEFAULT_TOOL_OPTIONS),
+    used: signal<ReadonlySet<ToolId>>(new Set()),
     playing: signal(true),
     speed: signal<Speed>(1),
     sound: signal(false),
@@ -498,12 +504,12 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
     labVersion: signal(0),
     sceneKeys: signal<readonly string[]>([]),
     ui: {
-      welcome: signal(false),
       overlay: signal<Overlay | null>(null),
       inspector: signal<InspectorTab | null>(null),
       toolOptionsOpen: signal(false),
       instrumentsOpen: signal(false),
       captionOpen: signal(true),
+      captionBrief: signal(false),
       visible: signal(true),
     },
   };
@@ -543,6 +549,7 @@ export function stateActions(state: AppState): Pick<AppActions, 'setTool' | 'set
 export function presentScene(state: AppState, def: SceneDef, options: Readonly<Record<string, number>>, params: Readonly<SolverParams>, plate: Readonly<SolverParams>): void {
   batch(() => {
     state.scene.value = def;
+    state.coming.value = null;
     state.options.value = options;
     state.params.value = params;
     state.plateParams.value = plate;

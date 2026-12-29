@@ -78,6 +78,8 @@ const REVEAL_STEP = 0.15;
 const LONGEST_REVEAL = 3000;
 /** Milliseconds that the pointer rests on a plate before its scene is built. */
 const HOVER = 90;
+/** Milliseconds without a new wish after which a hand that leafs through the plates or moves a slider has come to rest. */
+const REST = 180;
 /** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
 const PATIENCE = 400;
 /** Identical frames after which the governor's savings end and the picture is drawn at its best. */
@@ -624,8 +626,12 @@ export class App {
     }
     const ticket = ++this.loads;
     const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
-    state.loading.value = { label: `Setting up ${request.def.title.toLowerCase()}`, progress: null };
-    if (this.world) await nextPaint();
+    // In a quick series, of plates or of positions of a slider, only the last one is built.
+    const series = state.loading.value !== null && !this.preparing;
+    state.coming.value = request.def === this.request?.def ? null : request.def;
+    state.loading.value = { label: 'Setting up the scene', progress: null };
+    if (series) await new Promise((r) => setTimeout(r, REST));
+    else if (this.world) await nextPaint();
     if (stale()) return;
     let world: SimWorld;
     /** As the scene sets them. */
@@ -671,6 +677,7 @@ export class App {
       this.wanted = null;
       console.error(e);
       state.loading.value = null;
+      state.coming.value = null;
       state.notice.value = { text: e instanceof Error ? e.message : 'The scene could not be loaded.', tone: 'warning' };
       return;
     }

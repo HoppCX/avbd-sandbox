@@ -78,15 +78,35 @@ describe('shortcuts', () => {
     expect(matchShortcut(press(' '), 'other', [' '])).toBeNull();
     expect(matchShortcut(press('k'), 'other', [' '])?.what).toBe('Pause or continue');
   });
-  it('choose a tool and open its options, then close them', () => {
+  it('choose a tool and say how to use it, then open its options, then close them', () => {
     const state = createState();
     const actions = { ...actionStub(), ...stateActions(state) };
     const run = () => matchShortcut(press('b'), 'other', [])!.run(state, actions, 'b');
     run();
     expect(state.tool.value).toBe('blast');
+    // The options would lie over what the tool is for.
+    expect(state.ui.toolOptionsOpen.value).toBe(false);
+    expect(state.notice.value?.text).toMatch(/^Click to push/);
+    run();
     expect(state.ui.toolOptionsOpen.value).toBe(true);
+    expect(state.notice.value).toBeNull();
     run();
     expect(state.ui.toolOptionsOpen.value).toBe(false);
+  });
+  it('find nothing to open for a tool without options', () => {
+    const state = createState();
+    const actions = { ...actionStub(), ...stateActions(state) };
+    for (let i = 0; i < 2; i++) matchShortcut(press('x'), 'other', [])!.run(state, actions, 'x');
+    expect(state.tool.value).toBe('cut');
+    expect(state.ui.toolOptionsOpen.value).toBe(false);
+  });
+  it('count from the plate that has been asked for, so that every press of an arrow moves on by one', () => {
+    const state = createState();
+    state.catalog.value = MOCK_CATALOG;
+    state.scene.value = MOCK_CATALOG[2]!;
+    const actions = { ...actionStub(), loadScene: vi.fn((id: string) => void (state.coming.value = MOCK_CATALOG.find((d) => d.id === id)!)) };
+    for (let i = 0; i < 9; i++) loadNeighbour(state, actions, 1);
+    expect(state.coming.value).toBe(MOCK_CATALOG[11]);
   });
   it('walk through the plates and wrap around', () => {
     const state = createState();
