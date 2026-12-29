@@ -128,7 +128,7 @@
 @media (max-width: 429px), (max-height: 520px) {
   .running-bodies { display: none; }
 }
-@media (max-height: 520px) and (min-width: 640px) and (max-width: 780px) {
+@media (max-height: 520px) and (min-width: 640px) and (max-width: 800px) {
   .running-head { display: none; }
 }
 

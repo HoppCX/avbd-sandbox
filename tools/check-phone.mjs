@@ -72,7 +72,7 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
   });
 
   await step('everything is on the screen, upright and on its side', async () => {
-    for (const [width, height] of [[320, 568], [360, 640], [430, 932], [640, 360], [667, 375], [844, 390], [390, 844]]) {
+    for (const [width, height] of [[320, 568], [360, 640], [430, 932], [640, 360], [667, 375], [844, 390], [932, 430], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await pause(300);
       const outside = await page.evaluate(() => [...document.querySelectorAll('.plate button, .plate h1, .plate p')].filter((e) => {
@@ -80,6 +80,7 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
         return r.width > 0 && (r.left < 0 || r.right > innerWidth + 0.5 || r.top < 0 || r.bottom > innerHeight + 0.5);
       }).map((e) => e.textContent || e.className));
       assert.deepEqual(outside, [], `${width}x${height}`);
+      assert.ok(await page.evaluate(() => { const e = document.querySelector('.running-head'); return !e || e.scrollWidth <= e.clientWidth; }), `the numbers next to the name are cut off at ${width}x${height}`);
     }
   });
 });
