@@ -79,7 +79,7 @@ button.plate[aria-current] .thumb { outline: 2px solid var(--accent); outline-of
 .notice-page { position: fixed; inset: 0; overflow-y: auto; background: var(--page); font: 400 1.125rem / 1.5 var(--serif); }
 .notice-page .page { max-width: 640px; padding-top: 9vh; }
 .notice-page .page.is-wide { max-width: 1040px; padding-top: 24px; }
-.on-paper { display: block; width: 100%; height: clamp(220px, 44vh, 440px); }
+.on-paper { display: block; width: 100%; height: min(46vh, 60vw, 440px); }
 .notice-page .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; margin-bottom: 30px; }
 .notice-page .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 24px; margin-top: 14px; padding: 0; list-style: none; }
 .gallery .plate-title { padding-top: 8px; }

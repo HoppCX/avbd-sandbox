@@ -92,11 +92,14 @@ try {
     return page;
   });
 
-  await step('another scene while the solver is being compiled', async () => {
-    const page = await open('scene=cards&theme=night');
+  await step('another scene while the solver is being compiled, and back again', async () => {
+    const page = await open('scene=cards');
     await page.waitForFunction(() => window.__avbd?.app.world, undefined, TIMEOUT);
     await page.evaluate(() => window.__avbd.actions.loadScene('arch'));
     await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'arch' && window.__avbd.app.world.stats.tick > 0, undefined, TIMEOUT);
+    await page.waitForFunction(() => location.hash === '#scene=arch', undefined, TIMEOUT);
+    await page.goBack({ waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'cards', undefined, TIMEOUT);
     return page;
   });
 

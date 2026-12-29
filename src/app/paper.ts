@@ -23,7 +23,7 @@ export function playOnPaper(canvas: HTMLCanvasElement, def: SceneDef, theme: The
     camera.resize(width, height);
     // No panels around it, so it may be closer than on the page of the sandbox, unless that is narrow.
     const [x, y, z] = play.camera.target;
-    camera.frame({ ...play.camera, target: [x, y + HEADROOM, z], distance: play.camera.distance * Math.max(0.85, (2.1 * height) / width) }, true);
+    camera.frame({ ...play.camera, target: [x, y + HEADROOM, z], distance: play.camera.distance * Math.max(1, (1.8 * height) / width) }, true);
     play.drawing?.draw(camera.state(), theme, play.at);
   };
   const next = (now: number): void => {

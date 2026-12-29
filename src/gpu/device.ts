@@ -19,7 +19,7 @@ export class WebGpuUnavailableError extends Error {
 /** Takes over the device that the head of the page has asked for, or asks for one. */
 export async function acquireDevice(): Promise<GpuContext> {
   if (!('gpu' in navigator) || !navigator.gpu) {
-    throw new WebGpuUnavailableError('no-api', 'This browser does not expose WebGPU.');
+    throw new WebGpuUnavailableError('no-api', 'This browser has no WebGPU, which the sandbox is built on.');
   }
   const early = globalThis.gpuAtStart;
   // It serves once: after a lost device there has to be a new one.

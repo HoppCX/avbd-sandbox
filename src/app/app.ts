@@ -162,7 +162,7 @@ export class App {
   /** Brings up the GPU and the first scene. Never throws; problems end up in `state.status`. */
   async start(): Promise<void> {
     if (!navigator.gpu) {
-      this.giveUp(new WebGpuUnavailableError('no-api', 'This browser does not expose WebGPU.'));
+      this.giveUp(new WebGpuUnavailableError('no-api', 'This browser has no WebGPU, which the sandbox is built on.'));
       return;
     }
     const link = decodeHash(location.hash), def = link.scene === null ? undefined : findDef(link.scene);
@@ -792,10 +792,16 @@ export class App {
     });
   }
 
-  /** Keeps the address bar up to date, so that a reload brings the same scene back. Browsers limit how often this may happen. */
+  /**
+   * Keeps the address bar up to date, so that a reload brings the same scene back and the back button the one before it. Browsers limit how often
+   * this may happen, and whoever leafs through the plates does not want to come back to each of them.
+   */
   private remember(): void {
     clearTimeout(this.shareTimer);
-    this.shareTimer = window.setTimeout(() => history.replaceState(null, '', this.link(false) || location.pathname), 400);
+    this.shareTimer = window.setTimeout(() => {
+      const { scene } = decodeHash(location.hash), another = scene !== null && scene !== this.request?.def.id;
+      history[another ? 'pushState' : 'replaceState'](null, '', this.link(false) || location.pathname);
+    }, 400);
   }
 
   /** Someone edited the address or followed a link to this page. */
