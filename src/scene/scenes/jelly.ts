@@ -8,7 +8,7 @@ import { floor, integerOption, paint, paints, read } from './common.ts';
 const SOFTNESS = integerOption('stiffness', 'Stiffness (kPa)', 5, 300, 45);
 const CELLS = 4;
 const SIZE = 0.9;
-const SKIN = 0.085;
+const SKIN = 0.02;
 
 export const jelly: SceneDef = {
   id: 'jelly',
@@ -23,7 +23,7 @@ export const jelly: SceneDef = {
     floor(b);
     const jellies = paints(b, ['rose', 'verdigris', 'ochre', 'plum', 'vermilion'], { roughness: 0.18 });
     const wood = paint(b, 'sienna', { roughness: 0.75, pattern: 1 });
-    const soft = { density: 250, mu, lambda: 6 * mu, damping: 0.02, radius: SKIN, friction: 0.7 };
+    const soft = { density: 250, mu, lambda: 6 * mu, damping: 0.02, radius: SKIN, solid: true, friction: 0.7 };
     const height = SIZE + 2 * SKIN;
     const crate = 0.36;
 

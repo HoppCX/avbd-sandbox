@@ -5,12 +5,16 @@ import { DYNAMIC, type Bodies } from './bodies.ts';
 /** Drag and lift on the surfaces that feel the air, as a change of velocity before a substep. The same as src/gpu/wgsl/air.wgsl. */
 export class Air {
   private readonly triangles: readonly AirTriangle[];
+  private readonly bodies: Bodies;
+  private readonly springs: readonly { broken: boolean }[];
   private readonly pushes: Float64Array;
   /** How far the wind has carried the air since the world began. */
   private readonly drift: Vec3 = [0, 0, 0];
 
-  private constructor(triangles: readonly AirTriangle[], private readonly bodies: Bodies, private readonly springs: readonly { broken: boolean }[]) {
+  private constructor(triangles: readonly AirTriangle[], bodies: Bodies, springs: readonly { broken: boolean }[]) {
     this.triangles = triangles;
+    this.bodies = bodies;
+    this.springs = springs;
     this.pushes = new Float64Array(3 * triangles.length);
   }
 

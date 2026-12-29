@@ -125,7 +125,7 @@ describe('saved worlds', () => {
     expect(back.materials.map((m) => m.sheer ?? 0).toSorted()).toEqual([0, expect.closeTo(0.35, 2)]);
     expect(() => validateScene(back)).not.toThrow();
     // Older pages can still read what they know.
-    expect((await encodeWorld(wrap(build('flag'))))[4]).toBe(1);
+    expect((await encodeWorld(wrap(build('stack'))))[4]).toBe(1);
   });
 
   it('fit into a link when they are small', async () => {

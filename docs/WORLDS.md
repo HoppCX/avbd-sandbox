@@ -58,7 +58,7 @@ one before. A `table` is a `count` and that many entries; what occurs more than 
 | joints | table of kinds; count; column of kinds; column of bodies A; signed B - A each |
 | springs | the same, then f32 rest length each |
 | soft bodies | table: f32 mu, lambda, damping; count of corners, column of their bodies, f32 x, y, z at rest each; count of tetrahedra, column of kinds, column of corners |
-| surfaces | count; each: u8 flags (1 two-sided, 2 can tear, 4 has a texture, 8 has a size, 16 is solid, 32 touches itself, 64 feels the air), count material, count triangles, column of corners, column of springs plus 1, f32 texture coordinates, f32 size (2), and if solid f32 radius, friction and count family |
+| surfaces | count; each: u8 flags (1 two-sided, 2 can tear, 4 has a texture, 8 has a size, 16 is solid, 32 touches itself, 64 feels the air), count material, count triangles, column of corners, column of springs plus 1, f32 texture coordinates, f32 size (2), and if solid f32 radius, friction, count family, f32 stiffness |
 | origin | count 0, or 1 and: text scene, count of options (text, f64), count ticks, column of bodies plus 1, column of joints plus 1, text notes |
 | bends | nothing without any; otherwise table: f32 weights (4), stiffness, damping; count of elements, column of kinds, four columns of bodies, two columns of springs plus 1 |
 
