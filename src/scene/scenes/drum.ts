@@ -53,16 +53,18 @@ export const drum: SceneDef = {
         material: paddle,
       });
     }
-    // Back plate, and an invisible front pane to look through.
+    // Panes at the back and at the front keep the contents in. They are square and not drawn: what is seen of the back is a disc.
     for (const side of [-1, 1]) {
       parts.push({
         shape: { type: 'box', half: [RADIUS, RADIUS, 0.05] },
         pos: [0, 0, side * (DEPTH + 0.05)],
-        material: back,
-        visible: side < 0,
+        visible: false,
       });
     }
-    b.compound(parts, { at: [0, CENTRE, 0], motion: 'kinematic', spin: [0, 0, speed], friction: 0.7 });
+    const body = b.compound(parts, { at: [0, CENTRE, 0], motion: 'kinematic', spin: [0, 0, speed], friction: 0.7 });
+    b.visual(body, { type: 'cylinder', radius: RADIUS + wall / 2, halfLength: 0.05 }, {
+      pos: [0, 0, -DEPTH - 0.05], rot: quat.fromAxisAngle([1, 0, 0], Math.PI / 2), material: back,
+    });
 
     // Fill from the bottom of the drum upward, staying clear of the paddles.
     const limit = RADIUS - 0.56;
@@ -95,7 +97,7 @@ export const drum: SceneDef = {
     }
 
     b.headroom(512);
-    b.camera({ target: [0, CENTRE - 0.2, 0], distance: 8, yaw: 0.25, pitch: 0.08 });
+    b.camera({ target: [0, CENTRE - 0.2, 0], distance: 8.8, yaw: 0.25, pitch: 0.08 });
     return b.build();
   },
 };
