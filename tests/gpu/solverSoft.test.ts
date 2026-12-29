@@ -128,11 +128,14 @@ test('bend elements hold up a sheet as they do in the reference', async () => {
 });
 
 test('a bend element ends with its springs, and with its bodies', async () => {
-  // Two lone corners that only a bend element holds back from falling: with everything whole, with a torn guard, and with a dead vertex.
+  // A vertex that only a bend element holds back from falling: with everything whole, with a torn guard, and with a dead vertex.
   const drop = async (spoil: (rig: Rig) => void): Promise<number> => {
     const bodies = [fixed([0, 0, 0]), fixed([1, 0, 0]), particle([2, 0, 0]), particle([0, 5, 0]), particle([1, 5, 0])];
+    // Elements lie behind the tetrahedra in their buffer, so there is one.
+    for (const pos of [[0, 9, 0], [1, 9, 0], [0, 10, 0], [0, 9, 1]] as Vec3[]) bodies.push(particle(pos));
+    const tets: TetDesc[] = [{ bodies: [5, 6, 7, 8], mu: 1e4, lambda: 2e4, damping: 0 }];
     const bends: BendDesc[] = [{ bodies: [0, 1, 2, 0], weights: [-1, 2, -1, 0], stiffness: 4000, damping: 0.05, springs: [0, 0xffffffff] }];
-    const rig = await Rig.create({ bodies, bends, springs: [spring(3, 4)] });
+    const rig = await Rig.create({ bodies, tets, bends, springs: [spring(3, 4)] });
     spoil(rig);
     rig.step(20);
     const y = (await rig.read()).pos(2)[1];
