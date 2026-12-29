@@ -40,6 +40,8 @@ export interface SavedWorld {
 /** The most that is opened. The first five leave the largest scenes of the catalogue some room. */
 export const MOST = {
   bodies: 262_144, colliders: 524_288, visuals: 524_288, joints: 262_144, springs: 524_288, tets: 524_288, bends: 1_048_576, triangles: 1_048_576,
+  /** Every solid is tested against every plane, and all planes go into one uniform buffer. */
+  planes: 64,
   surfaces: 4096, materials: 4096, spare: 65_536, title: 200, memory: 65_536,
   /** Bytes, compressed and not. */
   file: LARGEST_FILE, content: 128 * 2 ** 20,
@@ -468,6 +470,8 @@ function* readBodies(r: Reader, materials: number): Generator<void, Parts> {
       throw new WorldFormatError(`This world is too large: its bodies consist of more than ${MOST.colliders.toLocaleString('en')} parts.`);
     }
   });
+  const planes = colliders.reduce((sum, c) => sum + (c.shape.type === 'plane' ? 1 : 0), 0);
+  if (planes > MOST.planes) throw new WorldFormatError(`This world cannot be opened: it has ${planes.toLocaleString('en')} grounds, and ${MOST.planes} is the most.`);
   const state = new Uint8Array(n);
   yield* sliced(n, (i) => { state[i] = r.u8(); });
   const most = Math.round(FARTHEST / PLACE), fastest = Math.round(FASTEST / PACE);

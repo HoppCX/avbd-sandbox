@@ -1,8 +1,9 @@
 // Going back in time: the past is shown as it was, and a world that goes on from there does what it did before.
 import { describe, expect, it } from 'vitest';
-import { POSE_WORDS, SPRING, SPRING_WORDS, SF } from '../../src/gpu/layout.ts';
+import { JOINT, JOINT_WORDS, POSE_WORDS, SPRING, SPRING_WORDS, SF } from '../../src/gpu/layout.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
-import type { GpuWorld } from '../../src/gpu/world.ts';
+import { compiled } from '../../src/gpu/compile.ts';
+import { GpuWorld } from '../../src/gpu/world.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
 import { defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import type { SceneDesc } from '../../src/scene/types.ts';
@@ -56,8 +57,7 @@ describe('the past', () => {
 
   const cases: [string, () => SceneDesc, number, { p95: number }][] = [
     ['a stack of blocks at rest', () => build('jenga'), 61, { p95: 2e-4 }],
-    // Two runs of it from the start are several centimetres apart by then.
-    ['a wall while it breaks', () => build('wall'), 45, { p95: 0.035 }],
+    ['a wall while it breaks', () => build('wall'), 45, { p95: 0.02 }],
     ['a heavy pendulum', () => build('pendulum'), 53, { p95: 0.005 }],
     ['ragdolls', () => build('ragdolls'), 61, { p95: 0.05 }],
     ['a flag', () => build('flag'), 53, { p95: 0.03 }],
@@ -154,6 +154,37 @@ describe('the past', () => {
     expect(s.pos(box)[1]).toBeGreaterThan(0.15);
   }, 600_000);
 
+  it('gives a link that holds again the mass that hangs on it', async () => {
+    const b = new SceneBuilder();
+    b.ground();
+    for (const x of [0, 2]) {
+      const hook = b.box([0.1, 0.1, 0.1], { at: [x, 3, 0], motion: 'static' }), weight = b.box([0.2, 0.2, 0.2], { at: [x, 2, 0] });
+      b.ball(hook, weight, [x, 2.5, 0]);
+    }
+    const world = await makeWorld(b.build());
+    const { device } = await testGpu();
+    const masses = async (): Promise<number[]> => {
+      const f = new Float32Array(await readBuffer(device, world.render.joints!.buffer, 0, 2 * JOINT_WORDS * 4));
+      return [0, 1].map((j) => f[j * JOINT_WORDS + JOINT.mass]!);
+    };
+    const cut = (x: number): void => world.cut([x, 2.5, -9], [x, 2.5, 9], [x + 0.5, 2.5, 0]);
+    const [, whole] = await masses();
+    expect(whole).toBeGreaterThan(1);
+    await run(world, 4);
+    cut(-0.01);
+    await run(world, 8); // 12
+    cut(1.99);
+    await run(world, 8); // 20
+    expect((await settledStats(world)).brokenJoints).toBe(2);
+    expect(await masses()).toEqual([0, 0]);
+    world.past.show(9);
+    world.past.resume();
+    wentBack(world, 10);
+    await run(world, 6);
+    expect((await settledStats(world)).brokenJoints).toBe(1);
+    expect(await masses()).toEqual([0, whole]);
+  });
+
   it('takes back one edit after the other, also while nothing runs', async () => {
     const b = new SceneBuilder();
     b.ground();
@@ -206,6 +237,20 @@ describe('the past', () => {
     wentBack(world, 12);
     await run(world, 4);
     expect(counter).toEqual({ ticks: 16, seen: [0, 5, 10, 15] });
+  });
+
+  it('takes back the very first action, also in a world that was opened without waiting for all of it', async () => {
+    const gpu = await testGpu(), world = await GpuWorld.open(gpu, build('stack'));
+    await world.ready;
+    await compiled(gpu.device);
+    await world.remembers;
+    const { bodyCount, past } = world, mark = past.mark();
+    world.spawn({ shape: { type: 'sphere', radius: 0.3 }, pos: [3, 1, 0] });
+    expect(world.bodyCount).toBe(bodyCount + 1);
+    expect(past.holds(mark)).toBe(true);
+    expect(past.revert(mark)).toBe(true);
+    expect(world.bodyCount).toBe(bodyCount);
+    world.destroy();
   });
 
   it('loses its oldest seconds and not all of them when the graphics card is late to confirm a buffer', async () => {

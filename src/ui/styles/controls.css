@@ -3,6 +3,7 @@
 
 /* Text buttons look like the links of a printed page that happen to work. */
 .link {
+  color: inherit;
   display: inline-flex; align-items: center; gap: 7px; min-height: var(--hit);
   text-decoration: underline; text-decoration-color: var(--rule-strong); text-decoration-thickness: 1px; text-underline-offset: 3px;
   transition: text-decoration-color 0.12s, color 0.12s;

@@ -129,7 +129,7 @@ export const suspension: SceneDef = {
 
     b.params({ substeps: 4, iterations: 10 });
     b.headroom(512);
-    b.camera({ target: [0.3, 3.4, 0], distance: 21, yaw: 0.42, pitch: 0.1 });
+    b.camera({ target: [-2.4, 4.8, 1.2], distance: 25, yaw: 0.42, pitch: 0.1 });
     return b.build();
   },
 };

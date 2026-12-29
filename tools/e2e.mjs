@@ -65,44 +65,73 @@ async function walkThrough(open) {
   });
   await step('time runs, pauses and steps', async () => {
     const tick = () => world(() => /** @type {any} */ (window.__avbd.app.world).tick);
+    // The past is kept once the kernels for it are compiled, in the background and well after the scene is up. A later step looks back to tick 0.
+    await page.waitForFunction(() => window.__avbd.app.world['recording'], undefined, { timeout: 120_000 });
     await press('k');
     await page.waitForFunction(() => window.__avbd.state.stats.value.tick > 4, undefined, { timeout: 120_000 });
     await press('k');
-    await settled(page); // time comes to a stop, not to a halt
+    await page.waitForFunction(() => window.__avbd.app.clock.pace === 0, undefined, { timeout: 60_000 });
     const before = await tick();
     await press('.');
     assert.equal(await tick(), before + 1);
     await settled(page);
     assert.equal(await tick(), before + 1);
+    // A step out of full speed is one step as well, not a coming to rest.
+    await page.evaluate(() => { window.__avbd.state.playing.value = true; });
+    await page.waitForFunction((t) => /** @type {any} */ (window.__avbd.app.world).tick > t + 3, before, { timeout: 120_000 });
+    const from = await page.evaluate(() => {
+      const world = /** @type {any} */ (window.__avbd.app.world), { tick: at } = world;
+      window.__avbd.actions.step();
+      return at;
+    });
+    await settled(page);
+    assert.equal(await tick(), from + 1);
   });
   await step('grab pulls a body', async () => {
     const at = await findBody(page);
     assert.ok(at, 'no body in view');
     const height = () => page.evaluate(async (b) => (await window.__avbd.app.world.readState()).poses[8 * b + 1], at.body);
     const before = await height();
-    await press('k'); // while time stands still, this tool puts bodies elsewhere
+    // Time has to run: while it stands still, a drag puts the piece somewhere else instead of pulling on it.
+    await press('k');
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
     await page.waitForFunction(() => window.__avbd.app.tools.holding, undefined, { timeout: 60_000 });
+    await press('k');
+    await page.waitForFunction(() => window.__avbd.app.clock.pace === 0, undefined, { timeout: 60_000 });
     await page.mouse.move(at.x, at.y - 160, { steps: 4 });
     await advance(page, 60);
     assert.ok((await height()) > before + 0.2, 'the body did not follow the mouse');
     await page.mouse.up();
-    await press('k');
     await settled(page);
   });
   await step('time runs backwards and goes on from there', async () => {
     const past = () => world(() => { const { first, last, at } = window.__avbd.app.world.past; return { first, last, at }; });
-    // What records it is compiled after the solver.
-    await page.waitForFunction(() => window.__avbd.app.world['recording'], undefined, { timeout: 60_000 });
-    await advance(page, 40);
     const before = await past();
-    assert.ok(before.last - before.first >= 40);
+    assert.equal(before.first, 0);
+    assert.ok(before.last > 60, `only ${before.last} ticks are remembered`);
     await page.evaluate(() => window.__avbd.actions.scrub(0.5));
     await page.waitForFunction((t) => window.__avbd.app.world.past.at === t, before.last - 30, { timeout: 60_000 });
     await page.evaluate(() => window.__avbd.actions.scrub(null));
     await settled(page);
     assert.equal((await past()).last, before.last, 'a paused world forgot what is ahead');
+    await page.mouse.move(width * 0.88, height * 0.3);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.__avbd.app.input['gesture'] === 'orbit', undefined, { timeout: 60_000 });
+    await page.mouse.move(width * 0.9, height * 0.3, { steps: 3 });
+    await page.mouse.up();
+    await page.evaluate(() => {
+      const recorder = window.MediaRecorder;
+      Reflect.deleteProperty(window, 'MediaRecorder');
+      window.__avbd.actions.saveReplay();
+      Object.assign(window, { MediaRecorder: recorder });
+    });
+    assert.equal((await past()).last, before.last, 'looking around, or a film that could not be made, cost the time ahead');
+    await press('c');
+    await settled(page);
+    await page.evaluate(() => { window.__avbd.actions.scrub(0.5); });
+    await page.waitForFunction((t) => window.__avbd.app.world.past.at === t, before.last - 30, { timeout: 60_000 });
+    await page.evaluate(() => window.__avbd.actions.scrub(null));
     await press('.');
     assert.deepEqual(await past(), { first: before.first, last: before.last - 28, at: null });
   });

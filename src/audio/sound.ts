@@ -26,7 +26,8 @@ export class Sound {
     // The device rests while nobody looks at the page.
     document.addEventListener('visibilitychange', () => this.settle());
     // Browsers only let a page be heard after the visitor has touched it. A choice remembered from the last visit waits for that.
-    for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => { if (this.context?.state !== 'running') this.settle(); }, true);
+    // For a finger that is when it is lifted, for a mouse when the button goes down.
+    for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) window.addEventListener(type, () => { if (this.context?.state !== 'running') this.settle(); }, true);
   }
 
   /** The node that plays, for the automated checks. */

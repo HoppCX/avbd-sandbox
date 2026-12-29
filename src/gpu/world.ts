@@ -132,6 +132,8 @@ export class GpuWorld implements SimWorld {
   /** Kernels that the first tick needs. */
   private readonly opening: readonly Kernel[];
   readonly ready: Promise<void>;
+  /** The first buffer of the history is there, or there is no memory for one. */
+  readonly remembers: Promise<void>;
 
   /** A world that can be drawn, looked at and edited, but only starts to move when `ready` resolves: its solver is still being compiled. */
   static async open(gpu: GpuContext, scene: SceneDesc, params: Partial<SolverParams> = {}, planned: Partial<Capacities> = {}): Promise<GpuWorld> {
@@ -158,7 +160,7 @@ export class GpuWorld implements SimWorld {
     const world = await GpuWorld.open(gpu, scene, params, planned);
     // Nobody who waits this long wants to wait again later.
     await Promise.all([world.ready, compileNow([...world.engine.pickNeeds(), ...world.engine.stats.needs(), ...world.engine.links.needs(), ...world.history.needs()])]);
-    await world.history.prepare(world.engine, world.moment());
+    await world.remembers;
     return world;
   }
 
@@ -215,6 +217,8 @@ export class GpuWorld implements SimWorld {
     this.ready = compileNow(this.opening);
     // The past should reach back to the beginning, so what records it comes right after that.
     this.ready.then(() => compileNow([...this.history.needs(), ...this.engine.links.needs()])).catch(() => {}); // `ready` itself is for those who wait for it
+    // And its first buffer is asked for now: something may be built, and taken back, before time has ever passed.
+    this.remembers = this.history.prepare(engine, this.moment());
   }
 
   get params(): Readonly<SolverParams> { return this.solverParams; }
@@ -556,6 +560,8 @@ export class GpuWorld implements SimWorld {
     this.paramsDirty = true;
     engine.dropTree();
     if (end.stats) this.latest = end.stats;
+    // Links may have broken since then without anybody having come or gone, which leaves the roster as it is.
+    roster.forgetBroken();
     void roster.masses.follow(this.latest.brokenJoints, engine.links);
   }
 

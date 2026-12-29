@@ -351,7 +351,7 @@ export const crane: SceneDef = {
     chimney(b, read(options, COURSES), ([[0.66, 0.36, 0.23], [0.62, 0.31, 0.2], [0.69, 0.4, 0.27], [0.55, 0.27, 0.19]] as const).map((c) => paint(b, [...c], { roughness: 0.88, pattern: 2 })), concrete);
 
     b.params({ substeps: 2, linearDamping: DRAG, angularDamping: 0.3 });
-    b.camera({ target: [0.2, 4.7, -1.6], distance: 23, yaw: 0.32, pitch: 0.22 });
+    b.camera({ target: [1.9, 4.7, -2.2], distance: 26, yaw: 0.32, pitch: 0.22 });
     return b.build();
   },
 };

@@ -81,6 +81,9 @@ export class Clock {
   /** Slow motion for as long as it is held. */
   hold(slow: boolean): void { this.slow = slow; }
 
+  /** Stands still at once, without a glide: whoever asks for a single tick gets one. */
+  halt(): void { this.pace = 0; }
+
   /** Runs backwards for as long as it is held. False if there is nothing to go back to. */
   rewind(held: boolean): boolean {
     if (!held) {

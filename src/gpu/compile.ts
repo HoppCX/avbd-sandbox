@@ -7,6 +7,12 @@
  */
 const SERIAL = navigator.userAgent.includes('Firefox/');
 const LANES = SERIAL ? 1 : Math.min(8, Math.max(2, (navigator.hardwareConcurrency || 4) - 1));
+/**
+ * The page hears that a pipeline is there between two frames. Where a frame takes long, lanes stand idle until then, and the more there are on their
+ * way the better. That is so once one has taken this many milliseconds.
+ */
+const SLOW = 400;
+const LANES_SLOW = SERIAL ? 1 : 24;
 
 type Pipeline = GPUComputePipeline | GPURenderPipeline;
 
@@ -56,6 +62,7 @@ export class CompileQueue {
   private readonly urgent: Pending[] = [];
   private readonly background: Pending[] = [];
   private running = 0;
+  private lanes = LANES;
   private scheduled = false;
   private held = 0;
 
@@ -91,13 +98,15 @@ export class CompileQueue {
   }
 
   private fill(): void {
-    while (this.held === 0 && this.running < LANES) {
+    while (this.held === 0 && this.running < this.lanes) {
       // One at a time in the background, so that something urgent never waits for long and frames find room.
       const next = this.urgent.shift() ?? (this.running === 0 ? this.background.shift() : undefined);
       if (!next) return;
       this.running++;
+      const start = performance.now();
       void next.run().then(() => (SERIAL ? nextFrame() : undefined)).then(() => {
         this.running--;
+        if (performance.now() - start > SLOW) this.lanes = LANES_SLOW;
         this.fill();
       });
     }

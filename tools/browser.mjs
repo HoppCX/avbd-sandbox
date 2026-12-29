@@ -1,6 +1,10 @@
 // Starts the development server and a headless Chromium that can draw to a WebGPU canvas, with or without a graphics card.
 // With BUILT=1 in the environment it serves what `npx vite build` has left in dist instead: the page as visitors get it.
-import { chromium } from 'playwright';
+// With BROWSER=firefox it takes Playwright's Firefox with its own WebGPU, which needs a Vulkan driver; Mesa's lavapipe (mesa-vulkan-drivers) will do.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, firefox } from 'playwright';
 import { createServer, preview } from 'vite';
 
 /**
@@ -8,6 +12,25 @@ import { createServer, preview } from 'vite';
  * the driver of the computer or, on GitHub's machines (CI is set there), which have none, through the SwiftShader that comes with Chromium.
  */
 export const WEBGPU = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', ...(process.env.CI ? ['--use-angle=swiftshader', '--use-vulkan=swiftshader'] : ['--use-angle=vulkan'])];
+
+/** Firefox reads whether it may use the graphics card before Playwright can tell it, so that has to be in its profile already. */
+async function launchFirefox() {
+  const profile = await mkdtemp(join(tmpdir(), 'avbd-firefox-'));
+  await writeFile(join(profile, 'user.js'), 'user_pref("dom.webgpu.enabled", true);\nuser_pref("gfx.webgpu.ignore-blocklist", true);\n');
+  const context = await firefox.launchPersistentContext(profile, { viewport: null });
+  return {
+    async newPage({ viewport, reducedMotion }) {
+      const page = await context.newPage();
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion });
+      return page;
+    },
+    async close() {
+      await context.close();
+      await rm(profile, { recursive: true, force: true });
+    },
+  };
+}
 
 async function serve() {
   if (process.env.BUILT) return preview({ preview: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' });
@@ -19,7 +42,7 @@ async function serve() {
  * Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. */
 export async function withApp({ width = 1280, height = 800, renderScale = 1, motion = false }, run) {
   const server = await serve();
-  const browser = await chromium.launch({ args: WEBGPU });
+  const browser = process.env.BROWSER === 'firefox' ? await launchFirefox() : await chromium.launch({ args: WEBGPU });
   try {
     await run(async (hash) => {
       const page = Object.assign(await browser.newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' }), { problems: /** @type {string[]} */ ([]) });

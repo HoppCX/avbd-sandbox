@@ -786,6 +786,7 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
 - `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device; then `tools/start.mjs`, which opens the
   built page like a first visitor, also one who is quick, unlucky or without WebGPU. `tools/e2e.mjs` with a directory and
   `"scene=wall@60,200"` it takes pictures instead. `node tools/plates.mjs [id ...]` renews the thumbnails in `public/plates`.
+  `BROWSER=firefox` before `node tools/tour.mjs` or `tools/e2e.mjs` runs them in Playwright's Firefox, which needs a Vulkan driver: Mesa's lavapipe will do.
 - `npm run check:wgsl`: collects every shader the application creates, in all variants, and gives it to the compilers of the other browsers: naga
   (Firefox, `cargo install naga-cli`) and wgslc (Safari, a target of the WebKit sources that also builds on Linux). It needs no graphics card, as the
   application runs on one made of paper that offers the least a browser may and reports what goes beyond.

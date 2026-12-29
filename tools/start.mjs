@@ -29,13 +29,25 @@ const TIMEOUT = { timeout: 300_000 };
 /** The page that is being tried. */
 let latest = null;
 
-async function open(hash = '', before = []) {
-  const page = latest = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 }, deviceScaleFactor: 0.5 }), { problems: /** @type {string[]} */ ([]) });
+async function open(hash = '', before = [], viewport = { width: 900, height: 560 }) {
+  const page = latest = Object.assign(await browser.newPage({ viewport, deviceScaleFactor: 0.5 }), { problems: /** @type {string[]} */ ([]) });
   page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
   page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
   for (const script of before) await page.addInitScript(script);
   await page.goto(`${server.resolvedUrls.local[0]}${hash && `#${hash}`}`, { waitUntil: 'commit' });
   return page;
+}
+
+/** Notes every height that the caption has. */
+function measureCaption() {
+  const heights = new Set();
+  Object.assign(window, { __heights: heights });
+  const look = () => {
+    const caption = document.querySelector('.caption');
+    if (caption) heights.add(Math.round(caption.getBoundingClientRect().height));
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
 }
 
 /** The graphics card answers only after `window.__answer()`. */
@@ -68,10 +80,12 @@ async function step(name, run) {
 
 try {
   await step('first the interface, then a drawing, then the scene, then its physics', async () => {
-    const page = await open('', [watch]);
+    const page = await open('', [watch, measureCaption]);
     await page.waitForFunction(() => /** @type {any} */ (window).__start.at['physics running'], undefined, TIMEOUT);
-    const { events, at, shift, files } = await page.evaluate(() => ({
+    const { events, at, shift, files, heights, faces } = await page.evaluate(() => ({
       .../** @type {any} */ (window).__start,
+      heights: [.../** @type {any} */ (window).__heights],
+      faces: [...document.fonts].map((f) => `${f.family} ${f.weight} ${f.style}`),
       files: /** @type {PerformanceResourceTiming[]} */ ([...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]).map((e) => ({ name: e.name, from: e.startTime, bytes: e.encodedBodySize })),
     }));
     const order = events.map(([, what]) => what);
@@ -89,6 +103,17 @@ try {
     assert.ok(first.solver < 1, 'the scene has waited for its solver');
     assert.ok(kilobytes.drawing < MOST_KILOBYTES.drawing && kilobytes.picture < MOST_KILOBYTES.picture, `too much to download: ${JSON.stringify(kilobytes)} kB`);
     assert.ok(shift < 0.002, `the page moved by ${shift} while it loaded: ${order.filter((what) => /shift/.test(what))}`);
+    assert.equal(heights.length, 1, `the caption changed its height while the page loaded: ${heights}`);
+    // A second set of the same faces makes all text invisible until it is there.
+    assert.equal(new Set(faces).size, faces.length, `fonts declared twice: ${faces}`);
+    return page;
+  });
+
+  await step('a caption that is shown whole stays whole when the scene comes', async () => {
+    const page = await open('', [measureCaption], { width: 1280, height: 720 });
+    await page.waitForFunction(() => /** @type {any} */ (window.__avbd?.app)?.world && window.__avbd.app['reveal'] > 0, undefined, TIMEOUT);
+    const heights = await page.evaluate(() => [.../** @type {any} */ (window).__heights]);
+    assert.ok(heights.length === 1 && heights[0] > 100, `the caption changed its height while the page loaded: ${heights}`);
     return page;
   });
 
