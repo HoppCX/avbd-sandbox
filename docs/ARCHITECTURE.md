@@ -22,6 +22,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | --- | --- |
 | `src/scene/types.ts` | Scene contract, solver parameters |
 | `src/scene/builder.ts`, `src/scene/scenes/*`, `src/scene/catalog.ts` | Authoring helpers, scenes, registry |
+| `src/math/voronoi.ts`, `src/scene/fracture.ts` | Cutting solids and shells into Voronoi cells, and gluing the pieces together with welds that break |
 | `src/scene/serial*.ts`, `src/app/{worlds,shelf,building}.ts` | Saved worlds, the shelf of a visitor, placing pieces: docs/WORLDS.md |
 | `src/cpu/*` | f64 reference AVBD / VBD, plus XPBD and sequential-impulse baselines for the paper comparisons |
 | `src/gpu/{request,device,compile,kernel,shader,layout,buffers}.ts` | GPU plumbing |
