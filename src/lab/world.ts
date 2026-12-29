@@ -156,9 +156,9 @@ export class LabWorld implements SimWorld {
     return Promise.resolve(pickBody(this.scene, this.client.poses, origin, direction));
   }
 
-  grab(body: number, local: Vec3, target: Vec3): void {
+  grab(body: number, local: Vec3, target: Vec3): boolean {
     const variant = this.variantOf(body);
-    if (this.scene.bodies[body]?.motion !== 'dynamic') return;
+    if (this.scene.bodies[body]?.motion !== 'dynamic') return false;
     const inside = body - this.figure.variants[variant]!.bodies.start;
     const others = this.linked ? this.figure.variants.map((_, i) => i).filter((i) => i !== variant && this.figure.variants[i]!.scene.bodies[inside]?.motion === 'dynamic') : [];
     this.holds = [variant, ...others].map((i) => ({
@@ -167,6 +167,7 @@ export class LabWorld implements SimWorld {
     this.local = local;
     this.moveGrab(target);
     this.lab.touch();
+    return true;
   }
 
   /** Every held body follows the same movement of the mouse, from wherever its solver had left it. */

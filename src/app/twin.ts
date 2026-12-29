@@ -76,9 +76,9 @@ export class TwinWorld implements SimWorld {
     return (this.aim === 0 ? this.first : this.second).pick(origin, direction, except);
   }
 
-  grab(body: number, local: Vec3, target: Vec3): void {
+  grab(body: number, local: Vec3, target: Vec3): boolean {
     this.hand = this.aim;
-    this.both((w) => w.grab(body, local, target));
+    return this.both((w) => w.grab(body, local, target));
   }
   moveGrab(target: Vec3): void { this.both((w) => w.moveGrab(target)); }
   releaseGrab(): void { this.both((w) => w.releaseGrab()); }

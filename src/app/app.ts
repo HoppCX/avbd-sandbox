@@ -128,7 +128,9 @@ export class App {
   /** A scene that has been built because somebody is about to open it. */
   private prepared: { key: string; scene: SceneDesc } | null = null;
   /** What is on the page before the first scene can be drawn in full. */
-  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string; leaving: boolean } | null = null;
+  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string } | null = null;
+  /** The same drawing while the scene takes its place. */
+  private fading: App['sketch'] = null;
   /** `state.loading` tells about the solver. */
   private preparing = false;
 
@@ -141,6 +143,8 @@ export class App {
   /** Bumped by every load; whoever finds it changed after an await has been overtaken. */
   private loads = 0;
   private restartedAt = -Infinity;
+  /** What the page opens with, or was changed to since, before there is a world. */
+  private opener: Request | null = null;
   /** The scene that is being loaded. */
   private wanted: Request | null = null;
   /** When the page was last seen again after having been in the background. */
@@ -337,6 +341,7 @@ export class App {
     const { world, state } = this;
     if (world) for (const history of [state.history, state.rivalHistory]) history.truncate(tick * world.params.dt);
     this.loop.rebase(phase);
+    this.tools.holdOn();
   }
 
   /** Resolves when the GPU has finished everything submitted so far. */
@@ -395,6 +400,11 @@ export class App {
     this.world?.destroy();
     this.world = null;
     this.renderer = null;
+    // The drawing is all there is again.
+    if (this.fading) {
+      this.fading.canvas.style.opacity = '';
+      [this.sketch, this.fading] = [this.fading, null];
+    }
     this.gpu?.device.destroy(); // gives the memory back at once
     this.gpu = null;
     if (again) {
@@ -486,8 +496,12 @@ export class App {
     this.dropSketch();
     this.tools.forgetEarly();
     if (isFigure(request.def)) return;
+    this.opener = request;
     this.prepare(request);
     const { scene } = this.prepared!;
+    // The sliders show the values of this scene from here on.
+    const plate = { ...DEFAULT_PARAMS, ...scene.params };
+    presentScene(this.state, request.def, request.options, { ...plate, ...request.overrides }, plate);
     this.camera.floor = groundHeight(scene);
     this.resize();
     this.camera.setInsets(this.insets());
@@ -499,30 +513,39 @@ export class App {
     canvas.className = 'sketch';
     this.canvas.after(canvas);
     const drawing = Sketch.of(scene, canvas);
-    if (drawing) this.sketch = { drawing, canvas, view: '', leaving: false };
+    if (drawing) this.sketch = { drawing, canvas, view: '' };
     else canvas.remove();
   }
 
-  private dropSketch(): void {
-    this.sketch?.canvas.remove();
+  /**
+   * The drawing goes as the pieces arrive, by the clock of the arrival: where the first pictures take long, an empty plate would be all there is in
+   * the meantime. Called with every picture of the scene.
+   */
+  private fadeSketch(): void {
+    this.fading ??= this.sketch;
     this.sketch = null;
+    if (!this.fading) return;
+    const { fading } = this, { canvas } = fading;
+    if (this.reveal < REVEAL_SECONDS) {
+      canvas.style.opacity = String(1 - (this.reveal / REVEAL_SECONDS) ** 2);
+      return;
+    }
+    // Drawn is not yet shown.
+    const leave = (): void => {
+      if (this.fading !== fading) return;
+      this.fading = null;
+      canvas.style.opacity = '';
+      canvas.classList.add('is-done');
+      setTimeout(() => canvas.remove(), 1000);
+    };
+    void this.idle().then(leave, leave);
   }
 
-  /** The real thing is there as soon as the graphics card is done with its first picture. The lines stay for a moment, as a plan for the pieces that arrive. */
-  private fadeSketch(): void {
-    const { sketch } = this;
-    if (!sketch || sketch.leaving) return;
-    sketch.leaving = true;
-    const fade = (): void => {
-      if (this.sketch !== sketch) return;
-      // The device was lost with it, and the drawing is all there is again.
-      sketch.leaving = this.world !== null;
-      if (!sketch.leaving) return;
-      this.sketch = null;
-      sketch.canvas.classList.add('is-done');
-      setTimeout(() => sketch.canvas.remove(), 1500);
-    };
-    this.idle().then(fade, fade);
+  /** Takes the drawing away at once: what it shows is not coming, or not any more. */
+  private dropSketch(): void {
+    this.sketch?.canvas.remove();
+    this.fading?.canvas.remove();
+    this.sketch = this.fading = null;
   }
 
   /** The view that a scene opens with in this window. `camera`: the one of a link, which will follow. */
@@ -585,7 +608,7 @@ export class App {
         const drawable = renderer.prepare(request.rival ? { ...state.view.value, lighting: 'raster' } : state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
         drawable.catch(() => {}); // heard below
         const single = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
-        world = request.rival ? await this.sides.pair(gpu, renderer, single, request.rival) : single;
+        world = request.rival ? await this.sides.pair(gpu, this.engine!, renderer, single, request.rival) : single;
         if (world === single) request = { ...request, rival: null };
         await drawable;
       }
@@ -606,6 +629,8 @@ export class App {
     this.wanted = null;
     this.worlds.forgetChanges();
     this.tools.clear();
+    this.fading?.canvas.remove();
+    this.fading = null;
     const old = this.world;
     this.world = world;
     this.figure = lab;
@@ -652,6 +677,8 @@ export class App {
     }
     this.camera.go();
     state.sceneKeys.value = request.def.keys ?? [];
+    // Somebody may have turned a knob while the scene was being set up.
+    if (!lab) world.setParams({ ...plate, ...request.overrides });
     presentScene(state, request.def, request.options, world.params, plate);
     const sized = request.size === 'card' ? sizeOption(request.def)! : null;
     state.sizedOption.value = sized?.id ?? null;
@@ -777,7 +804,9 @@ export class App {
     this.camera.sways = state.playing.value && !this.lab && !this.director && !reducedMotion.matches;
     this.camera.update(dt);
     this.tools.update(dt);
-    if (this.sketch) this.drawSketch(this.sketch);
+    const drawing = this.sketch ?? this.fading;
+    if (drawing) this.drawSketch(drawing);
+    state.ready.value = this.running;
     if (!renderer || !world) return false;
     this.report(dt);
     const view = effectiveView(state);
@@ -800,8 +829,8 @@ export class App {
     this.showLab(camera);
     const drawn = renderer.render({ camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
     if (drawn) {
-      this.fadeSketch();
       this.advanceReveal(dt);
+      this.fadeSketch();
     }
     return drawn;
   }
@@ -970,7 +999,7 @@ export class App {
   private async focusAt(x: number, y: number): Promise<void> {
     const ray = this.camera.ray(x, y);
     const hit = await this.world?.pick(ray.origin, ray.direction);
-    if (hit) this.camera.focus(hit.point);
+    if (hit && hit.distance < this.camera.horizon) this.camera.focus(hit.point);
   }
 
   // ----------------------------------------------------------------------------------------------------------------- requests
@@ -979,8 +1008,14 @@ export class App {
     const { state } = this;
     const say = (text: string, tone: 'info' | 'warning' = 'info'): void => void (state.notice.value = { text, tone });
     const setParams = (patch: Partial<SolverParams>): void => {
-      const { world, request } = this;
-      if (!world || !request) return;
+      const { world } = this, request = this.request ?? this.wanted ?? this.opener;
+      if (!request) return;
+      if (!world) {
+        const params = { ...state.params.value, ...patch };
+        state.params.value = params;
+        request.overrides = changed(params, state.plateParams.value);
+        return;
+      }
       world.setParams(patch);
       state.params.value = world.params;
       this.sides.rename();
@@ -1015,7 +1050,7 @@ export class App {
         }, HOVER);
       },
       setOption: (id, value) => {
-        const { request } = this;
+        const request = this.request ?? this.wanted ?? this.opener;
         if (!request) return;
         // Shown at once, so that a slider being dragged does not jump back while the scene is built.
         const option = request.def.options?.find((o) => o.id === id);
@@ -1167,12 +1202,16 @@ export class App {
     if (this.state.bench.value || location.hash === BENCH_HASH) return location.reload();
     const saved = worldInHash(location.hash);
     if (saved) {
-      if (location.hash !== this.link(false)) void this.worlds.openHash(saved);
+      // The address of a world that is not there would be lost with the next reload, and the scene on the page with it.
+      if (location.hash !== this.link(false)) void this.worlds.openHash(saved).then((found) => { if (!found) this.remember(true); });
       return;
     }
     const link = decodeHash(location.hash);
     const def = link.scene === null ? undefined : findDef(link.scene);
-    if (link.scene !== null && !def) this.missing(link.scene);
+    if (link.scene !== null && !def) {
+      this.missing(link.scene);
+      this.remember(true);
+    }
     if (def?.still) this.setClock(def);
     if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params, this.sides.follow(link.compare)), link.camera);
   }

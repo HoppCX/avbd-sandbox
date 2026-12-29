@@ -626,10 +626,10 @@ export class GpuWorld implements SimWorld {
     return hit && { ...hit, dynamic: this.roster.isDynamic(hit.body) };
   }
 
-  grab(body: number, local: Vec3, target: Vec3): void {
+  grab(body: number, local: Vec3, target: Vec3): boolean {
     this.settle();
     const { roster } = this;
-    if (!roster.isDynamic(body)) return;
+    if (!roster.isDynamic(body)) return false;
     const { u, f } = this.engine.buffers.paramWords;
     // Pulling one link of a chain or one vertex of a cloth has to move all that hangs on it, so the spring is made for the
     // mass of the whole assembly. The limits keep a light body from being torn off by the force meant for a heavy one.
@@ -645,6 +645,7 @@ export class GpuWorld implements SimWorld {
     f[PARAMS.grabTurnX] = SWINGING;
     this.held = null;
     this.moveGrab(target);
+    return true;
   }
 
   moveGrab(target: Vec3): void {

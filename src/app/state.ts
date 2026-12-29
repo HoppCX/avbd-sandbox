@@ -277,6 +277,8 @@ export interface UiState {
 export interface AppState {
   status: Signal<AppStatus>;
   loading: Signal<LoadingInfo | null>;
+  /** The scene is all there and its solver is compiled: time may pass, and things can be pulled on. */
+  ready: Signal<boolean>;
   /** Short messages. The interface clears them after a few seconds. */
   notice: Signal<Notice | null>;
 
@@ -441,6 +443,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
   return {
     status: signal<AppStatus>({ kind: 'starting' }),
     loading: signal<LoadingInfo | null>(null),
+    ready: signal(false),
     notice: signal<Notice | null>(null),
     catalog: signal<readonly SceneDef[]>([]),
     scene: signal<SceneDef | null>(null),

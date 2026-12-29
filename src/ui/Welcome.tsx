@@ -27,9 +27,9 @@ export function endWelcome(ui: UiState): void {
 
 /** One line on what the hand can do, until it has done it. */
 export function Welcome(): JSX.Element | null {
-  const { status, ui, tool, loading, scene, lab, sceneKeys } = useUi().state;
+  const { status, ui, tool, loading, ready, scene, lab, sceneKeys } = useUi().state;
   // Not before there is something to pull on.
-  if (status.value.kind !== 'running' || !ui.welcome.value || loading.value || !scene.value || !ui.visible.value || tool.value !== 'grab') return null;
+  if (status.value.kind !== 'running' || !ui.welcome.value || loading.value || !ready.value || !scene.value || !ui.visible.value || tool.value !== 'grab') return null;
   // In a figure of the Lab it would lie on the sub-captions.
   if (lab.value || ui.toolOptionsOpen.value || ui.instrumentsOpen.value || ui.overlay.value || (ui.inspector.value && !roomy.value)) return null;
   // The pad for steering needs the room, and tells what to do by itself.

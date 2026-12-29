@@ -22,7 +22,6 @@ import { Inspector } from './Inspector.tsx';
 import { Instruments } from './Instruments.tsx';
 import { later } from './later.tsx';
 import { LabLabels } from './Lab.tsx';
-import { KeepSheet } from './Keep.tsx';
 import { Masthead } from './Masthead.tsx';
 import { coarsePointer, narrow } from './media.ts';
 import { installShortcuts } from './shortcuts.ts';
@@ -31,6 +30,7 @@ import { TOOLS, Transport } from './Transport.tsx';
 import { endWelcome, isFirstVisit, Welcome } from './Welcome.tsx';
 
 const PlateIndex = later(() => import('./PlateIndex.tsx').then((m) => m.PlateIndex));
+const KeepSheet = later(() => import('./Keep.tsx').then((m) => m.KeepSheet));
 const HelpSheet = later(() => import('./Sheets.tsx').then((m) => m.HelpSheet));
 const AboutSheet = later(() => import('./Sheets.tsx').then((m) => m.AboutSheet));
 const Unsupported = later(() => import('./Unsupported.tsx').then((m) => m.Unsupported));

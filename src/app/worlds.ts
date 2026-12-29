@@ -3,8 +3,8 @@
 // A plate of one's own is an ordinary scene of the catalogue in every respect, except that its builder returns what was saved. Whatever is built on it
 // is kept without being asked for: a moment after the last change, and just before time starts to run.
 import { defaultOptions } from '../scene/catalog.ts';
-import { freeze, recall, resume } from '../scene/serial-freeze.ts';
-import { MOST, WorldFormatError, decodeWorld, encodeWorld, fromLinkText, inSlices, toLinkText, type Origin, type SavedWorld } from '../scene/serial.ts';
+import { LARGEST_FILE, WorldFormatError } from '../scene/serial-limits.ts';
+import type { Origin, SavedWorld } from '../scene/serial.ts';
 import type { CameraDesc, SceneDef } from '../scene/types.ts';
 import type { SimWorld } from '../sim/types.ts';
 import { formatBytes } from '../ui/format.ts';
@@ -20,6 +20,11 @@ const LONG_LINK = 4000;
 const KEEP_AFTER = 1200;
 const WORLD_KEY = 'world';
 const MINE_KEY = 'mine';
+
+type Format = typeof import('../scene/serial-all.ts');
+let format: Format | null = null;
+/** The first picture does not wait for the format, unless it is that of a saved world. */
+export const fetchFormat = async (): Promise<Format> => (format ??= await import('../scene/serial-all.ts'));
 
 /** What the app lets this module do. */
 export interface WorldsHost {
@@ -113,7 +118,9 @@ export class Worlds {
     if (own?.world.origin) origin = { ...own.world.origin, tick: own.world.origin.tick + tick, memory };
     else if (!own && world.scene.update) origin = { scene: def.id, options: { ...options }, tick, bodies: world.scene.bodies.map((_, i) => i), joints: world.scene.joints.map((_, i) => i), memory };
     const taken = await pending;
-    return taken && inSlices(freeze(taken, { title: title ?? this.titleOf(def), camera, still, origin }));
+    if (!taken) return null;
+    const { freeze, inSlices } = await fetchFormat();
+    return inSlices(freeze(taken, { title: title ?? this.titleOf(def), camera, still, origin }));
   }
 
   private titleOf(def: SceneDef): string { return def.id === 'blank' ? 'Untitled world' : def.title; }
@@ -123,6 +130,7 @@ export class Worlds {
     const id = this.presentId(), taking = this.take(), picture = this.picture(), world = await taking;
     if (!world) return null;
     if (isBare(world)) throw new WorldFormatError('There is nothing on this plate yet.');
+    const { encodeWorld, toLinkText } = await fetchFormat();
     const file = await encodeWorld(world), url = new URL(location.href);
     url.hash = `${WORLD_KEY}=${toLinkText(file)}`;
     return { id, world, file, url: url.href, picture };
@@ -178,7 +186,7 @@ export class Worlds {
 
   async openFile(file: Blob): Promise<void> {
     await this.guarded(async () => {
-      if (file.size > MOST.file) throw new WorldFormatError('This file is too large to be opened.');
+      if (file.size > LARGEST_FILE) throw new WorldFormatError('This file is too large to be opened.');
       await this.open(await this.unpack(new Uint8Array(await file.arrayBuffer()), null));
     });
   }
@@ -201,7 +209,7 @@ export class Worlds {
   async read({ kind, value }: { kind: 'world' | 'mine'; value: string }): Promise<SceneDef | null> {
     let def: SceneDef | null = null;
     await this.guarded(async () => {
-      if (kind === 'world') def = await this.unpack(fromLinkText(value), value);
+      if (kind === 'world') def = await this.unpack((await fetchFormat()).fromLinkText(value), value);
       else {
         const file = await this.shelf.file(value);
         if (!file) throw new WorldFormatError('This world is kept in another browser, or no longer. A link made with \u201cCopy a link\u201d holds the world itself.');
@@ -214,7 +222,7 @@ export class Worlds {
   openKept(id: string): Promise<boolean> { return this.openHash({ kind: 'mine', value: id }); }
 
   private async unpack(file: Uint8Array<ArrayBuffer>, link: string | null, id = newId()): Promise<SceneDef> {
-    const world = await decodeWorld(file);
+    const world = await (await fetchFormat()).decodeWorld(file);
     if (isBare(world)) throw new WorldFormatError('This world is empty.');
     return this.define(id, world, link, file);
   }
@@ -249,7 +257,9 @@ export class Worlds {
         const options = defaultOptions(from);
         for (const o of from.options ?? []) if (Object.hasOwn(origin.options, o.id)) options[o.id] = snap(o, origin.options[o.id]!);
         const { update, memory = [] } = from.build(options);
-        if (!update) return scene;
+        // Whoever defines a world has read or written one.
+        if (!update || !format) return scene;
+        const { recall, resume } = format;
         recall(memory, origin.memory);
         return { ...scene, memory, update: resume(update, origin, scene.params.dt ?? 1 / 60) };
       },
@@ -288,7 +298,7 @@ export class Worlds {
       const saved = await taking.catch(() => null);
       if (!saved || isBare(saved)) return;
       if (this.host.world() === world && this.presentId() === id) this.host.adopt(this.define(id, saved));
-      await this.put(id, saved, await encodeWorld(saved), picture);
+      await this.put(id, saved, await (await fetchFormat()).encodeWorld(saved), picture);
     })();
     return this.keeping;
   }
@@ -312,7 +322,7 @@ export class Worlds {
     if (!own || !name || name === def.title) return;
     const world = { ...own.world, title: name };
     this.host.adopt(this.define(own.id, world));
-    await this.put(own.id, world, await encodeWorld(world), this.picture());
+    await this.put(own.id, world, await (await fetchFormat()).encodeWorld(world), this.picture());
   }
 
   async remove(id: string): Promise<void> {
