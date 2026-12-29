@@ -33,7 +33,7 @@ export const flag: SceneDef = {
     const b = new SceneBuilder();
     floor(b, [0.72, 0.75, 0.78]);
     const pole = paint(b, 'iron', { roughness: 0.35, metalness: 0.7 });
-    const cloth = paint(b, 'chalk', { roughness: 0.7, pattern: 5 });
+    const cloth = paint(b, 'vermilion', { roughness: 0.7, pattern: 5 });
 
     let previous = b.anchorBody();
     const segments: number[] = [];
