@@ -77,7 +77,7 @@ const STATE = { TURNED: 1, MOVING: 2, SPINNING: 4, LARGEST: 3 } as const;
 const JOINT = {
   X: 1, Y: 2, Z: 4, TRAVEL: 8, ANGULAR: 4, LIMIT: 64, MOTOR: 128, SOFT: 256, SOFT_TURN: 512, FORCE: 1024, TORQUE: 2048, COLLIDE: 4096,
 } as const;
-const SPRING = { MODE: 3, BREAKS: 4, OFF_CENTRE: 8 } as const;
+const SPRING = { MODE: 3, BREAKS: 4, OFF_CENTRE: 8, FIRM: 16 } as const;
 const SURFACE = { TWO_SIDED: 1, TEARS: 2, MAPPED: 4, SIZED: 8, SOLID: 16, SELF: 32, AIR: 64 } as const;
 /** Added to the pattern of a material that has a byte for its sheerness. */
 const SHEER = 64;
@@ -177,7 +177,7 @@ function writeJointKind(w: Writer, j: JointDesc): void {
 
 function writeSpringKind(w: Writer, s: SpringDesc, material: (index: number) => number): void {
   const breaks = Number.isFinite(s.breakForce), offCentre = [...s.anchorA, ...s.anchorB].some((x) => x !== 0);
-  w.u8(SPRINGS.indexOf(s.mode) | (breaks ? SPRING.BREAKS : 0) | (offCentre ? SPRING.OFF_CENTRE : 0));
+  w.u8(SPRINGS.indexOf(s.mode) | (breaks ? SPRING.BREAKS : 0) | (offCentre ? SPRING.OFF_CENTRE : 0) | (s.firm ? SPRING.FIRM : 0));
   if (s.mode === 'spring') w.f32(s.stiffness);
   w.f32(s.damping, s.radius);
   if (breaks) w.f32(s.breakForce);
@@ -533,7 +533,7 @@ function readSpringKind(r: Reader, materials: number): SpringKind {
   const breakForce = flags & SPRING.BREAKS ? r.f32(1e-9, BIG, 'a strength') : Infinity;
   const anchors = flags & SPRING.OFF_CENTRE ? [readVec(r, FARTHEST, 'an anchor'), readVec(r, FARTHEST, 'an anchor')] : [];
   return {
-    mode, stiffness, damping, radius, breakForce, anchorA: anchors[0] ?? [0, 0, 0], anchorB: anchors[1] ?? [0, 0, 0], rest: 0,
+    mode, stiffness, ...(flags & SPRING.FIRM && { firm: true }), damping, radius, breakForce, anchorA: anchors[0] ?? [0, 0, 0], anchorB: anchors[1] ?? [0, 0, 0], rest: 0,
     material: radius > 0 ? r.count(materials - 1, 'a material') : 0,
   };
 }
@@ -748,8 +748,8 @@ export async function inSlices<T>(job: Generator<void, T>): Promise<T> {
 }
 
 /** The first in which everything about this world can be said: 2 has springs that a script may turn, 3 has cloth that is solid, bends and feels the air. */
-function versionOf({ scene: { bends, surfaces, materials, params }, origin }: SavedWorld): number {
-  const later = (bends?.length ?? 0) > 0 || surfaces.some((s) => s.size || s.solid || s.air) || materials.some((m) => m.sheer !== undefined)
+function versionOf({ scene: { bends, springs, surfaces, materials, params }, origin }: SavedWorld): number {
+  const later = (bends?.length ?? 0) > 0 || springs.some((s) => s.firm) || surfaces.some((s) => s.size || s.solid || s.air) || materials.some((m) => m.sheer !== undefined)
     || params.wind?.some((v) => v !== 0) || (params.airDensity ?? DEFAULT_PARAMS.airDensity) !== DEFAULT_PARAMS.airDensity;
   return later ? VERSION : hasWinches(origin) ? 2 : 1;
 }

@@ -7,7 +7,7 @@ import { SceneBuilder, clothBending } from '../builder.ts';
 import type { SceneDef, SceneOption, Vec3 } from '../types.ts';
 import { floor, paint, present, read } from './common.ts';
 
-const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s)', min: 0, max: 14, step: 1, value: 10, live: true };
+const WIND: SceneOption = { id: 'wind', label: 'Wind (m/s)', min: 0, max: 12, step: 1, value: 9, live: true };
 
 const SEGMENTS = 20;
 const SEGMENT = 0.3;
@@ -18,7 +18,7 @@ const SPACING = 0.06;
 /** Half the thickness of the bunting, a little more than it is drawn. */
 const THICK = 0.006;
 /** N/m of its threads. */
-const STRETCH = 8000;
+const STRETCH = 2500;
 /** Flexural rigidity, N m. As stiff as canvas: softer cloth rolls up more tightly in a storm than cells of this size can show. */
 const RIGIDITY = 8e-3;
 /** Bending stiffness of the pole joints, N m/rad. */
@@ -61,7 +61,7 @@ export const flag: SceneDef = {
       mass: 1.7,
       radius: THICK,
       stretch: STRETCH,
-      shear: 1200,
+      shear: 500,
       ...clothBending(RIGIDITY, SPACING),
       bendDamping: 0.01,
       damping: 0.02,
@@ -75,7 +75,7 @@ export const flag: SceneDef = {
     // A rope is sewn into the hoist, which has to carry the whole pull of the flag between the two points.
     for (let j = 0; j + 1 < ROWS; j++) {
       const [p, q] = [sheet.at(0, j), sheet.at(0, j + 1)];
-      b.spring(p, b.position(p), q, b.position(q), { stiffness: 5 * STRETCH, damping: 0.02 });
+      b.spring(p, b.position(p), q, b.position(q), { stiffness: 5 * STRETCH, firm: true, damping: 0.02 });
     }
     for (const j of [0, ROWS - 1]) {
       const vertex = sheet.at(0, j);
@@ -90,7 +90,7 @@ export const flag: SceneDef = {
     b.script((rt) => rt.setWind?.(blow(present(rt, options, WIND), rt.time)));
 
     // The wind changes the speed of threads this light by metres per second in every step. Short steps leave less of it to be undone.
-    b.params({ substeps: 4, iterations: 5, wind: blow(read(options, WIND), 0) });
+    b.params({ substeps: 5, iterations: 5, wind: blow(read(options, WIND), 0) });
     b.camera({ target: [1.4, 3.6, 0], distance: 10.5, yaw: 0.35, pitch: 0.04 });
     return b.build();
   },

@@ -180,6 +180,7 @@ stiffness uses m = mu.
 
     hard   k = min(kMax, max(kStart U, min(gamma k, cap U)))          cap = contactWarmCap or jointWarmCap
     soft   k = min(k*, max(kStart S, gamma k))                        springs, tets (k* = lambda_Lame)
+    firm   k = k*                                                     threads of solid cloth, see NUMERICS.md, "Cloth"
     joint rows of finite stiffness   k = k*                           Sa ignores the lever arm of what hangs on the joint, too small to ramp from
 
 A joint is *locked* if all three linear rows are hard. Its error d = pA - pB needs no frame, so its rows are fixed in the world for the
@@ -266,8 +267,8 @@ are then as thick as the cloth, a few millimetres, and their own spheres only to
 - **Sides.** The skin of a soft body has an outside. A cloth keeps a body on the side on which it was in the last step, or else on that of its centre, and a contact that
   held a step ago is kept somewhat deeper than the body is thick. So a body that outruns the force building up against it is brought back.
 - **Unit of stiffness.** S from the masses alone is that of a vertex of a gram, while whoever pushes it pulls at threads of thousands of N/m. Contacts with other
-  bodies therefore add 0.3 of the stiffness of the threads. Then 14 kg at 20 m/s do not go through a sheet of 0.6 kg with 10 iterations (docs/NUMERICS.md, "Cloth").
-- **Folds** stay apart by the contacts of the vertices of a cloth with its own triangles (`self`), except within 1.5 cells or thicknesses on the flat sheet, which is what
+  bodies therefore add 0.3 of the stiffness of the threads. Then 14 kg at 40 m/s do not go through a sheet of 0.6 kg with 10 iterations (docs/NUMERICS.md, "Cloth").
+- **Folds** stay apart, by a third of a cell at least (`ownGap`), through the contacts of the vertices of a cloth with its own triangles (`self`), except within 1.5 cells or thicknesses on the flat sheet, which is what
   `Collider.rest` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
 
 Kernels that read contacts are compiled with MESH = false in worlds without such surfaces, and `MeshPass` does not exist there.

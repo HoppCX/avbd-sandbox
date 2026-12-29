@@ -131,6 +131,8 @@ export interface SpringDesc {
   mode: SpringMode;
   /** N/m, used when mode is 'spring'. */
   stiffness: number;
+  /** A spring that has all of its stiffness from the first step on, like the threads of a cloth: docs/NUMERICS.md, "Cloth". */
+  firm?: boolean;
   /** N s/m along the spring direction. */
   damping: number;
   /** Breaks when the force exceeds this (N). */

@@ -95,7 +95,7 @@ export const trampoline: SceneDef = {
     }));
 
     // Longer steps hand on the pull too slowly from thread to thread, and the sheet gives way to the floor.
-    b.params({ substeps: 3, iterations: 5 });
+    b.params({ substeps: 2, iterations: 8 });
     b.camera({ target: [0, 1.6, 0], distance: 10, yaw: 0.6, pitch: 0.4 });
     return b.build();
   },

@@ -86,6 +86,8 @@ export interface JointOptions {
 
 export interface SpringOptions {
   stiffness?: number;
+  /** All of its stiffness from the first step on. Otherwise it starts low and grows while the spring is off its length. */
+  firm?: boolean;
   damping?: number;
   /** Defaults to the distance between the two points. */
   rest?: number;
@@ -132,6 +134,8 @@ export interface ClothOptions {
   family?: number;
   /** Collides between its vertices, too. Then `radius` is half the thickness and can be as small as that of real cloth. */
   solid?: boolean;
+  /** Its threads are firm (SpringOptions). Default: those of solid cloth are. */
+  firm?: boolean;
   /** Folds do not pass through each other. Only with `solid`. */
   self?: boolean;
   /** Air pushes on it, see SolverParams.wind. */
@@ -577,6 +581,7 @@ export class SceneBuilder {
       rest: options.rest ?? v3.distance(pa, pb),
       mode,
       stiffness: mode === 'spring' ? (options.stiffness ?? 1000) : Infinity,
+      ...(options.firm && { firm: true }),
       damping: options.damping ?? 0,
       breakForce: options.breakForce ?? Infinity,
       radius,
@@ -623,7 +628,7 @@ export class SceneBuilder {
         });
       }
     }
-    const extras: SpringOptions = { damping: o.damping ?? 0, breakForce: o.tear ?? Infinity };
+    const extras: SpringOptions = { damping: o.damping ?? 0, breakForce: o.tear ?? Infinity, firm: o.firm ?? o.solid ?? false };
     const tie = (i0: number, j0: number, i1: number, j1: number, stiffness: number): number => {
       if (stiffness <= 0 || i1 < 0 || i1 >= nx || j1 >= ny) return NO_TEAR;
       const a = at(i0, j0);

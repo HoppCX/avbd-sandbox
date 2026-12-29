@@ -691,7 +691,8 @@ export class CpuWorld {
       // The error so far, before a winch moves on: what it pulls in from now on has to come at once, like the turn of a motor.
       s.c0 = this.evalSpring(s);
       s.rest = Math.max(0, s.rest + s.reel * h);
-      if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, this.stiffnessUnit ?? s.massScale, s.desc.stiffness);
+      if (s.desc.firm) s.k = s.desc.stiffness;
+      else if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, this.stiffnessUnit ?? s.massScale, s.desc.stiffness);
       else {
         s.meanForce += (Math.abs(s.lambda) - s.meanForce) * settle;
         const unit = s.massScale + heldMass(s.mass, s.meanForce) / (h * h);

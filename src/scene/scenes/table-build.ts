@@ -119,11 +119,12 @@ export const build: SceneDef['build'] = (options) => {
   const cloth = b.cloth({
     origin: [(-(nx - 1) / 2) * STEP, 0, -back * STEP], u: [STEP, 0, 0], v: [0, 0, STEP], nx, ny,
     mass: 0.24 * nx * ny * STEP * STEP, radius: LINEN,
-    stretch: 1500, shear: 60, ...clothBending(3e-4, STEP), bendDamping: 0.02, damping: 0.02, solid: true, self: true, air: true, tear: 60, friction: 0.07, material: linen,
+    stretch: 1500, shear: 60, ...clothBending(3e-4, STEP), bendDamping: 0.02, damping: 0.02, solid: true, self: true, air: true, firm: false, tear: 60, friction: 0.07, material: linen,
     drape: (flat) => draped(flat[0], flat[2]),
   });
 
-  // Linen hardly stretches along its threads. Tied over a few steps each, they tell the far end of the cloth at once that somebody pulls.
+  // Linen hardly stretches along its threads. Tied over a few steps each, they tell the far end of the cloth at once that somebody pulls. The springs between
+  // them are not firm: at this speed they would not be solved to the end, and what is left of the pull would drag at the dishes.
   for (const [reach, rows, columns] of [[5, 1, 1], [15, 3, 2]] as const) {
     for (let j = ny - 1; j >= reach; j -= rows) {
       for (let i = 0; i < nx; i += columns) {

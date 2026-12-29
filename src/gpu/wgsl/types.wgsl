@@ -212,6 +212,7 @@ const SF_SPRING: u32 = 0u;
 const SF_ROPE: u32 = 1u;
 const SF_ROD: u32 = 2u;
 const SF_BROKEN: u32 = 256u;
+const SF_FIRM: u32 = 512u;         // k is k* from the first step on
 
 struct Spring {
   bodyA: u32,

@@ -21,7 +21,7 @@ export const JF = {
   HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024, COLLIDE: 2048,
 } as const;
 export const ANG_MODE = { free: 0, fixed: 1, hinge: 2, cone: 3 } as const;
-export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
+export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256, FIRM: 512 } as const;
 export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2, BEND: 3 } as const;
 export const CNT = {
   PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
@@ -197,7 +197,7 @@ export function packJoint(w: Words, at: number, j: JointDesc, bodies: readonly B
 export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly BodyDesc[], h: number, mass: number): void {
   w.u[at + SPRING.bodyA] = s.bodyA;
   w.u[at + SPRING.bodyB] = s.bodyB;
-  w.u[at + SPRING.flags] = { spring: SF.SPRING, rope: SF.ROPE, rod: SF.ROD }[s.mode];
+  w.u[at + SPRING.flags] = { spring: SF.SPRING, rope: SF.ROPE, rod: SF.ROD }[s.mode] | (s.firm ? SF.FIRM : 0);
   w.u[at + SPRING.material] = s.material;
   w.f.set(s.anchorA, at + SPRING.rA);
   w.f[at + SPRING.rest] = s.rest;

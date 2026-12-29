@@ -88,6 +88,6 @@ scene with a script; all others are still version 1.
 A file is never read by guessing. A change that old pages cannot read raises the version; `decodeWorld` then has to know both. New parameters go to the end of
 `PARAMETERS`.
 
-Version 3 added bends, the size, solidity and air of surfaces, sheer materials, wind and the density of the air. All of it is either behind a flag that older versions left at 0 or at
+Version 3 added bends, firm springs, the size, solidity and air of surfaces, sheer materials, wind and the density of the air. All of it is either behind a flag that older versions left at 0 or at
 the end, so one reader does for all. Bends follow the column of springs, which is therefore always there when a world has both an origin and bends. A world that has none of this is written as
 before, byte for byte, with the older version: pages that somebody has kept open can read it, and only of the others do they say that they need to be reloaded.

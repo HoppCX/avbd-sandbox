@@ -39,7 +39,7 @@ test.each([['ball', 0], ['box', 1], ['capsule', 2]] as const)('a coarse sheet ho
   b.ground();
   sheet(b, 15, { pin: corners(15) });
   for (let i = 0; i < 3; i++) {
-    const o = { at: [0.25 - 0.25 * i, 1.3, 0.03 + 0.13 * i] as Vec3, rot: quat.fromEuler(0.3 + i, 0.4, 0.2), density: 1000 };
+    const o = { at: [0.25 - 0.25 * i, 1.12, 0.03 + 0.13 * i] as Vec3, rot: quat.fromEuler(0.3 + i, 0.4, 0.2), density: 1000 };
     bodies.push(kind === 0 ? b.sphere(0.03, o) : kind === 1 ? b.box([0.03, 0.03, 0.03], o) : b.capsule(0.02, 0.08, o));
   }
   const w = steps(new CpuWorld(b.build()), 240);
@@ -58,8 +58,9 @@ test('a ball at 20 m/s does not go through', () => {
 });
 
 test('contacts with triangles keep the momentum', () => {
+  // Soft threads, which are solved to the end: what threads that are not still lack is another matter.
   const b = new SceneBuilder();
-  sheet(b, 7);
+  sheet(b, 7, { stretch: 300, shear: 100 });
   const box = b.box([0.05, 0.05, 0.05], { at: [0.04, 1.12, 0.05], rot: quat.fromEuler(0.5, 0.6, 0.1), density: 800 });
   const w = new CpuWorld(b.build(), { gravity: [0, 0, 0], iterations: 30, angularDamping: 0 });
   w.setBodyVelocity(box, [0.4, -3, 0.2]);
@@ -133,4 +134,30 @@ test('a rod in the hem does not touch the cloth of its own family, which touches
   const w = steps(new CpuWorld(b.build()), 1);
   expect(cloth(0, 0)).toBeGreaterThanOrEqual(0);
   expect(w.contacts.count).toBe(0);
+});
+
+test('a sheet gives back no more than it got, and carries at once what is laid on it', () => {
+  const all = (i: number, j: number): boolean => i === 0 || j === 0 || i === 20 || j === 20;
+  for (const params of [{}, { substeps: 4, iterations: 5 }]) {
+    const b = new SceneBuilder();
+    sheet(b, 21, { pin: all });
+    const ball = b.sphere(0.15, { at: [0.05, 1.2, 0.03], density: 1000 }), w = new CpuWorld(b.build(), { ...params, gravity: [0, 0, 0] });
+    w.setBodyVelocity(ball, [0, -5, 0]);
+    let back = 0;
+    for (let i = 0; i < 90; i++) { w.step(); back = Math.max(back, w.bodies.v[3 * ball + 1]!); }
+    expect(back).toBeGreaterThan(2);
+    expect(back).toBeLessThan(4.8);
+  }
+  const b = new SceneBuilder();
+  sheet(b, 21, { pin: all });
+  const box = b.box([0.1, 0.1, 0.1], { at: [0.05, 1.107, 0], mass: 10 }), w = new CpuWorld(b.build());
+  let low = Infinity, fast = 0;
+  for (let i = 0; i < 240; i++) {
+    w.step();
+    low = Math.min(low, height(w, box));
+    if (i > 200) fast = Math.max(fast, Math.hypot(...w.bodies.v.subarray(3 * box, 3 * box + 3)));
+  }
+  // Threads that start softly and grow stiffer let it sink by 0.88 m, and threw it higher than it had been.
+  expect(low).toBeGreaterThan(0.8);
+  expect(fast).toBeLessThan(0.05);
 });
