@@ -69,6 +69,12 @@ const { shaders, problems } = await withPaperGpu({}, async (open) => {
         }
       }
     }
+    actions.loadScene('wall');
+    await ready();
+    actions.compare({ by: 'method' });
+    while (!app.state.compare.value) await frames(1);
+    await ready();
+    await frames(4);
   });
   if (page.problems.length > 0) throw new Error(`The application failed:\n${page.problems.join('\n')}`);
   return page.evaluate(() => {
