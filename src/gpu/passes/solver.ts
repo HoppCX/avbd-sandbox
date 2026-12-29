@@ -114,7 +114,7 @@ export class Solver {
 
   private primalNow(): Kernel {
     const { u } = this.buffers.paramWords;
-    return u[PARAMS.jointCount]! + u[PARAMS.springCount]! + u[PARAMS.tetCount]! > 0 ? this.primal.links : this.primal.contacts;
+    return u[PARAMS.jointCount]! + u[PARAMS.springCount]! + u[PARAMS.tetCount]! + u[PARAMS.bendCount]! > 0 ? this.primal.links : this.primal.contacts;
   }
 
   /** vec4f per body: speed, load / weight, solver colour (31 = Jacobi, -1 = not solved), constraint error in metres. */

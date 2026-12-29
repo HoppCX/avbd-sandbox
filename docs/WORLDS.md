@@ -33,7 +33,7 @@ The grab tool carries a body the same way, with all that hangs on it (`SimWorld.
 ## The file
 
     "AVBD"    4 bytes
-    version   1 byte, now 1
+    version   1 byte: 1, or 2 if the world has something that pages before version 2 do not know: see below
     content   compressed as zlib does it (RFC 1950), which adds a checksum
 
 In a link the file stands as base64 with `-` and `_` for `+` and `/` and without padding: `#world=QVZCRAF4...`. What comes after the `#` never leaves the
@@ -49,17 +49,18 @@ one before. A `table` is a `count` and that many entries; what occurs more than 
 | --- | --- |
 | title | text |
 | clock | count: 1 if time stood still, else 0 |
-| parameters | count; for each that differs from the defaults: u8 its place in `PARAMETERS`, f64 its value (gravity: three) |
+| parameters | count; for each that differs from the defaults: u8 its place in `PARAMETERS`, f64 its value (gravity and wind: three) |
 | camera | f32: target (3), distance, yaw, pitch, field of view or 0 |
 | follow, spare | count: body the camera travels with, plus 1; room for new bodies, plus 1 |
-| materials | table: u8 red, green, blue, roughness, metalness in 1/255; f32 glow; u8 pattern |
+| materials | table: u8 red, green, blue, roughness, metalness in 1/255; f32 glow; u8 pattern, plus 64 if a u8 follows: the share of light that passes through, in 1/255 |
 | kinds of bodies | table, see below |
 | bodies | count; column of kinds; u8 state each; columns of x, y, z in 2^-16 m; the turned ones: three i16; the moving ones: three signed in 2^-10 m/s; the spinning ones: three signed in 2^-10 rad/s |
 | joints | table of kinds; count; column of kinds; column of bodies A; signed B - A each |
 | springs | the same, then f32 rest length each |
 | soft bodies | table: f32 mu, lambda, damping; count of corners, column of their bodies, f32 x, y, z at rest each; count of tetrahedra, column of kinds, column of corners |
-| surfaces | count; each: u8 flags (1 two-sided, 2 can tear, 4 has a texture), count material, count triangles, column of corners, column of springs plus 1, f32 texture coordinates |
+| surfaces | count; each: u8 flags (1 two-sided, 2 can tear, 4 has a texture, 8 has a size, 16 is solid, 32 touches itself, 64 feels the air), count material, count triangles, column of corners, column of springs plus 1, f32 texture coordinates, f32 size (2), and if solid f32 radius, friction and count family |
 | origin | count 0, or 1 and: text scene, count of options (text, f64), count ticks, column of bodies plus 1, column of joints plus 1, text notes, and in version 2 a column of springs plus 1 |
+| bends | nothing without any; otherwise table: f32 weights (4), stiffness, damping; count of elements, column of kinds, four columns of bodies, two columns of springs plus 1 |
 
 The state of a body: 1 turned, 2 moving, 4 spinning, and from bit 3 which component of its quaternion is the largest. That one is positive and left out,
 the others are in steps of sqrt(1/2) / 32767, or 0.00002 radians.
@@ -85,3 +86,7 @@ scene with a script; all others are still version 1.
 
 A file is never read by guessing. A change that old pages cannot read raises the version; `decodeWorld` then has to know both. New parameters go to the end of
 `PARAMETERS`.
+
+Version 3 added bends, the size, solidity and air of surfaces, sheer materials, wind and the density of the air. All of it is either behind a flag that older versions left at 0 or at
+the end, so one reader does for all. Bends follow the column of springs, which is therefore always there when a world has both an origin and bends. A world that has none of this is written as
+before, byte for byte, with the older version: pages that somebody has kept open can read it, and only of the others do they say that they need to be reloaded.

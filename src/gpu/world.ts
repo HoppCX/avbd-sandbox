@@ -2,7 +2,7 @@ import { groundHeight } from '../scene/ground.ts';
 import { solidProperties } from '../scene/builder.ts';
 import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
 import { watchedBodies } from '../scene/shots.ts';
-import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import { DEFAULT_PARAMS, MOST_WIND } from '../sim/defaults.ts';
 import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
@@ -694,8 +694,9 @@ export class GpuWorld implements SimWorld {
   setWind(wind: Vec3): void {
     this.settle();
     this.windy = true;
-    if (wind.every((x, c) => x === this.solverParams.wind[c])) return;
-    const now: Vec3 = [...wind];
+    // No more than a saved world may have.
+    const now = wind.map((v) => Math.min(MOST_WIND, Math.max(-MOST_WIND, v))) as Vec3;
+    if (now.every((v, c) => v === this.solverParams.wind[c])) return;
     this.edit((engine) => {
       this.solverParams = { ...this.solverParams, wind: now };
       engine.buffers.paramWords.f.set(now, PARAMS.wind);

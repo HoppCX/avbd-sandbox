@@ -1,6 +1,8 @@
 // Cloth that bends and feels the air, on the reference solver, against what mechanics says about it.
 import { describe, expect, it } from 'vitest';
 import { CpuWorld } from '../../src/cpu/world.ts';
+import { Roster } from '../../src/gpu/roster.ts';
+import { buildFigure } from '../../src/lab/merge.ts';
 import { createRng } from '../../src/math/rng.ts';
 import { clothBending, SceneBuilder, type ClothOptions } from '../../src/scene/builder.ts';
 import type { SceneDesc, Vec3 } from '../../src/scene/types.ts';
@@ -90,6 +92,35 @@ describe('bending', () => {
     const y = mean((i) => world.bodies.position(i)[1]), v = mean((i) => world.bodies.v[3 * i + 1]!);
     for (let t = 0; t < 30; t++) world.step();
     expect((mean((i) => world.bodies.position(i)[1]) - y - v * 0.5) / ((-G / 2) * 0.5 ** 2)).toBeCloseTo(1, 1);
+  });
+});
+
+describe('a description with bend elements', () => {
+  const scene = strip(6, 0.05, 0.2, 0.5);
+
+  it('is moved to its place in a figure of the Lab', () => {
+    const { scene: both } = buildFigure({
+      id: 'x', title: 'x', caption: '', camera: { yaw: 0, pitch: 0 }, variants: [0, 1].map((x) => ({ label: `${x}`, color: '#ffffff', method: 'avbd', offset: [0, 0, x], build: () => ({ scene }) })),
+    } as unknown as Parameters<typeof buildFigure>[0]);
+    const n = scene.bends!.length, second = both.bends!.slice(n);
+    expect(both.bends).toHaveLength(2 * n);
+    expect(both.bends!.slice(0, n)).toEqual(scene.bends);
+    second.forEach((e, i) => {
+      const { bodies, springs } = scene.bends![i]!;
+      expect(e.bodies).toEqual(bodies.map((b) => b + scene.bodies.length));
+      expect(e.springs).toEqual(springs.map((k) => (k === 0xffffffff ? k : k + scene.springs.length)));
+    });
+  });
+
+  it('does not count a torn piece as one with the rest because of them', () => {
+    const roster = new Roster(scene, scene, 0, 0, []), tip = scene.bodies.length - 1, left = (body: number): boolean => scene.bodies[body]!.pos[0] < 0.2;
+    const free = scene.bodies.flatMap((b, i) => (b.motion === 'dynamic' ? [i] : [])), sorted = (list: number[]): number[] => list.toSorted((a, b) => a - b);
+    expect(sorted(roster.softPiece(tip))).toEqual(free);
+    const torn = new Set(scene.springs.flatMap((s, i) => (left(s.bodyA) === left(s.bodyB) ? [] : [i])));
+    expect(sorted(roster.softPiece(tip, torn))).toEqual(free.filter((i) => !left(i)));
+    // Bodies that nothing but an element joins belong together, too.
+    const { bodies } = strip(6, 0.05, 0.2, 0.5), bends = [{ ...scene.bends![0]!, bodies: [18, 19, 20, 18] as [number, number, number, number], springs: [0xffffffff, 0xffffffff] as [number, number] }];
+    expect(sorted(new Roster({ ...scene, bodies, springs: [], bends }, { ...scene, bodies, springs: [], bends }, 0, 0, []).softPiece(20))).toEqual([18, 19, 20]);
   });
 });
 

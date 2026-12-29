@@ -41,7 +41,7 @@ describe('air', () => {
 
   it('gives the same gusts again when the world goes back, though a script changes the wind', async () => {
     const scene = flag([5, 0, 0]);
-    scene.update = (rt) => { if (rt.tick % 10 === 0) rt.setWind([5 + 3 * Math.sin(rt.tick), 0, rt.tick / 20]); };
+    scene.update = (rt) => { if (rt.tick % 10 === 0) rt.setWind!([5 + 3 * Math.sin(rt.tick), 0, rt.tick / 20]); };
     const world = await makeWorld(scene);
     await run(world, 34);
     const then = await snapshot(world), wind = world.params.wind;
