@@ -799,7 +799,7 @@ export class App {
     if (!world || this.solvable || this.reveal < Infinity || (state.loading.value && !this.preparing)) return;
     if (performance.now() - this.waitingSince < PATIENCE) return;
     this.preparing = true;
-    state.loading.value = { label: 'Compiling the solver for this graphics card', progress: world.progress };
+    state.loading.value = { label: 'Compiling the solver', progress: world.progress };
   }
 
   private showLab(camera: CameraState): void {

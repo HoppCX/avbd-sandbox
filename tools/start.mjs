@@ -19,14 +19,20 @@ const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-
 const outDir = process.env.DIST ?? made;
 if (made) await build({ build: { outDir: made }, logLevel: 'warn' });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: { outDir }, logLevel: 'silent' });
+<<<<<<< HEAD
 const browser = await chromium.launch({ args: WEBGPU });
 const TIMEOUT = { timeout: 180_000 };
+=======
+const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
+// Without a graphics card a single picture can hold up the compiler for seconds, hence the few pixels.
+const TIMEOUT = { timeout: 300_000 };
+>>>>>>> e05c96c (Weigh the progress of the compiler by what it has left to do)
 
 /** The page that is being tried. */
 let latest = null;
 
 async function open(hash = '', before = []) {
-  const page = latest = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 } }), { problems: /** @type {string[]} */ ([]) });
+  const page = latest = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 }, deviceScaleFactor: 0.5 }), { problems: /** @type {string[]} */ ([]) });
   page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
   page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
   for (const script of before) await page.addInitScript(script);
