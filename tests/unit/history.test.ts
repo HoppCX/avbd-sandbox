@@ -14,8 +14,9 @@ describe('segments of the past', () => {
     expect(segmentTicks(100 * 32, 10_000 * 9, 256 * MB)).toBe(16);
     expect(segmentTicks(200_000 * 32, 6000 * 9, 256 * MB)).toBe(32);
   });
-  it('get less memory on small adapters', () => {
+  it('get less memory on small adapters and phones', () => {
     const device = (maxBufferSize: number): GPUDevice => ({ limits: { maxBufferSize } }) as GPUDevice;
     expect(historyBudget(device(256 * MB))).toBeLessThan(historyBudget(device(4096 * MB)));
+    expect(historyBudget(device(4096 * MB), { width: 430, height: 932 })).toBe(96 * MB);
   });
 });

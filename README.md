@@ -19,6 +19,8 @@ This is an independent implementation written from the paper. It is not by the p
   what you point at. Save any scene as it is at this moment to a file, put a small one into a link, and find your last few in the index.
 - Solve exercises with your hands: bring something down with one ball, take three blocks out of a tower that has to stand, and more, each with up to three
   marks for an elegant way.
+- Turn back time: hold `Z`, or drag the bar above the tools. Change the solver, let go, and the same moment ends differently. `Q` slows time
+  down, `Ctrl+Z` takes back what a tool did, and the last ten seconds can be saved as a film.
 - Change the solver while it runs: iterations, substeps, `alpha`, `beta`, `gamma`, and a switch from AVBD to plain VBD (`V`).
 - Solve a scene twice at once (`Y`): as it is on the left, with plain VBD or another setting on the right. Drag the divider across the picture,
   and whatever you throw at one side hits both.

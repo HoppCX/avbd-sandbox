@@ -211,7 +211,8 @@ export class GpuWorld implements SimWorld {
     // A scene with a script blows wind from the first tick on.
     this.opening = [...engine.tickNeeds(), ...(scene.update ? engine.fields.needs() : [])];
     this.ready = compileNow(this.opening);
-    this.ready.catch(() => {}); // for those who wait for it
+    // The past should reach back to the beginning, so what records it comes right after that.
+    this.ready.then(() => compileNow([...this.history.needs(), ...this.engine.links.needs()])).catch(() => {}); // `ready` itself is for those who wait for it
   }
 
   get params(): Readonly<SolverParams> { return this.solverParams; }
