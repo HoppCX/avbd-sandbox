@@ -96,6 +96,9 @@ export class Recorder {
     return true;
   }
 
+  /** H.264 keeps the size of its first picture, so the film ends here. The others adapt. */
+  resized(): void { if (this.recorder?.mimeType.startsWith('video/mp4')) this.stop(); }
+
   stop(): void {
     const { recorder } = this;
     this.recorder = null;

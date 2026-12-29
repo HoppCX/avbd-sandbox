@@ -349,8 +349,8 @@ export class Tools {
   /** There is another drawing, on which nobody has clicked yet. */
   forgetEarly(): void { this.early = []; }
 
-  /** Once per frame, in real time. Also rebuilds the gizmos. */
-  update(dt: number): void {
+  /** Once per frame, in real time. Also rebuilds the gizmos, unless they are to stay out of the picture. */
+  update(dt: number, visible = true): void {
     const world = this.world();
     if (world) {
       for (const { x, y } of this.early.splice(0)) {
@@ -370,7 +370,7 @@ export class Tools {
     }
     if (world && !stroke && this.hover && this.state.tool.value !== 'cut' && !this.hoverBusy) this.wonder(world, this.hover, dt);
     if (world && this.severed) this.countSevered(world, this.severed, dt);
-    this.draw(dt);
+    this.draw(dt, visible);
   }
 
   // ------------------------------------------------------------------------------------------------------------------- actions
@@ -677,7 +677,7 @@ export class Tools {
 
   // -------------------------------------------------------------------------------------------------------------------- gizmos
 
-  private draw(dt: number): void {
+  private draw(dt: number, visible: boolean): void {
     const { gizmos, stroke, accent, state } = this, world = this.world(), tool = stroke?.tool ?? state.tool.value;
     gizmos.clear();
     this.blade = null;
@@ -685,7 +685,7 @@ export class Tools {
     let tag = '';
     const ray = stroke?.ray ?? (this.hover && this.camera.ray(this.hover.x, this.hover.y));
     const hit = stroke ? stroke.hit : this.seen?.hit ?? null;
-    if (world && ray) {
+    if (world && ray && visible) {
       if (tool === 'grab') tag = this.drawGrab(world, hit);
       if (tool === 'remove' && hit && this.isPiece(world, hit)) this.highlight = hit.body;
       if (tool === 'throw' && (stroke || hit)) tag = this.drawThrow(world, ray, hit, stroke);

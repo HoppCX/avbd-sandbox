@@ -959,7 +959,7 @@ export class App {
     this.camera.sways = state.playing.value && !this.lab && !this.director && !this.chase && !reducedMotion.matches;
     this.ride(dt);
     this.camera.update(dt);
-    this.tools.update(dt);
+    this.tools.update(dt, !this.clock.replaying);
     this.marks.draw(this.tools.gizmos, dt, this.tools.accent);
     const drawing = this.sketch ?? this.fading;
     if (drawing) this.drawSketch(drawing);
@@ -1134,8 +1134,10 @@ export class App {
     // The browser's own count, unless it is of another density: beyond the limit above, or in the device emulation of developer tools.
     const exact = this.devicePixels;
     if (exact && Math.abs(exact.width - width) < 2 && Math.abs(exact.height - height) < 2) ({ width, height } = exact);
+    const { width: before, height: tall } = this.canvas;
     this.renderer?.resize(width, height);
     this.governor.relearn();
+    if (this.canvas.width !== before || this.canvas.height !== tall) this.recorder.resized();
   }
 
   private undo(): void {
