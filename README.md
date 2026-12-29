@@ -1,6 +1,6 @@
 # AVBD Sandbox
 
-![Heavy stone balls knock holes in a wall of welded bricks](docs/images/hero.webp)
+![A stone ball bursts through the letter B of a word built of bricks](docs/images/hero.webp)
 
 A physics laboratory in the browser for *Augmented Vertex Block Descent*: rigid bodies, joints, contacts, cloth and soft bodies in one solver,
 with collision detection, solving and rendering on your graphics card through WebGPU. It is laid out like a plate from a journal, and most
