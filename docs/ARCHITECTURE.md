@@ -200,7 +200,8 @@ Three details matter for accuracy:
 - In the primal step the bound uses the lambda_n of the last dual update (or the warm start), not lambda_n+. The dual step uses the new one.
 - When the force is clamped, the friction rows enter H with min(k_t, mu lambda_n / |(C_t, C_b)|), the secant stiffness of the clamped
   force. With the full k_t a sliding block needs dozens of iterations to feel its friction; with this it stops within 0.1% of the exact
-  distance after 4. `stiffnessRescaling` uses Eq. 14 here instead.
+  distance after 4. `stiffnessRescaling` uses Eq. 14 here instead. It leaves a force at its bound hardly any stiffness, so there the primal step takes
+  lambda_n+ as the paper does: friction bounded by the older lambda_n outlives the pressure and shoots light bodies out of a pile.
 
 A contact that was sticking at the end of the previous step keeps its accumulated slip (C*_t, C*_b), so static friction does not drift
 (Sec. 3.3). The slip is carried as a world vector into the new c0_tb while the anchors are always fresh: old body-local anchors would
