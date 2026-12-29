@@ -412,7 +412,8 @@ export interface AppActions {
 
   /** Starts the scene again, twice: as it is, and beside it with this change. Null goes back to one, which goes on. */
   compare(rival: Rival | null): void;
-  moveDivider(at: number): void;
+  /** Null: where it stands when a comparison begins. */
+  moveDivider(at: number | null): void;
   /** The guided tour: from the beginning; pause it or go on with it; a stop ahead; a stop back; enough. */
   tour(what: 'begin' | 'toggle' | 'forward' | 'back' | 'leave'): void;
 
@@ -541,7 +542,7 @@ export function stateActions(state: AppState): Pick<AppActions, 'setTool' | 'set
     setView: (key, value) => void (state.view.value = { ...state.view.value, [key]: value }),
     togglePlay: () => void (state.playing.value = !state.playing.value),
     setSpeed: (speed) => void (state.speed.value = speed),
-    moveDivider: (at) => void (state.divider.value = clampDivider(at)),
+    moveDivider: (at) => void (state.divider.value = at === null ? 0.5 : clampDivider(at)),
   };
 }
 

@@ -5,7 +5,7 @@ import { OFFERS, PLAIN_VBD, readingLines, rivalOf, type Rival, type RivalKind, t
 import { useUi } from './context.ts';
 import { Choices, NumberField, Slider, type Choice } from './controls.tsx';
 import { Icon } from './icons.tsx';
-import { narrow } from './media.ts';
+import { narrow, sideways } from './media.ts';
 import { PARAMS } from './params.tsx';
 
 /** One press of an arrow key moves the divider by this share of the window, with Shift by the second. */
@@ -27,7 +27,9 @@ function placeTitles(root: HTMLElement | null, at: number): void {
   if (!root || !titles) return;
   const [left, right] = [...titles.children].map((el) => (el as HTMLElement).offsetWidth + GAP + CLEAR) as [number, number];
   const end = (!narrow.value && document.querySelector('.inspector.is-open')?.getBoundingClientRect().left) || window.innerWidth;
-  const x = Math.max(left, Math.min(end - right, at * window.innerWidth));
+  // On its side a phone has no height to give away, but room next to the masthead.
+  const start = sideways.value ? document.querySelector('.masthead')?.getBoundingClientRect().right ?? 0 : 0;
+  const x = Math.max(start + left, Math.min(end - right, at * window.innerWidth));
   const met = [...document.querySelectorAll(BLOCKS)].map((el) => el.getBoundingClientRect()).filter((r) => r.right > x - left && r.left < x + right);
   root.style.setProperty('--middle', `${x}px`);
   titles.style.top = met.length > 0 ? `${Math.round(Math.max(...met.map((r) => r.bottom)) + CLEAR)}px` : '';
@@ -109,7 +111,7 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
 
   return (
     <div class={`compare${state.recording.value === null ? '' : ' is-filmed'}`} ref={root} role="group" aria-label="Comparison">
-      <div class="compare-line" onPointerDown={drag} onDblClick={() => actions.moveDivider(0.5)} onWheel={wheel} aria-hidden="true" />
+      <div class="compare-line" onPointerDown={drag} onDblClick={() => actions.moveDivider(null)} onWheel={wheel} aria-hidden="true" />
       <div class="compare-titles">
         <p class="compare-side"><Name name={left} /><Lines side={0} /></p>
         <div class="compare-side">
@@ -123,7 +125,7 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
       <div
         class="compare-knob" ref={knob} role="slider" tabIndex={0} aria-label={`Divider between ${left.method} on the left and ${right.method} on the right`}
         aria-valuemin={0} aria-valuemax={100} aria-orientation="horizontal"
-        onPointerDown={drag} onKeyDown={press} onDblClick={() => actions.moveDivider(0.5)}
+        onPointerDown={drag} onKeyDown={press} onDblClick={() => actions.moveDivider(null)}
       >
         <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="m14.5 14-6 6 6 6M25.5 14l6 6-6 6" /></svg>
       </div>

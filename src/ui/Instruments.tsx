@@ -94,11 +94,11 @@ function CompactStrip(): JSX.Element {
   const names = state.compare.value?.names;
   if (!names) return <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />;
   const series: HistorySeries = state.readings.value.kind === 'joints' ? 'jointError' : 'penetration';
-  const label = names[0].method === names[1].method ? 'detail' : 'method', { color } = SERIES[series];
+  const { color } = SERIES[series], sameMethod = names[0].method === names[1].method;
   const aside = (
     <ul class="key">
-      <li><Swatch color={color} />{names[0][label]}</li>
-      <li><Swatch color={color} dashed />{names[1][label]}</li>
+      <li><Swatch color={color} />{sameMethod ? names[0].detail.replace(' iterations', '') : names[0].method}</li>
+      <li><Swatch color={color} dashed />{sameMethod ? names[1].detail : names[1].method}</li>
     </ul>
   );
   return <Strip strip="length" series={[series]} height={92} xLabels aside={aside} />;

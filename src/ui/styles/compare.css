@@ -8,7 +8,7 @@
 @media (pointer: coarse) { .compare-line { pointer-events: none; } }
 
 .compare-knob {
-  position: absolute; bottom: calc(var(--edge) + var(--dock) + 60px); left: var(--x); width: 40px; height: 40px; margin-left: -20px;
+  position: absolute; bottom: calc(var(--edge) + var(--dock) + 124px); left: var(--x); width: 40px; height: 40px; margin-left: -20px;
   border: 1.5px solid var(--ink); border-radius: 50%; background: var(--slip); color: var(--ink); cursor: ew-resize; touch-action: none; transition: scale 0.12s, border-color 0.12s, color 0.12s;
 }
 /* A target for thumbs that is larger than what one sees. */

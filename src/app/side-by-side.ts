@@ -89,9 +89,10 @@ export class SideBySide {
     this.state.divider.value = clampDivider(1);
   }
 
-  moveTo(at: number): void {
+  /** Null: to the middle. */
+  moveTo(at: number | null): void {
     this.arriving = null;
-    this.state.divider.value = clampDivider(at);
+    this.state.divider.value = at === null ? this.middle : clampDivider(at);
   }
 
   /** Where the picture is divided in this frame, `dt` seconds after the last one. */

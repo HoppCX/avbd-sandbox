@@ -160,6 +160,36 @@ async function walkThrough(open) {
     await page.evaluate(() => window.__avbd.actions.resetParams());
     assert.equal(await world(() => window.__avbd.app.world.params.method), 'avbd');
   });
+  await step('a scene is solved twice, and the divider follows mouse and keys', async () => {
+    const both = () => world(() => { const { first, second } = /** @type {any} */ (window.__avbd.app.world); return [first, second].map((w) => ({ method: w.params.method, tick: w.tick, bodies: w.bodyCount })); });
+    const at = () => world(() => window.__avbd.state.divider.value);
+    await press('y');
+    await page.waitForFunction(() => window.__avbd.app.sides.on, undefined, { timeout: 120_000 });
+    await page.evaluate(() => { window.__avbd.state.playing.value = false; return window.__avbd.ready(); });
+    await page.waitForFunction(() => window.__avbd.app.sides.at === window.__avbd.state.divider.value, undefined, { timeout: 60_000 });
+    await advance(page, 12);
+    await page.evaluate(() => window.__avbd.app.world.spawn({ shape: { type: 'sphere', radius: 0.2 }, pos: [0, 4, 0] }));
+    await advance(page, 12);
+    const [left, right] = await both();
+    assert.deepEqual([left.method, right.method], ['avbd', 'vbd']);
+    assert.deepEqual([right.tick, right.bodies], [left.tick, left.bodies]);
+    const knob = await page.locator('.compare-knob').boundingBox();
+    await page.mouse.move(knob.x + 20, knob.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(knob.x + 20 - 0.2 * width, knob.y + 10, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(Math.abs((await at()) - 0.3) < 0.01, `the divider is at ${await at()}`);
+    await press('ArrowRight');
+    assert.ok(Math.abs((await at()) - 0.32) < 0.01);
+    await page.waitForFunction(() => /vs=method&at=0\.32/.test(location.hash));
+    await settled(page);
+    await press('y');
+    assert.equal(await world(() => window.__avbd.app.sides.on), false);
+    await page.waitForFunction(() => !location.hash.includes('vs='));
+    // The world on the left goes on as if nothing had been.
+    await advance(page, 4);
+    assert.deepEqual(await world(() => { const w = /** @type {any} */ (window.__avbd.app.world); return [w.tick, w.bodyCount]; }), [left.tick + 4, left.bodies]);
+  });
   await step('every view setting draws', async () => {
     for (const [key, values] of Object.entries({
       colorMode: ['solver-color', 'speed', 'load', 'error', 'material'], theme: ['night', 'day'], lighting: ['traced', 'raster'],
