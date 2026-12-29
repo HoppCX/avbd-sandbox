@@ -7,6 +7,12 @@ import { SOLID_BOX, SOLID_CAPSULE, type Solid } from './collide.ts';
 const MOST = 4;
 /** Contacts of a manifold share one normal. Candidates whose own differs by more than this cosine from that of the deepest are left out. */
 const AGREE = 0.94;
+/** What comes to an edge of a box at the height of the face beside it, give or take this share of its own radius, slides along that face and does not run into the edge. */
+const GRAZE = 0.3;
+/** Steps towards the moment at which a gap closes. */
+const ADVANCES = 3;
+/** How far ahead, in steps. One is not enough for what is still gathering speed. */
+const HORIZON = 2;
 
 type Owns = (corner: number) => boolean;
 
@@ -106,7 +112,7 @@ function crossing(cx: number, cy: number, cz: number, ex: number, ey: number, ez
  * its own size: a fast body can outrun the force that is still building up. `edges`: a bit for each that this
  * triangle answers for, `owns` tells it of corner k.
  */
-export function collideTriangle(a: Solid, t: Corners, radius: number, side: number, closed: boolean, margin: number, held: number, edges: number, owns: Owns, out: TriangleSet): number {
+function touching(a: Solid, t: Corners, radius: number, side: number, closed: boolean, margin: number, held: number, edges: number, owns: Owns, out: TriangleSet, sx: number, sy: number, sz: number): number {
   out.count = 0;
   found = 0;
   if (!normalOf(t, normal)) return 0;
@@ -141,11 +147,32 @@ export function collideTriangle(a: Solid, t: Corners, radius: number, side: numb
         beyond.fill(0);
         beyond[face] = local[face] < 0 ? -1 : 1;
         gap = -least;
-      } else for (let i = 0; i < 3; i++) beyond[i] /= gap;
+      } else {
+        let under = -1, least = 0.5 * Math.sqrt(sx * sx + sy * sy + sz * sz);
+        for (let i = 0; i < 3; i++) {
+          const across = Math.abs(R[i] * sx + R[i + 3] * sy + R[i + 6] * sz);
+          if (across < least && Math.abs(Math.abs(beyond[i]) - radius) < GRAZE * radius) { under = i; least = across; }
+        }
+        for (let i = 0; i < 3; i++) beyond[i] = under < 0 ? beyond[i] / gap : i === under ? Math.sign(beyond[i]) : 0;
+        if (under >= 0) gap = Math.abs(local[under]) - half[under];
+      }
       if (!owns(k)) continue;
       const [bx, by, bz] = beyond, mx = R[0] * bx + R[1] * by + R[2] * bz, my = R[3] * bx + R[4] * by + R[5] * bz, mz = R[6] * bx + R[7] * by + R[8] * bz, o = 3 * k;
       add(mx, my, mz, t[o] - gap * mx, t[o + 1] - gap * my, t[o + 2] - gap * mz, k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0, radius - gap, 9 + k);
     }
+    // Between two edges the way out is no longer than along the normal or a face of the box, or they are not what touches.
+    let shortest = radius - height(p[0], p[1], p[2]);
+    for (let i = 0; i < 3; i++) shortest += Math.abs(R[i] * nx + R[i + 3] * ny + R[i + 6] * nz) * half[i];
+    for (let i = 0; i < 3; i++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let k = 0; k < 9; k += 3) {
+        const x = R[i] * (t[k] - p[0]) + R[i + 3] * (t[k + 1] - p[1]) + R[i + 6] * (t[k + 2] - p[2]);
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+      }
+      shortest = Math.min(shortest, radius + half[i] - Math.max(lo, -hi));
+    }
+    const deep = Math.max(shortest, 0) + 1e-3;
     for (let k = 0; k < 3; k++) {
       if (!(edges & (1 << k))) continue;
       const i = 3 * k, j = 3 * ((k + 1) % 3), dx = t[j] - t[i], dy = t[j + 1] - t[i + 1], dz = t[j + 2] - t[i + 2];
@@ -163,7 +190,7 @@ export function collideTriangle(a: Solid, t: Corners, radius: number, side: numb
         if (!crossing(cx, cy, cz, ex, ey, ez, t[i], t[i + 1], t[i + 2], dx, dy, dz)) continue;
         const x = cx + along1 * ex, y = cy + along1 * ey, z = cz + along1 * ez;
         const gap = mx * (t[i] + along2 * dx - x) + my * (t[i + 1] + along2 * dy - y) + mz * (t[i + 2] + along2 * dz - z);
-        if (gap - radius > margin || gap < -limit) continue;
+        if (gap - radius > margin || gap < -limit || radius - gap > deep) continue;
         add(mx, my, mz, x, y, z, k === 0 ? 1 - along2 : k === 2 ? along2 : 0, k === 1 ? 1 - along2 : k === 0 ? along2 : 0, k === 2 ? 1 - along2 : k === 1 ? along2 : 0, radius - gap,
           16 + 16 * k + 4 * axis + (su < 0 ? 1 : 0) + (sw < 0 ? 2 : 0));
       }
@@ -205,4 +232,26 @@ export function collideTriangle(a: Solid, t: Corners, radius: number, side: numb
     }
   }
   return out.count;
+}
+
+const moved = new Float64Array(9);
+
+/**
+ * The same for a triangle that will have moved by (sx, sy, sz) relative to A when the step is over. While the two are apart, the nearest points now say little about where
+ * they will meet: a cloth that is pulled away under a plate would run into its rim from behind. So the normal and the points are those of the moment at
+ * which the gap closes, and the depth is that of now along this normal.
+ */
+export function collideTriangle(a: Solid, t: Corners, radius: number, side: number, closed: boolean, margin: number, held: number, edges: number, owns: Owns, out: TriangleSet, sx: number, sy: number, sz: number): number {
+  let share = 0;
+  for (let n = 0; ; n++) {
+    for (let k = 0; k < 9; k += 3) { moved[k] = t[k] + share * sx; moved[k + 1] = t[k + 1] + share * sy; moved[k + 2] = t[k + 2] + share * sz; }
+    if (touching(a, moved, radius, side, closed, margin, held, edges, owns, out, sx, sy, sz) === 0) return 0;
+    const along = out.n[0] * sx + out.n[1] * sy + out.n[2] * sz;
+    // out.depth[0] is that of the deepest.
+    if (n === ADVANCES || out.depth[0] > -1e-3 || share === HORIZON || along >= 0) {
+      for (let i = 0; i < out.count; i++) out.depth[i] += share * along;
+      return out.count;
+    }
+    share = Math.min(HORIZON, share + out.depth[0] / Math.min(along, -1e-9));
+  }
 }

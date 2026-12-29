@@ -7,11 +7,20 @@
 
 @group(0) @binding(8) var<storage, read> mesh: array<u32>;
 
+/// What comes to an edge of a box at the height of the face beside it, give or take this share of its own radius, slides along that face and does not run
+/// into the edge.
+const GRAZE: f32 = 0.3;
+/// Steps towards the moment at which a gap closes.
+const ADVANCES: u32 = 3u;
+/// How far ahead, in steps. One is not enough for what is still gathering speed.
+const HORIZON: f32 = 2.0;
+
 /// 8 corners of a box, 3 of the triangle, and 3 edges of the one with each of 3 of the other.
 const MOST: u32 = 20u;
 struct Candidate { n: vec3f, depth: f32, at: vec3f, feature: u32, w: vec3f }
 var<private> candidates: array<Candidate, MOST>;
 var<private> found: u32;
+var<private> leading: u32;       // the deepest of them
 
 var<private> tri: array<vec3f, 3>;
 var<private> normal: vec3f;
@@ -23,6 +32,8 @@ var<private> triangle: u32;
 var<private> held: f32;
 var<private> thick: f32;
 var<private> margin: f32;
+/// How far the triangle moves in this step as A sees it.
+var<private> drift: vec3f;
 
 fn propose(n: vec3f, at: vec3f, w: vec3f, depth: f32, feature: u32) {
   if (found >= MOST) { return; }
@@ -163,12 +174,35 @@ fn boxTouch(center: vec3f, r: mat3x3f, half: vec3f, closed: bool) {
       beyond = select(face, -face, local < vec3f(0.0));
       gap = -dot(depth, face);
     } else {
-      beyond /= gap;
+      let across = abs(transpose(r) * drift);
+      var under = NONE;
+      var narrowest = 0.5 * length(drift);
+      for (var i = 0u; i < 3u; i++) {
+        if (across[i] < narrowest && abs(abs(beyond[i]) - thick) < GRAZE * thick) {
+          under = i;
+          narrowest = across[i];
+        }
+      }
+      if (under == NONE) {
+        beyond /= gap;
+      } else {
+        var face = vec3f(0.0);
+        face[under] = sign(beyond[under]);
+        gap = abs(beyond[under]);
+        beyond = face;
+      }
     }
     if (!ownsCorner(k)) { continue; }
     let m = r * beyond;
     propose(m, tri[k] - gap * m, vec3f(f32(k == 0u), f32(k == 1u), f32(k == 2u)), thick - gap, 9u + k);
   }
+  // Between two edges the way out is no longer than along the normal or a face of the box, or they are not what touches.
+  let a = transpose(r) * (tri[0] - center);
+  let b = transpose(r) * (tri[1] - center);
+  let c_ = transpose(r) * (tri[2] - center);
+  let faces = thick + half - max(min(a, min(b, c_)), -max(a, max(b, c_)));
+  let through = thick - side * dot(normal, center - tri[0]) + dot(abs(transpose(r) * normal), half);
+  let deep = max(min(through, min(faces.x, min(faces.y, faces.z))), 0.0) + 1e-3;
   for (var k = 0u; k < 3u; k++) {
     if ((edges & (1u << k)) == 0u) { continue; }
     let p = tri[k];
@@ -190,7 +224,7 @@ fn boxTouch(center: vec3f, r: mat3x3f, half: vec3f, closed: bool) {
       if (!x.hit) { continue; }
       let at = c + x.s * e;
       let gap = dot(m, p + x.t * d - at);
-      if (gap - thick > margin || gap < -limit) { continue; }
+      if (gap - thick > margin || gap < -limit || thick - gap > deep) { continue; }
       propose(m, at, onEdge(k, x.t), thick - gap, 16u + 16u * k + 4u * axis + select(0u, 1u, su < 0.0) + select(0u, 2u, sw < 0.0));
     }
   }
@@ -244,9 +278,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = colliders[collider].lp.w;
   let own = family != 0u && family == colliders[collider].family;
   if (own) {
-    let step = pose.p.xyz - bodies[body].x0p.xyz;
+    let step = bodies[body].yp.xyz;
     var towards = 0.0;
-    for (var k = 0u; k < 3u; k++) { towards = max(towards, distance(step, poses[v[k]].p.xyz - bodies[v[k]].x0p.xyz)); }
+    for (var k = 0u; k < 3u; k++) { towards = max(towards, distance(step, bodies[v[k]].yp.xyz)); }
     margin = selfMargin(margin, thick + size, towards);
   }
   triangle = t;
@@ -271,15 +305,32 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     side = select(1.0, -1.0, where_ < 0.0);
   }
 
-  found = 0u;
-  if (shape == SHAPE_BOX) {
-    boxTouch(center, qmat(qmul(pose.q, colliders[collider].lq)), colliders[collider].half.xyz, closed);
-  } else if (shape == SHAPE_CAPSULE) {
-    capsuleTouch(center, qrot(qmul(pose.q, colliders[collider].lq), vec3f(0.0, colliders[collider].half.y, 0.0)), size);
-  } else if (shape == SHAPE_SPHERE) {
-    roundPoint(center, size, 1u);
+  // While the two are apart, the nearest points now say little about where they will meet: a cloth that is pulled away under a plate would run into its
+  // rim from behind. So the normal and the points are those of the moment at which the gap closes, and the depth is that of now along this normal.
+  let turned = qmat(qmul(pose.q, colliders[collider].lq));
+  drift = (bodies[v.x].yp.xyz + bodies[v.y].yp.xyz + bodies[v.z].yp.xyz) / 3.0 - bodies[body].yp.xyz;
+  let now = tri;
+  var share = 0.0;
+  for (var n = 0u; ; n++) {
+    found = 0u;
+    if (shape == SHAPE_BOX) {
+      boxTouch(center, turned, colliders[collider].half.xyz, closed);
+    } else if (shape == SHAPE_CAPSULE) {
+      capsuleTouch(center, turned[1] * colliders[collider].half.y, size);
+    } else if (shape == SHAPE_SPHERE) {
+      roundPoint(center, size, 1u);
+    }
+    if (found == 0u) { return; }
+    leading = 0u;
+    for (var i = 1u; i < found; i++) { if (candidates[i].depth > candidates[leading].depth + 1e-5) { leading = i; } }
+    let first = candidates[leading];
+    let along = dot(first.n, drift);
+    if (n == ADVANCES || first.depth > -1e-3 || share == HORIZON || along >= 0.0) { break; }
+    share = min(HORIZON, share + first.depth / min(along, -1e-9));
+    for (var k = 0u; k < 3u; k++) { tri[k] = now[k] + share * drift; }
   }
-  if (found == 0u) { return; }
+  tri = now;
+  for (var i = 0u; i < found; i++) { candidates[i].depth += share * dot(candidates[leading].n, drift); }
   emit(collider, t, body, v, old, at, own);
 }
 
@@ -288,17 +339,15 @@ const AGREE: f32 = 0.94;
 
 /// `own`: the collider is a vertex of the same cloth, as light and as easily moved as the triangle.
 fn emit(collider: u32, t: u32, body: u32, v: vec3u, old: u32, at: u32, own: bool) {
-  var deepest = 0u;
-  for (var i = 1u; i < found; i++) { if (candidates[i].depth > candidates[deepest].depth + 1e-5) { deepest = i; } }
-  let n = candidates[deepest].n;
-  var chosen = array<u32, 4>(deepest, 0u, 0u, 0u);
+  let n = candidates[leading].n;
+  var chosen = array<u32, 4>(leading, 0u, 0u, 0u);
   var count = 1u;
   for (var i = 0u; i < found && count < 4u; i++) {
-    if (i == deepest || dot(candidates[i].n, n) < AGREE) { continue; }
+    if (i == leading || dot(candidates[i].n, n) < AGREE) { continue; }
     chosen[count] = i;
     count++;
   }
-  let first = candidates[deepest].w;
+  let first = candidates[leading].w;
   let inverse = inverseMass(body) + dot(first * first, vec3f(inverseMass(v.x), inverseMass(v.y), inverseMass(v.z)));
   if (inverse == 0.0) { return; }
   let slot = atomicAdd(&counters[CNT_MANIFOLDS], 1u);

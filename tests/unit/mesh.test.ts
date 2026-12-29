@@ -104,3 +104,33 @@ test('a box pushed into the face of a soft body between its vertices comes out w
   steps(w, 120);
   expect(height(w, peg)).toBeGreaterThan(0.6);
 });
+
+test('a cloth pulled away under a plate drags it by friction and does not push it', () => {
+  const b = new SceneBuilder(), speed = 8, n = 41, step = 0.03;
+  b.box([0.5, 0.05, 2], { at: [0, -0.05, 0], motion: 'static', friction: 0.4 });
+  const cloth = b.cloth({
+    origin: [-0.15, 0.003, -0.6], u: [step, 0, 0], v: [0, 0, step], nx: 11, ny: n, mass: 0.1, radius: 0.003, stretch: 1500, shear: 60, damping: 0.02, friction: 0.1,
+    material: b.material({ color: [1, 1, 1] }), solid: true,
+  });
+  const plate = b.box([0.08, 0.009, 0.08], { at: [0, 0.015, 0], mass: 0.5, friction: 0.4 });
+  const w = new CpuWorld(b.build(), { substeps: 2, iterations: 8, contactSlop: 0.0005 });
+  steps(w, 5);
+  let drag = 0;
+  for (let i = 0; i < 10; i++) {
+    for (let j = 0; j < n; j++) for (let k = 0; k < 11; k++) w.setBodyVelocity(cloth.at(k, j), [0, 0, speed]);
+    w.step();
+    drag = Math.max(drag, w.bodies.v[3 * plate + 2]!);
+  }
+  // Friction of 0.2 has given it mu g t after the 0.17 s; the rims of the cloth, at the same height, nothing.
+  expect(drag).toBeGreaterThan(0.1);
+  expect(drag).toBeLessThan(0.2 * 9.81 * (10 / 60) * 1.15);
+  expect(height(w, plate)).toBeLessThan(0.02);
+});
+
+test('a rod in the hem does not touch the cloth of its own family, which touches itself', () => {
+  const b = new SceneBuilder(), cloth = sheet(b, 7, { family: 5, self: true });
+  b.capsule(0.02, 0.5, { at: [0, 1.01, 0.05], rot: quat.fromEuler(0, 0, Math.PI / 2), family: 5 });
+  const w = steps(new CpuWorld(b.build()), 1);
+  expect(cloth(0, 0)).toBeGreaterThanOrEqual(0);
+  expect(w.contacts.count).toBe(0);
+});

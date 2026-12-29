@@ -1,6 +1,6 @@
 import { fromRotationVector, mul, rotate } from '../math/quat.ts';
 import type { ColliderDesc, Quat, SceneDesc, Vec3 } from '../scene/types.ts';
-import { DYNAMIC, KINEMATIC, type Bodies } from './bodies.ts';
+import { DYNAMIC, KINEMATIC, PARTICLE, type Bodies } from './bodies.ts';
 import { collide, ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_PLANE, SOLID_SPHERE, type Solid } from './collide.ts';
 import { NEIGHBOURHOOD, ownsCorner, solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { realArray, type Precision, type RealArray } from './linalg.ts';
@@ -257,7 +257,7 @@ export class ContactSystem {
     const own = desc.family !== 0 && desc.family === solid.family, thickness = c.radius + solid.radius;
     let margin = this.margin[a] + this.triMargin[t];
     if (own) {
-      if (!solid.self) return;
+      if (!solid.self || !(bodies.flags[a] & PARTICLE)) return;
       let away = Infinity;
       let towards = 0;
       for (let k = 0; k < 3; k++) {
@@ -290,7 +290,9 @@ export class ContactSystem {
       const twin = mesh.twins[3 * t + k];
       if (twin === NO_SPRING || twin > t || this.torn[twin]) edges |= 1 << k;
     }
-    if (collideTriangle(c, corners, solid.radius, where, mesh.closed[t] === 1, margin, old ? margin : 0, edges, (k) => ownsCorner(mesh, this.torn, t, k), touch) === 0) return;
+    const drift = (k: number): number => h * ((this.travel(v0, k) + this.travel(v1, k) + this.travel(v2, k)) / 3 - this.travel(a, k));
+    if (collideTriangle(c, corners, solid.radius, where, mesh.closed[t] === 1, margin, old ? margin : 0, edges, (k) => ownsCorner(mesh, this.torn, t, k), touch,
+      drift(0), drift(1), drift(2)) === 0) return;
 
     const m = this.nextManifold(), w = touch.weights;
     m.key = key;

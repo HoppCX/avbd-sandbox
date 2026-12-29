@@ -16,7 +16,8 @@
 @group(0) @binding(8) var<storage, read_write> counters: array<atomic<u32>, 16>;
 
 fn isBroken(spring: u32) -> bool { return spring != NONE && (springs[spring].flags & SF_BROKEN) != 0u; }
-fn lastStep(body: u32) -> vec3f { return poses[body].p.xyz - bodies[body].x0p.xyz; }
+/// Where a body goes in this step if nothing stops it, of which the pass for the margins has made a note.
+fn step_(body: u32) -> vec3f { return bodies[body].yp.xyz; }
 
 @compute @workgroup_size(1)
 fn begin() {
@@ -74,13 +75,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let mask = colliders[j].groupMask;
       var wanted = all(v != vec3u(body)) && ((mask >> 16u) & 1u) != 0u && (mask & 0xffffu) != 0u && (moving || (bodies[body].flags & BF_DYNAMIC) != 0u);
       if (wanted && family != 0u && colliders[j].family == family) {
-        wanted = touchesSelf;
+        wanted = touchesSelf && (bodies[body].flags & BF_PARTICLE) != 0u;
         if (wanted) {
           let rest = colliders[j].rest;
           let thickness = radius + colliders[j].lp.w;
           let away = min(distance(rest, restA), min(distance(rest, restB), distance(rest, restC)));
-          let own = lastStep(body);
-          let towards = max(distance(own, lastStep(v.x)), max(distance(own, lastStep(v.y)), distance(own, lastStep(v.z))));
+          let own = step_(body);
+          let towards = max(distance(own, step_(v.x)), max(distance(own, step_(v.y)), distance(own, step_(v.z))));
           let reach = selfMargin(margin + poses[body].p.w, thickness, towards) + thickness;
           wanted = away >= max(near, NEIGHBOURHOOD * thickness) && abs(dot(poses[body].p.xyz - a.xyz, n)) <= reach;
         }
