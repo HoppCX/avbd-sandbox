@@ -291,6 +291,32 @@ async function walkThrough(open) {
     await advance(page, 5);
     assert.equal(await world(() => window.__avbd.state.status.value.kind), 'running');
   });
+  await step('a large scene opens at a size that suits the graphics card, which is not put into the link', async () => {
+    await advance(page, 60); // after that a scene has proved that it runs
+    const [chosen, sized, note, link] = await page.evaluate(async () => {
+      const { actions, app, ready, state } = window.__avbd;
+      state.adaptive.value = true;
+      actions.loadScene('pile');
+      await new Promise((r) => setTimeout(r, 200));
+      await ready();
+      state.adaptive.value = false;
+      return [state.options.value.count, state.sizedOption.value, state.notice.value?.text, app['link'](false)];
+    });
+    assert.equal(sized, 'count');
+    assert.ok(chosen >= 2000 && chosen <= 40_000, `${chosen} blocks`);
+    assert.match(note ?? '', /chosen for this graphics card/);
+    assert.doesNotMatch(link, /count/);
+  });
+  await step('the benchmark fills its table and can be copied', async () => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(() => void window.__avbd.app.bench([{ scene: 'pendulum' }]));
+    await page.waitForFunction(() => window.__avbd.state.bench.value?.running === null, undefined, { timeout: 240_000 });
+    const [row] = await world(() => window.__avbd.state.bench.value.rows);
+    assert.ok(row.tick > 0 && row.tickIndirect > 0 && row.fps > 0, JSON.stringify(row));
+    await page.click('.bench button');
+    await page.waitForSelector('.bench button:text("Copied")');
+    assert.match(await world(() => navigator.clipboard.readText()), /^pendulum +51 /m);
+  });
 }
 
 await withApp({ width, height, renderScale }, dir ? photograph : walkThrough);

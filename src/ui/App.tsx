@@ -11,9 +11,8 @@ import './styles/touch.css';
 import './styles/small.css';
 import './styles/tour.css';
 
-import { effect, signal } from '@preact/signals';
+import { effect } from '@preact/signals';
 import { render, type JSX } from 'preact';
-import type { BenchReport } from '../app/bench.ts';
 import type { AppActions, AppState } from '../app/state.ts';
 import { CompareView } from './Compare.tsx';
 import { Colophon, ReturnView } from './Colophon.tsx';
@@ -39,6 +38,7 @@ const KeepSheet = later(() => import('./Keep.tsx').then((m) => m.KeepSheet));
 const HelpSheet = later(() => import('./Sheets.tsx').then((m) => m.HelpSheet));
 const AboutSheet = later(() => import('./Sheets.tsx').then((m) => m.AboutSheet));
 const ExerciseSlip = later(() => import('./ExerciseSlip.tsx').then((m) => m.ExerciseSlip));
+const Bench = later(() => import('./Bench.tsx').then((m) => m.Bench));
 const Unsupported = later(() => import('./Unsupported.tsx').then((m) => m.Unsupported));
 const TourCaption = later(() => import('./Tour.tsx').then((m) => m.TourCaption));
 const TourSlip = later(() => import('./Tour.tsx').then((m) => m.TourSlip));
@@ -50,7 +50,7 @@ export function App(): JSX.Element {
   const status = state.status.value;
   if (status.kind === 'unsupported') return <Unsupported reason={status.reason} />;
   if (status.kind === 'failed') return <Failed reason={status.reason} onRestart={() => actions.restart()} />;
-  if (state.bench.value) return <><BenchPage report={state.bench.value} /><NoticeLine /></>;
+  if (state.bench.value) return <><Bench report={state.bench.value} /><NoticeLine /></>;
   /** On a small screen, a panel leaves no room for anything else that floats. */
   const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
   return (
@@ -89,14 +89,6 @@ export function App(): JSX.Element {
 
 /** Milliseconds per letter for those who read slowly. */
 const READING = 80;
-
-/** Few people ever ask for the benchmark, so its page is fetched when they do. */
-const benchPage = signal<typeof import('./Bench.tsx').Bench | null>(null);
-function BenchPage({ report }: { report: BenchReport }): JSX.Element | null {
-  const Bench = benchPage.value;
-  if (!Bench) void import('./Bench.tsx').then((m) => { benchPage.value = m.Bench; });
-  return Bench && <Bench report={report} />;
-}
 
 function NoticeLine(): JSX.Element {
   const { notice, bench, tour } = useUi().state, [now, leaving] = useLinger(notice.value);
