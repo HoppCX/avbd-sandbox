@@ -1,5 +1,6 @@
-import type { ColliderDesc, SceneDesc } from '../scene/types.ts';
-import { DYNAMIC, type Bodies } from './bodies.ts';
+import { fromRotationVector, mul, rotate } from '../math/quat.ts';
+import type { ColliderDesc, Quat, SceneDesc, Vec3 } from '../scene/types.ts';
+import { DYNAMIC, KINEMATIC, type Bodies } from './bodies.ts';
 import { collide, ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_PLANE, SOLID_SPHERE, type Solid } from './collide.ts';
 import { realArray, type Precision, type RealArray } from './linalg.ts';
 
@@ -56,6 +57,11 @@ function boundingRadius(c: ColliderDesc): number {
   }
 }
 
+/** How often a pair is moved to where it would touch before its contacts are taken. Each pass clears one axis that still separates it. */
+const MEETING_PASSES = 4;
+
+const scratchSolid = (): Solid => ({ kind: SOLID_SPHERE, p: new Float64Array(3), R: new Float64Array(9), half: new Float64Array(3), radius: 0 });
+
 const KIND = { box: SOLID_BOX, sphere: SOLID_SPHERE, capsule: SOLID_CAPSULE, plane: SOLID_PLANE } as const;
 
 /** Broadphase, narrowphase and contact persistence. Used by every CPU solver. */
@@ -78,10 +84,14 @@ export class ContactSystem {
   private readonly margin: Float64Array;
   private readonly excluded = new Set<number>();
   private readonly set = new ContactSet();
+  private readonly aheadA = scratchSolid();
+  private readonly aheadB = scratchSolid();
+  private readonly foresee: boolean;
   private readonly bodies: Bodies;
   private readonly precision: Precision;
 
-  constructor(scene: SceneDesc, bodies: Bodies, precision: Precision) {
+  constructor(scene: SceneDesc, bodies: Bodies, precision: Precision, foresee = false) {
+    this.foresee = foresee;
     this.bodies = bodies;
     this.precision = precision;
     this.colliders = scene.colliders.map((desc) => {
@@ -162,28 +172,39 @@ export class ContactSystem {
     for (const plane of this.planes) for (let i = 0; i < sorted.length; i++) this.pair(sorted[i], plane, h, slop, frictionScale);
   }
 
-  private place(i: number): void {
-    const { bodies, lo, hi } = this;
-    const c = this.colliders[i];
+  private travel(body: number, axis: number): number {
+    return this.bodies.flags[body] & (DYNAMIC | KINEMATIC) ? this.bodies.v[3 * body + axis] : 0;
+  }
+
+  /** Velocity along a world axis of the point at arm r of a body. */
+  private pointVelocity(body: number, axis: number, r: RealArray, at: number): number {
+    const { w } = this.bodies;
+    const u = (axis + 1) % 3;
+    const v = (axis + 2) % 3;
+    return this.travel(body, axis) + w[3 * body + u] * r[at + v] - w[3 * body + v] * r[at + u];
+  }
+
+  /** Places a collider where its body would be after the time t if nothing stopped it. */
+  private placeAhead(c: Collider, t: number, out: Solid): void {
+    const { x, q, w } = this.bodies;
     const b = c.body;
-    const { x, q } = bodies;
-    const qx = q[4 * b];
-    const qy = q[4 * b + 1];
-    const qz = q[4 * b + 2];
-    const qw = q[4 * b + 3];
-    const [lx, ly, lz] = c.desc.pos;
-    const tx = 2 * (qy * lz - qz * ly);
-    const ty = 2 * (qz * lx - qx * lz);
-    const tz = 2 * (qx * ly - qy * lx);
-    c.p[0] = x[3 * b] + lx + qw * tx + qy * tz - qz * ty;
-    c.p[1] = x[3 * b + 1] + ly + qw * ty + qz * tx - qx * tz;
-    c.p[2] = x[3 * b + 2] + lz + qw * tz + qx * ty - qy * tx;
-    const [rx, ry, rz, rw] = c.desc.rot;
-    const ax = qw * rx + rw * qx + qy * rz - qz * ry;
-    const ay = qw * ry + rw * qy + qz * rx - qx * rz;
-    const az = qw * rz + rw * qz + qx * ry - qy * rx;
-    const aw = qw * rw - qx * rx - qy * ry - qz * rz;
-    const R = c.R;
+    out.kind = c.kind;
+    out.half = c.half;
+    out.radius = c.radius;
+    if (!(this.bodies.flags[b] & (DYNAMIC | KINEMATIC))) {
+      out.p.set(c.p);
+      out.R.set(c.R);
+      return;
+    }
+    const turned = mul(fromRotationVector([w[3 * b] * t, w[3 * b + 1] * t, w[3 * b + 2] * t]), [q[4 * b], q[4 * b + 1], q[4 * b + 2], q[4 * b + 3]]);
+    this.placeAt(c, [x[3 * b] + this.travel(b, 0) * t, x[3 * b + 1] + this.travel(b, 1) * t, x[3 * b + 2] + this.travel(b, 2) * t], turned, out);
+  }
+
+  private placeAt(c: Collider, x: Vec3, q: Quat, out: Solid): void {
+    const at = rotate(q, c.desc.pos);
+    for (let k = 0; k < 3; k++) out.p[k] = x[k] + at[k];
+    const [ax, ay, az, aw] = mul(q, c.desc.rot);
+    const R = out.R;
     R[0] = 1 - 2 * (ay * ay + az * az);
     R[1] = 2 * (ax * ay - aw * az);
     R[2] = 2 * (ax * az + aw * ay);
@@ -193,6 +214,15 @@ export class ContactSystem {
     R[6] = 2 * (ax * az - aw * ay);
     R[7] = 2 * (ay * az + aw * ax);
     R[8] = 1 - 2 * (ax * ax + ay * ay);
+  }
+
+  private place(i: number): void {
+    const { bodies, lo, hi } = this;
+    const c = this.colliders[i];
+    const b = c.body;
+    const { x, q } = bodies;
+    this.placeAt(c, [x[3 * b], x[3 * b + 1], x[3 * b + 2]], [q[4 * b], q[4 * b + 1], q[4 * b + 2], q[4 * b + 3]], c);
+    const { R } = c;
     if (c.kind === SOLID_PLANE) return;
     const m = this.margin[b];
     for (let k = 0; k < 3; k++) {
@@ -217,7 +247,22 @@ export class ContactSystem {
     if ((da.family !== 0 && da.family === db.family) || !(da.group & db.mask) || !(db.group & da.mask)) return;
     if (this.excluded.size > 0 && this.excluded.has(this.pairKey(Math.min(a, b), Math.max(a, b)))) return;
     this.pairCount++;
-    if (collide(ca, cb, this.margin[a] + this.margin[b], set) === 0) return;
+    const reach = this.margin[a] + this.margin[b];
+    collide(ca, cb, reach, set);
+    // Where the two meet. Contacts between bodies that close in fast are those of the moment they touch, not those of the start of the step.
+    let when = 0;
+    if (this.foresee) {
+      for (let pass = 0; pass < MEETING_PASSES && set.gap > slop && set.gap < Infinity; pass++) {
+        const closing = set.n[0] * (this.travel(a, 0) - this.travel(b, 0)) + set.n[1] * (this.travel(a, 1) - this.travel(b, 1)) + set.n[2] * (this.travel(a, 2) - this.travel(b, 2));
+        const next = when + set.gap / (closing * h);
+        if (!(next > when && next < 1)) break;
+        when = next;
+        this.placeAhead(ca, when * h, this.aheadA);
+        this.placeAhead(cb, when * h, this.aheadB);
+        collide(this.aheadA, this.aheadB, reach, set);
+      }
+    }
+    if (set.count === 0) return;
 
     let m = this.manifolds[this.count];
     if (m === undefined) this.manifolds.push((m = new Manifold(this.precision)));
@@ -261,10 +306,13 @@ export class ContactSystem {
       const o = k * CONTACT_STRIDE;
       m.feature[k] = set.feature[k];
       for (let d = 0; d < 3; d++) {
-        c[o + RA + d] = set.pA[3 * k + d] - bodies.x[3 * a + d];
-        c[o + RB + d] = set.pB[3 * k + d] - bodies.x[3 * b + d];
+        c[o + RA + d] = set.pA[3 * k + d] - bodies.x[3 * a + d] - this.travel(a, d) * when * h;
+        c[o + RB + d] = set.pB[3 * k + d] - bodies.x[3 * b + d] - this.travel(b, d) * when * h;
       }
-      c[o + C0] = set.depth[k] - slop;
+      // The solver counts from x^t, so what both have moved until they meet is taken back along the same linear law.
+      let depth = set.depth[k];
+      if (when > 0) for (let d = 0; d < 3; d++) depth -= set.n[d] * when * h * (this.pointVelocity(a, d, c, o + RA) - this.pointVelocity(b, d, c, o + RB));
+      c[o + C0] = depth - slop;
       c.fill(0, o + C0 + 1, o + CONTACT_STRIDE);
       // A contact without history starts out sticking. The step releases it if the static bound does not hold it.
       c[o + STICK] = 1;

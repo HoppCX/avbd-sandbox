@@ -21,8 +21,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let b = manifolds[m].bodyB;
   let pA = poses[a].p.xyz - bodies[a].x0p.xyz;
   let pB = poses[b].p.xyz - bodies[b].x0p.xyz;
-  let wA = qlog(poses[a].q, bodies[a].x0q);
-  let wB = qlog(poses[b].q, bodies[b].x0q);
+  let wA = turnSince(bodies[a].x0q, poses[a].q);
+  let wB = turnSince(bodies[b].x0q, poses[b].q);
   let n = manifolds[m].n;
   let t = tangentOf(n);
   let basis = mat3x3f(n, t, cross(n, t));

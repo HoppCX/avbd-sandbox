@@ -148,7 +148,7 @@ export class Bvh {
 type BvhKernels = ReturnType<typeof bvhKernels>;
 
 function bvhKernels(device: GPUDevice) {
-  const marginLayout = computeLayout(device, 'bvh.margin', ['uniform', 'read', 'read', 'rw']);
+  const marginLayout = computeLayout(device, 'bvh.margin', ['uniform', 'rw', 'read', 'rw']);
   const boxLayout = computeLayout(device, 'bvh.boxes', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'rw', 'rw']);
   const boundsLayout = computeLayout(device, 'bvh.bounds', ['uniform', 'read', 'rw', 'rw']);
   const keysLayout = computeLayout(device, 'bvh.keys', ['uniform', 'read', 'read', 'rw', 'rw']);

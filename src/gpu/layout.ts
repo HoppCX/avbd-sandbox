@@ -47,7 +47,7 @@ export const PARAMS = {
   grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, adjExcludeOffsets: 39, grabTarget: 40, adjExcludeEntries: 43, contactAlpha: 44,
   grabTurnX: 45, grabTurnY: 46, grabTurnZ: 47,
 } as const;
-export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yq: 12, inertia: 16, radius: 19, flags: 20 } as const;
+export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yr: 12, inertia: 16, radius: 19, flags: 20 } as const;
 export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
 export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
 export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
@@ -109,7 +109,6 @@ export function packBody(w: Words, at: number, b: BodyDesc, radius: number): voi
   const dynamic = b.motion === 'dynamic';
   packPose(w.f, at + BODY.x0p, b.pos, b.rot);
   w.f[at + BODY.mass] = dynamic ? b.mass : 0;
-  packPose(w.f, at + BODY.yp, b.pos, b.rot);
   w.f[at + BODY.gravityScale] = b.gravityScale;
   w.f.set(dynamic ? b.inertia : [0, 0, 0], at + BODY.inertia);
   w.f[at + BODY.radius] = radius;

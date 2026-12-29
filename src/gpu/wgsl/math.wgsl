@@ -28,15 +28,12 @@ fn qdiff(a: vec4f, b: vec4f) -> vec3f {
   let d = qmul(a, qconj(b));
   return select(2.0, -2.0, d.w < 0.0) * d.xyz;
 }
-/// Eq. 21, angular part.
-fn qadd(q: vec4f, dw: vec3f) -> vec4f {
-  return normalize(q + 0.5 * qmul(vec4f(dw, 0.0), q));
-}
-/// Exact rotation vector of a * b^-1 (shortest arc). qdiff is 2 sin(t/2) instead of t, which drains spin from fast rotors.
+/// Rotation vector r of a step, with q = qexp(before, r). A quaternion and its negative are the same pose, but not the same way there: no sign is
+/// dropped, so that turns up to nearly 2 pi can be told apart.
 /// WGSL guarantees only 4096 ulp for atan2 and 2^-11 for sin, so the usual range has its own series: t = 4 atan(tan(t/4)).
-fn qlog(a: vec4f, b: vec4f) -> vec3f {
-  let d = qmul(a, qconj(b));
-  let v = select(d.xyz, -d.xyz, d.w < 0.0) / (1.0 + abs(d.w));
+fn turnSince(before: vec4f, q: vec4f) -> vec3f {
+  let d = qmul(q, qconj(before));
+  let v = d.xyz / max(1.0 + d.w, 1e-6);
   let t = dot(v, v);
   if (t < 0.16) {
     return v * (4.0 + t * (-4.0 / 3.0 + t * (4.0 / 5.0 + t * (-4.0 / 7.0 + t * (4.0 / 9.0 + t * (-4.0 / 11.0 + t * (4.0 / 13.0)))))));

@@ -21,13 +21,11 @@ const reference = (scene: RigScene): CpuWorld => new CpuWorld({
 /** Relative difference, for numbers that are never meant to be zero. */
 const same = (gpu: number, cpu: number, what: string, within = 0.01): void => expect(Math.abs(gpu / cpu - 1), `${what}: ${gpu} on the GPU, ${cpu} on the CPU`).toBeLessThan(within);
 
-async function follow(joints: Partial<JointDesc>, params: Partial<SolverParams>): Promise<void> {
-  // The anchors start together. Closing a gap in one step takes a large rotation, which the two solvers measure differently: Eq. 20 on
-  // the CPU, the exact logarithm on the GPU.
+async function follow(joints: Partial<JointDesc>, params: Partial<SolverParams>, gap: Vec3 = [0, 0, 0]): Promise<void> {
   const anchorA: Vec3 = [0, 0.1, 0], anchorB: Vec3 = [-0.1, 0.3, 0.05], rot = fromEuler(0.4, 0.3, -0.5);
   const arm = rotate(rot, anchorB);
   const scene: RigScene = {
-    bodies: [fixed(), body({ pos: [anchorA[0] - arm[0], anchorA[1] - arm[1], anchorA[2] - arm[2]], rot, angVel: [2, -1, 3], mass: 5, inertia: boxInertia(5, [0.1, 0.3, 0.2]) })],
+    bodies: [fixed(), body({ pos: [anchorA[0] - arm[0] + gap[0], anchorA[1] - arm[1] + gap[1], anchorA[2] - arm[2] + gap[2]], rot, angVel: [2, -1, 3], mass: 5, inertia: boxInertia(5, [0.1, 0.3, 0.2]) })],
     joints: [joint(0, 1, { anchorA, anchorB, ...joints })],
     params: { angularDamping: 0, iterations: 6, ...params },
   };
@@ -61,6 +59,8 @@ async function follow(joints: Partial<JointDesc>, params: Partial<SolverParams>)
 test('ball joint, one step per frame', () => follow({ angular: { type: 'free' } }, {}));
 test('ball joint, substeps', () => follow({ angular: { type: 'free' } }, { substeps: 4, iterations: 3 }));
 test('ball joint, alpha 0', () => follow({ angular: { type: 'free' } }, { alpha: 0 }));
+// Repaired at 5 m/s and no faster.
+test('ball joint, 0.4 m apart', () => follow({ angular: { type: 'free' } }, {}, [0.3, 0.2, -0.17]));
 test('cone joint', () => follow({ angular: { type: 'cone', swing: 0.3, twist: [-0.2, 0.2] } }, {}));
 test('fixed joint', () => follow({ angular: { type: 'fixed' } }, {}));
 test('slider', () => follow({ angular: { type: 'fixed' }, linear: [false, true, true] }, {}));

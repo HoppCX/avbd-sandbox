@@ -136,15 +136,16 @@ fn jointForce(j: Joint, f: JointFrame, alpha: f32, approachLin: f32, approachAng
   let lamAng = hardAng * j.lamAng.xyz;
   let c0Lin = hardLin * j.c0Lin.xyz;
   let c0Ang = hardAng * j.c0Ang.xyz;
+  let alphaLin = gentleAlpha(alpha, length(c0Lin), LINK_REPAIR_MAX);
 
   for (var i = 0u; i < 3u; i++) {
     if ((j.flags & (JF_LIN_X << i)) != 0u) {
-      setLinear(&out, i, hardRow(f.linear[i] - alpha * c0Lin[i], j.kLin[i], lamLin[i]));
+      setLinear(&out, i, hardRow(f.linear[i] - alphaLin * c0Lin[i], j.kLin[i], lamLin[i]));
     }
   }
   if ((j.flags & (JF_LIN_X | JF_SLIDER_LIMIT)) == JF_SLIDER_LIMIT) {
     // Travel is the position of B along A's x axis, the negative of a_x . (pA - pB).
-    setLinear(&out, 0u, rangeRow(f.linear.x, -j.limits.w, -j.limits.z, c0Lin.x, alpha, j.kLin.x, lamLin.x, approachLin));
+    setLinear(&out, 0u, rangeRow(f.linear.x, -j.limits.w, -j.limits.z, c0Lin.x, alphaLin, j.kLin.x, lamLin.x, approachLin));
   }
 
   let mode = (j.flags >> JF_ANG_SHIFT) & 3u;

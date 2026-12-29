@@ -18,7 +18,7 @@ is named, by running it. Formulas are in [ARCHITECTURE.md](ARCHITECTURE.md), the
 | 14 | hard force: clamp(k C + lambda) | `addJoint`, `addManifold` | `jointForce`, `contactForce` | same; friction bound, see 4 |
 | 16 | soft force: k C | same functions | same functions | same |
 | 18 | H += k J^T J + G', all rows | `addRow`, `addArmStiffness` | `addPoint`, `leverStiffness` | open rows, see 3; friction, see 4 |
-| 20 | x <- x + H^-1 f | `solveLdlt` | `solve6.wgsl` | same; the CPU skips a body with a pivot <= 0, the GPU floors it |
+| 20 | x <- x + H^-1 f | `solveLdlt` | `solve6.wgsl` | same, in the rotation vector of the step, see 1; the CPU skips a body with a pivot <= 0, the GPU floors it |
 | 22-24 | double buffering | not needed, one body at a time | in place per colour; copy for the Jacobi bucket only | same result, see 6 |
 | 28 | lambda <- clamp(k C + lambda) | `dual` | `dual_links`, `dual_contacts` | same |
 | 29-31 | k += beta abs(C) only strictly inside the bounds | `ramp` | `rampHard` | same, times the unit S |
@@ -37,23 +37,24 @@ k is updated after every iteration, the last one included, and carried to the ne
 | 10 | first step: k = k_start, lambda = 0 | k = kStart S. The paper does not state k_start |
 | 11, 13 | lambda <- k C + lambda; the primal step already uses the updated value | same. The strength of a breakable link is a bound too, see 12 |
 | 12, 16 | ramp, bounded by k* | same, k in units of S |
-| 14 | rescaled stiffness of a clamped row, in H only | optional (`stiffnessRescaling`). By default H ignores the clamp, the simple choice of Sec. 3.2 |
+| 14 | rescaled stiffness of a clamped row, in H only | optional (`stiffnessRescaling`), except for friction, see 4. By default H ignores the clamp, the simple choice of Sec. 3.2 |
 | 15 | contact rows, Coulomb cone | same with rows ordered n, t, b. n points from A to B, C_n > 0 is penetration, lambda_n >= 0. The cone is a circle |
 | 17 | H = k J^T J + G | same |
 | Sec. 3.5 | G replaced by the diagonal of its column norms, LDL^T | same, except that springs on the CPU use the diagonal of G (down to 0.68 of the norm) |
 | 18 | C = C* - alpha C*(x^t) | same for equalities. One-sided rows, see 5 |
 | 19 | warm start | see 2 |
-| 20 | rotational difference 2 (q_i q_j^-1)_v | CPU same inside the iterations. **GPU: exact logarithm** |
-| 21 | q <- normalize(q + 1/2 (0, dw) q) | same |
+| 20 | rotational difference 2 (q_i q_j^-1)_v | the exact rotation vector for the motion of a step, see 1; same for the errors of joints |
+| 21 | q <- normalize(q + 1/2 (0, dw) q) | q = exp(r) q^t, see 1 |
 
-Jacobians and geometric stiffness of the CPU code are checked against finite differences through Eq. 20 and 21 in `tests/unit/jacobians.test.ts`, near
+Jacobians and geometric stiffness of the CPU code are checked against finite differences in `tests/unit/jacobians.test.ts`, near
 0 and pi of swing, at the twist wrap and on both covers of the quaternion. Two rows are exact only at zero error: welds and hinge alignment
 use the Jacobian of the closed joint, which is off by at most half the remaining rotation.
 
 ## Deliberate deviations
 
-1. **Rotation.** The inertial target and the final angular velocity use the exact exponential and logarithm, and free bodies take an implicit
-   gyroscopic step. The first-order forms lose 0.35% of the spin per step at 10 rad/s.
+1. **Rotation.** Where Eq. 20 and 21 compare and update quaternions to first order, we solve for the rotation vector r of the step, q = exp(r) q^t, with
+   the inertia of x^t. Both agree for small turns. For large ones the first-order forms lose spin (0.35% per step at 10 rad/s) and let hard
+   impacts create energy, up to 99 times what there was. r is held within 1 rad of the free turn. Free bodies take an implicit gyroscopic step.
 2. **Units of k.** k_start and beta multiply S = effective mass / h^2. The start of a step adds a share for what the row has to hold: for contacts the
    load of the last step, for joints, ropes and rods the mass that hangs on them, found from the links and corrected by a slow mean of their
    force. What gamma carries over is capped. None of this is in the paper, whose k_start is one number for the scene. A joint with three hard linear
@@ -62,9 +63,11 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
    bodies that separate (0.018 m/s at 10 iterations, 0.068 at 4).
 4. **Friction.** While sliding, H gets the secant stiffness mu lambda_n / |C_tb| instead of k_t. With k_t a block on a slope slides 11% short of the
    discrete solution after 10 iterations. The primal cone uses lambda_n of the last dual update, except with Eq. 14. Static or dynamic friction is decided once per step, by the
-   last dual update; the paper switches immediately. This costs one step at mu_s when a block starts to slide.
+   last dual update; the paper switches immediately. This costs one step at mu_s when a block starts to slide. Eq. 14 itself is not used for
+   friction: it accelerated sliding bodies without bound.
 5. **Regularisation.** Contacts regularise errors down to minus the slop band, real gaps never; limits and ropes only their violated part; motors not at all.
-   alpha is 0.95 for joints, ropes and rods as in Table 2, and 0.99 for contacts, but 0.95 again for the part of a penetration beyond 10 mm.
+   alpha is 0.95 for joints, ropes and rods as in Table 2, and 0.99 for contacts, but 0.95 again for the part of a penetration beyond 10 mm. No error is
+   repaired faster than at 1 m/s (contacts) or 5 m/s (links).
 6. **Colouring.** Priority is a hash of the body index. What is left in conflict goes to one bucket solved by Jacobi with double buffering.
 7. **Static friction anchor.** The accumulated slip is carried as a vector with fresh arms. Fixed body-local anchors made a rolling ball climb its
    own contact point.
@@ -74,6 +77,8 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
 11. **VBD mode** is our own baseline: fixed k, lambda = 0, alpha = 0.
 12. **Breaking.** The paper only speaks of a "maximum force threshold" (Fig. 13). Here that force also bounds the multiplier in the step in which it breaks, for the
     vector as a whole and with a stiffness reduced to match. There is a second limit for the torque.
+13. **Contacts of fast bodies** are found where the two will meet within the step and carried back to x^t by the linear law of the constraint. The paper finds all
+    contacts at the start of the step.
 
 ## Where CPU and GPU differ
 
@@ -82,7 +87,6 @@ differences were found by reading and are not covered by it:
 
 | | CPU | GPU |
 | --- | --- | --- |
-| rotation since x^t and to the inertial target | Eq. 20 | exact logarithm; 1.6 mm apart after a step that closes a large gap |
 | twist gradient near opposite axes | divisor at least 0.05 | at least 0.1 |
 | geometric stiffness of hinge alignment | none | included |
 | limits with two ends | end chosen at x^t | chosen in every iteration |

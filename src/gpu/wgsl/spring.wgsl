@@ -35,12 +35,13 @@ fn springForce(s: Spring, pA: vec3f, qA: vec4f, pB: vec3f, qB: vec4f, alpha: f32
     f.k = s.k + damp;
     f.free = true;
   } else {
+    let gentle = gentleAlpha(alpha, select(s.c0, max(s.c0, 0.0), mode == SF_ROPE), LINK_REPAIR_MAX);
     var r: Row;
     if (mode == SF_ROPE) {
       let approach = dot(f.n, (aheadA.p + cross(aheadA.w, f.rA)) - (aheadB.p + cross(aheadB.w, f.rB)));
-      r = rangeRow(error, UNBOUNDED, 0.0, s.c0, alpha, s.k, s.lambda, approach);
+      r = rangeRow(error, UNBOUNDED, 0.0, s.c0, gentle, s.k, s.lambda, approach);
     } else {
-      r = hardRow(error - alpha * s.c0, s.k, s.lambda);
+      r = hardRow(error - gentle * s.c0, s.k, s.lambda);
     }
     f.c = r.c; f.lambda = r.lambda; f.k = r.k; f.free = r.free;
   }

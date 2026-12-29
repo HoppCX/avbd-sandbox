@@ -38,6 +38,19 @@ fn largest(a: vec3f, b: vec3f, edges: mat3x3f) -> Axis {
   return best;
 }
 
+/// Unit vector along a separating axis, from A to B. `d` leads from the centre of A to that of B.
+fn axisOf(code: u32, d: vec3f, axesA: mat3x3f, axesB: mat3x3f) -> vec3f {
+  var n: vec3f;
+  if (code < 3u) {
+    n = axesA[code];
+  } else if (code < 6u) {
+    n = axesB[code - 3u];
+  } else {
+    n = normalize(cross(axesA[(code - 6u) / 3u], axesB[(code - 6u) % 3u]));
+  }
+  return select(-n, n, dot(n, d) >= 0.0);
+}
+
 /// One box seen from the frame of another.
 struct View {
   centre: vec3f,           // of the incident box
@@ -173,43 +186,59 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let bodyB = colliders[b].body;
   let boundA = colliders[a].half.w;
   let boundB = colliders[b].half.w;
-  let pair = makePair(a, b, bodyA, bodyB, colliders[a].friction, colliders[b].friction, min(boundA, boundB));
-  let qA = poses[bodyA].q;
-  let qB = poses[bodyB].q;
-  let centreA = qrot(qA, colliders[a].lp.xyz);
-  let centreB = pair.toB + qrot(qB, colliders[b].lp.xyz);
-  let d = centreB - centreA;
+  var pair = makePair(a, b, bodyA, bodyB, colliders[a].friction, colliders[b].friction, min(boundA, boundB));
   let reach = boundA + boundB + pair.margin;
-  if (dot(d, d) > reach * reach) { return; }
-
-  let axesA = qmat(qmul(qA, colliders[a].lq));
-  let axesB = qmat(qmul(qB, colliders[b].lq));
   let hA = colliders[a].half.xyz;
   let hB = colliders[b].half.xyz;
-  // B seen from A: centre and axes.
-  let r = transpose(axesA) * axesB;
-  let absR = mat3x3f(abs(r[0]), abs(r[1]), abs(r[2]));
-  let tA = d * axesA;
-  let faceA = abs(tA) - (hA + absR * hB);
-  if (max(faceA.x, max(faceA.y, faceA.z)) > pair.margin) { return; }
-  let tB = d * axesB;
-  let faceB = abs(tB) - (hB + hA * absR);
-  if (max(faceB.x, max(faceB.y, faceB.z)) > pair.margin) { return; }
+  let thinnest = min(min(hA.x, min(hA.y, hA.z)), min(hB.x, min(hB.y, hB.z)));
+  let hair = vec3f(1e-4 * thinnest);      // enough to break ties between a face and an edge axis that coincides with it
 
-  // Edge axes a_i x b_j, three values of i at a time. With c = b_j in A's frame, e_i x c has the components (0, -c_z, c_y) and
-  // its cyclic shifts.
+  var centreA: vec3f;
+  var centreB: vec3f;
+  var axesA: mat3x3f;
+  var axesB: mat3x3f;
+  var r: mat3x3f;          // B seen from A: axes and centre
+  var tA: vec3f;
+  var tB: vec3f;
+  var faceA: vec3f;
+  var faceB: vec3f;
   var edges: mat3x3f;
-  for (var j = 0u; j < 3u; j++) {
-    let c = r[j];
-    let ac = absR[j];
-    let j1 = (j + 1u) % 3u;
-    let j2 = (j + 2u) % 3u;
-    let extent = hA.yzx * ac.zxy + hA.zxy * ac.yzx + hB[j1] * absR[j2] + hB[j2] * absR[j1];
-    let length2 = c.yzx * c.yzx + c.zxy * c.zxy;
-    let separation = (abs(cross(c, tA)) - extent) * inverseSqrt(max(length2, vec3f(PARALLEL)));
-    let usable = select(vec3f(-1e30), separation, length2 > vec3f(PARALLEL));
-    if (max(usable.x, max(usable.y, usable.z)) > pair.margin) { return; }
-    edges[j] = usable;
+  var least: Axis;
+  for (var look = 0u; look <= MEETING_PASSES; look++) {
+    let qA = turnedAt(bodyA, pair.when);
+    let qB = turnedAt(bodyB, pair.when);
+    centreA = qrot(qA, colliders[a].lp.xyz);
+    centreB = pair.toB + qrot(qB, colliders[b].lp.xyz);
+    let d = centreB - centreA;
+    if (dot(d, d) > reach * reach) { return; }
+
+    axesA = qmat(qmul(qA, colliders[a].lq));
+    axesB = qmat(qmul(qB, colliders[b].lq));
+    r = transpose(axesA) * axesB;
+    let absR = mat3x3f(abs(r[0]), abs(r[1]), abs(r[2]));
+    tA = d * axesA;
+    faceA = abs(tA) - (hA + absR * hB);
+    if (max(faceA.x, max(faceA.y, faceA.z)) > pair.margin) { return; }
+    tB = d * axesB;
+    faceB = abs(tB) - (hB + hA * absR);
+    if (max(faceB.x, max(faceB.y, faceB.z)) > pair.margin) { return; }
+
+    // Edge axes a_i x b_j, three values of i at a time. With c = b_j in A's frame, e_i x c has the components (0, -c_z, c_y) and
+    // its cyclic shifts.
+    for (var j = 0u; j < 3u; j++) {
+      let c = r[j];
+      let ac = absR[j];
+      let j1 = (j + 1u) % 3u;
+      let j2 = (j + 2u) % 3u;
+      let extent = hA.yzx * ac.zxy + hA.zxy * ac.yzx + hB[j1] * absR[j2] + hB[j2] * absR[j1];
+      let length2 = c.yzx * c.yzx + c.zxy * c.zxy;
+      let separation = (abs(cross(c, tA)) - extent) * inverseSqrt(max(length2, vec3f(PARALLEL)));
+      let usable = select(vec3f(-1e30), separation, length2 > vec3f(PARALLEL));
+      if (max(usable.x, max(usable.y, usable.z)) > pair.margin) { return; }
+      edges[j] = usable;
+    }
+    least = largest(faceA, faceB, edges - mat3x3f(hair, hair, hair));
+    if (look == MEETING_PASSES || !moveOn(&pair, least.separation, axisOf(least.code, d, axesA, axesB))) { break; }
   }
 
   let old = findPrevious(a, b);
@@ -221,10 +250,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   // Axes that are nearly as good as the best one are interchangeable, but switching between them moves every contact point.
   // Prefer faces to edges, A to B, and last step's choice to all others.
-  let thinnest = min(min(hA.x, min(hA.y, hA.z)), min(hB.x, min(hB.y, hB.z)));
   let tolerance = 0.01 * min(thinnest, 0.2) + 0.1 * params.contactSlop; // at most about 2 mm
-  let hair = vec3f(1e-4 * thinnest);      // enough to break ties between a face and an edge axis that coincides with it
-  let least = largest(faceA, faceB, edges - mat3x3f(hair, hair, hair));
   var chosen = largest(
     faceA + favour(0u, oldAxis, tolerance),
     faceB - 0.5 * tolerance + favour(3u, oldAxis, tolerance),

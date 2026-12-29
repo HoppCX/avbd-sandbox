@@ -47,7 +47,7 @@ export class InitPass {
     return new InitPass(
       buffers,
       {
-        bodies: kernel(device, { label: 'init.bodies', code: wgsl('init'), layouts: [bodyLayout] }),
+        bodies: kernel(device, { label: 'init.bodies', code: wgsl('init'), layouts: [bodyLayout], defines }),
         contacts: kernel(device, { label: 'init.contacts', code: wgsl('init_contacts'), layouts: [contactLayout], defines }),
         joints: link('initJoints'), springs: link('initSprings'), tets: link('initTets'),
       },

@@ -8,7 +8,7 @@ import { DEFAULT_PARAMS, NUMERICS } from '../sim/defaults.ts';
 import { Bodies, DYNAMIC, KINEMATIC, PARTICLE } from './bodies.ts';
 import { C0, CONTACT_STRIDE, ContactSystem, ERR, KN, KT, LAMBDA, RA, RB, STICK, type Manifold } from './contacts.ts';
 import { gyroscopicStep } from './gyro.ts';
-import { realArray, solveLdlt, type Precision, type RealArray } from './linalg.ts';
+import { changeTurn, leftJacobian, realArray, solveLdlt, type Precision, type RealArray } from './linalg.ts';
 
 /**
  * Seven rows per joint: 0..2 linear, 3..5 angular, 6 the hinge motor. The linear rows lie along the axes of A's frame, except in a joint
@@ -40,6 +40,8 @@ class JointState {
   mass = 0;
   meanForce = 0;
   meanTorque = 0;
+  /** Length of the linear error at x^t, m. */
+  apart = 0;
   motorSpeed = 0;
   /** Hinge angle at x^t. */
   phi0 = 0;
@@ -195,8 +197,11 @@ export class CpuWorld {
 
   /** Inertial target y (Eq. 2). */
   private readonly yx: RealArray;
-  private readonly yq: RealArray;
-  /** x - x^t in the sense of Eq. 20, refreshed whenever a body moves. */
+  private readonly yr: RealArray;
+  /**
+   * x - x^t, refreshed whenever a body moves. The turn is the rotation vector r with q = exp(r) q^t: the unknown of the solve, of which q is a
+   * consequence. See docs/ARCHITECTURE.md, "Rotations".
+   */
   private readonly dx: RealArray;
   private readonly dr: RealArray;
 
@@ -204,6 +209,8 @@ export class CpuWorld {
   private readonly f: RealArray;
   /** The step (dx, dw) that would take the body being solved to its inertial target. */
   private readonly toTarget = new Float64Array(6);
+  /** Turn of the body in the world per change of dr. */
+  private readonly turnJacobian = new Float64Array(9);
   private readonly spin = new Float64Array(3);
   private readonly diff = new Float64Array(3);
 
@@ -251,10 +258,10 @@ export class CpuWorld {
     this.colored = options.order === 'color';
     this.stiffnessUnit = options.stiffnessUnit ?? null;
     this.bodies = new Bodies(scene, precision);
-    this.contacts = new ContactSystem(scene, this.bodies, precision);
+    this.contacts = new ContactSystem(scene, this.bodies, precision, true);
     const n = this.bodies.count;
     this.yx = realArray(precision, 3 * n);
-    this.yq = realArray(precision, 4 * n);
+    this.yr = realArray(precision, 3 * n);
     this.dx = realArray(precision, 3 * n);
     this.dr = realArray(precision, 3 * n);
     this.H = realArray(precision, 36);
@@ -407,7 +414,8 @@ export class CpuWorld {
     if (this.colored) this.colorBodies();
 
     this.alpha = p.postStabilize ? 1 : p.alpha;
-    this.contactAlpha = p.postStabilize ? 1 : p.contactAlpha;
+    // Not quite 0: bodies that start inside each other are never to be thrown apart, see gentleAlpha.
+    this.contactAlpha = p.postStabilize ? 1 : Math.max(p.contactAlpha, 1e-6);
     this.bodies.xt.set(this.bodies.x);
     this.bodies.qt.set(this.bodies.q);
     this.beginConstraints();
@@ -477,8 +485,8 @@ export class CpuWorld {
 
   /** Inertial target, adaptive initial guess (VBD, Eq. 17) and kinematic motion. Algorithm 1, lines 3 and 4. */
   private beginBodies(): void {
-    const { bodies, yx, yq, h, spin } = this;
-    const { x, q, xt, v, w, vPrev, inertia, flags, gravityScale } = bodies;
+    const { bodies, yx, yr, dr, h, spin } = this;
+    const { x, xt, v, w, vPrev, inertia, flags, gravityScale } = bodies;
     const [gx, gy, gz] = this.params.gravity;
     const g2 = gx * gx + gy * gy + gz * gz;
     for (let i = 0; i < bodies.count; i++) {
@@ -503,14 +511,14 @@ export class CpuWorld {
           this.toBody(i, w[o], w[o + 1], w[o + 2]);
           gyroscopicStep(inertia[o], inertia[o + 1], inertia[o + 2], h, spin);
           this.toWorld(i, spin[0], spin[1], spin[2]);
-          this.turn(i, spin[0] * h, spin[1] * h, spin[2] * h);
-          for (let k = 0; k < 4; k++) yq[4 * i + k] = q[4 * i + k];
+          const kept = Math.min(1, NUMERICS.freeTurnMax / Math.max(h * Math.hypot(spin[0], spin[1], spin[2]), 1e-20));
+          for (let k = 0; k < 3; k++) yr[o + k] = dr[o + k] = spin[k] * h * kept;
         }
       } else if (flags[i] & KINEMATIC) {
         x[o] = xt[o] + h * v[o];
         x[o + 1] = xt[o + 1] + h * v[o + 1];
         x[o + 2] = xt[o + 2] + h * v[o + 2];
-        this.turn(i, w[o] * h, w[o + 1] * h, w[o + 2] * h);
+        for (let k = 0; k < 3; k++) dr[o + k] = w[o + k] * h;
       }
       this.refresh(i);
     }
@@ -617,6 +625,12 @@ export class CpuWorld {
         this.rowC[4] *= over;
         this.rowC[5] *= over;
       }
+      let apart = 0;
+      for (let r = 0; r < 3; r++) {
+        const c0 = this.rowC[r] - j.offset[r];
+        if (this.rowOn[r] && !(j.lo[r] === 0 && c0 < 0) && !(j.hi[r] === 0 && c0 > 0)) apart += c0 * c0;
+      }
+      j.apart = Math.sqrt(apart);
       const l = j.lambda;
       const force = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
       const hard = j.desc.linearStiffness === Infinity;
@@ -703,26 +717,53 @@ export class CpuWorld {
     for (const i of this.order) this.solveBody(i);
   }
 
-  /** One block: assemble Eq. 5 and 6 for body i and solve Eq. 4. */
+  /**
+   * One block: assemble Eq. 5 and 6 for body i and solve Eq. 4. Links are functions of the pose, so their rows come first, in terms of a small
+   * turn of the body where it is now. They are then expressed through the rotation vector dr, in which inertia is quadratic and contacts are linear.
+   */
   private solveBody(i: number): void {
-    const { bodies, f, H, h, yx, yq, toTarget } = this;
-    const { x, q, mass, inertia, flags } = bodies;
+    const { bodies, f, H, h, yx, yr, dr, toTarget } = this;
+    const { x, qt, mass, inertia, flags } = bodies;
     const o = 3 * i;
     const rigid = !(flags[i] & PARTICLE);
     H.fill(0);
     f.fill(0);
+    toTarget[0] = yx[o] - x[o];
+    toTarget[1] = yx[o + 1] - x[o + 1];
+    toTarget[2] = yx[o + 2] - x[o + 2];
+    const d0 = rigid ? yr[o] - dr[o] : 0;
+    const d1 = rigid ? yr[o + 1] - dr[o + 1] : 0;
+    const d2 = rigid ? yr[o + 2] - dr[o + 2] : 0;
+
+    const linked = this.fixedStart[i + 1] > this.fixedStart[i] || this.grabbed?.body === i;
+    if (linked) {
+      const J = this.turnJacobian;
+      if (rigid) leftJacobian(dr[o], dr[o + 1], dr[o + 2], J);
+      for (let k = 0; k < 3; k++) toTarget[3 + k] = J[3 * k] * d0 + J[3 * k + 1] * d1 + J[3 * k + 2] * d2;
+      for (let k = this.fixedStart[i]; k < this.fixedStart[i + 1]; k++) {
+        const item = this.fixedItems[k];
+        const index = Math.floor(item / TAG);
+        const tag = item % TAG;
+        if (tag === ADJ_JOINT) this.addJoint(this.joints[index], i, rigid);
+        else if (tag === ADJ_SPRING) this.addSpring(this.springs[index], i, rigid);
+        else this.addTet(this.tets[index], i);
+      }
+      if (this.grabbed?.body === i) this.addGrab(this.grabbed, rigid);
+      if (rigid) changeTurn(H, f, J);
+    }
+
     const inv = 1 / (h * h);
     const m = mass[i] * inv;
-    H[0] = H[7] = H[14] = m;
-    f[0] = -m * (x[o] - yx[o]);
-    f[1] = -m * (x[o + 1] - yx[o + 1]);
-    f[2] = -m * (x[o + 2] - yx[o + 2]);
+    H[0] += m;
+    H[7] += m;
+    H[14] += m;
+    for (let k = 0; k < 3; k++) f[k] += m * toTarget[k];
     if (rigid) {
-      // R I R^T / h^2 with the current rotation.
-      const qx = q[4 * i];
-      const qy = q[4 * i + 1];
-      const qz = q[4 * i + 2];
-      const qw = q[4 * i + 3];
+      // R I R^T / h^2 at x^t. A turn leaves the inertia about its own axis alone, so 1/2 dr I dr / h^2 is exactly the kinetic energy of the step.
+      const qx = qt[4 * i];
+      const qy = qt[4 * i + 1];
+      const qz = qt[4 * i + 2];
+      const qw = qt[4 * i + 3];
       const jx = inertia[o] * inv;
       const jy = inertia[o + 1] * inv;
       const jz = inertia[o + 2] * inv;
@@ -741,46 +782,54 @@ export class CpuWorld {
       const i20 = jx * r20 * r00 + jy * r21 * r01 + jz * r22 * r02;
       const i21 = jx * r20 * r10 + jy * r21 * r11 + jz * r22 * r12;
       const i22 = jx * r20 * r20 + jy * r21 * r21 + jz * r22 * r22;
-      H[21] = i00;
-      H[27] = i10;
-      H[28] = i11;
-      H[33] = i20;
-      H[34] = i21;
-      H[35] = i22;
-      const d = this.diff;
-      rotationBetween(q, yq, 4 * i, d);
-      f[3] = -(i00 * d[0] + i10 * d[1] + i20 * d[2]);
-      f[4] = -(i10 * d[0] + i11 * d[1] + i21 * d[2]);
-      f[5] = -(i20 * d[0] + i21 * d[1] + i22 * d[2]);
-      toTarget[3] = -d[0];
-      toTarget[4] = -d[1];
-      toTarget[5] = -d[2];
-    } else toTarget.fill(0);
-    toTarget[0] = yx[o] - x[o];
-    toTarget[1] = yx[o + 1] - x[o + 1];
-    toTarget[2] = yx[o + 2] - x[o + 2];
-
+      H[21] += i00;
+      H[27] += i10;
+      H[28] += i11;
+      H[33] += i20;
+      H[34] += i21;
+      H[35] += i22;
+      f[3] += i00 * d0 + i10 * d1 + i20 * d2;
+      f[4] += i10 * d0 + i11 * d1 + i21 * d2;
+      f[5] += i20 * d0 + i21 * d1 + i22 * d2;
+    }
+    toTarget[3] = d0;
+    toTarget[4] = d1;
+    toTarget[5] = d2;
     const { manifolds } = this.contacts;
     for (let k = this.touchStart[i]; k < this.touchStart[i + 1]; k++) this.addManifold(manifolds[this.touchItems[k]], i, rigid);
-    for (let k = this.fixedStart[i]; k < this.fixedStart[i + 1]; k++) {
-      const item = this.fixedItems[k];
-      const index = Math.floor(item / TAG);
-      const tag = item % TAG;
-      if (tag === ADJ_JOINT) this.addJoint(this.joints[index], i, rigid);
-      else if (tag === ADJ_SPRING) this.addSpring(this.springs[index], i, rigid);
-      else this.addTet(this.tets[index], i);
-    }
-    if (this.grabbed?.body === i) this.addGrab(this.grabbed, rigid);
 
     if (!solveLdlt(H, 6, rigid ? 6 : 3, f)) return;
-    x[o] += f[0];
-    x[o + 1] += f[1];
-    x[o + 2] += f[2];
     if (rigid) {
-      // Eq. 21: q + 1/2 (0, dw) q is the product of (dw / 2, 1) with q.
-      premultiply(0.5 * f[3], 0.5 * f[4], 0.5 * f[5], 1, q, 4 * i, q);
+      for (let k = 0; k < 3; k++) dr[o + k] += f[3 + k];
+      if (this.holdTurn(o)) {
+        // The best translation for the turn that is left. The factors of H, which begin with the translation, tell how it follows.
+        const { diff } = this;
+        for (let r = 2; r >= 0; r--) {
+          let sum = 0;
+          for (let k = 0; k < 3; k++) sum -= H[6 * (3 + k) + r] * diff[k];
+          for (let k = r + 1; k < 3; k++) sum -= H[6 * k + r] * f[3 + k];
+          f[3 + r] = sum; // the turn has been read, its place is free
+          f[r] += sum;
+        }
+      }
     }
+    for (let k = 0; k < 3; k++) x[o + k] += f[k];
     this.refresh(i);
+  }
+
+  /**
+   * Keeps dr within `turnMax` of the free turn of the step, and writes to `diff` what that took. Constraints may stop this turn anywhere on its
+   * way, the segment [0, yr], but not lead further off it. The set is convex and holds both ends, so staying in it can only take energy away.
+   */
+  private holdTurn(o: number): boolean {
+    const { yr, dr, diff } = this;
+    const free = yr[o] * yr[o] + yr[o + 1] * yr[o + 1] + yr[o + 2] * yr[o + 2];
+    const s = free > 0 ? clamp((dr[o] * yr[o] + dr[o + 1] * yr[o + 1] + dr[o + 2] * yr[o + 2]) / free, 0, 1) : 0;
+    for (let k = 0; k < 3; k++) diff[k] = dr[o + k] - s * yr[o + k];
+    const back = NUMERICS.turnMax / Math.sqrt(diff[0] * diff[0] + diff[1] * diff[1] + diff[2] * diff[2]) - 1;
+    if (!(back < 0)) return false;
+    for (let k = 0; k < 3; k++) dr[o + k] += diff[k] *= back;
+    return true;
   }
 
   /** Adds one constraint row: force -force * J to f and k J^T J to H. */
@@ -822,8 +871,8 @@ export class CpuWorld {
     H[35] += rz * jrz;
   }
 
-  /** Regularised contact row values (Eq. 18 on the first-order expansion about x^t), into contactC. */
-  private evalContact(m: Manifold, o: number, alpha: number): void {
+  /** Contact row values on the first-order expansion about x^t, regularised (Eq. 18) with about `wanted`, into contactC. */
+  private evalContact(m: Manifold, o: number, wanted: number): void {
     const { dx, dr, contactC } = this;
     const { c, basis: e } = m;
     const a = 3 * m.bodyA;
@@ -841,10 +890,19 @@ export class CpuWorld {
     // Errors inside the slop band are regularised like penetration; only a real gap may close within one step. What an impact has left beyond
     // the depth of any contact at rest is repaired as fast as the errors of other constraints, within reason.
     const gap = c[o + C0];
+    const alpha = this.gentleAlpha(wanted, gap, NUMERICS.contactRepairMax);
     const extra = Math.min(NUMERICS.repairSpeed * this.h, (alpha - Math.min(alpha, this.alpha)) * Math.max(0, gap - NUMERICS.deepPenetration));
     contactC[0] = gap - alpha * Math.max(-this.params.contactSlop, gap) + extra + e[0] * ux + e[1] * uy + e[2] * uz;
     contactC[1] = (1 - alpha) * c[o + C0 + 1] + e[3] * ux + e[4] * uy + e[5] * uz;
     contactC[2] = (1 - alpha) * c[o + C0 + 2] + e[6] * ux + e[7] * uy + e[8] * uz;
+  }
+
+  /**
+   * alpha for an error so large that it is repaired at `most` m/s and no faster. 0 is taken at its word, as in Fig. 15: all of the error at once. So does plain
+   * VBD, and the second solve of post-stabilisation, which gives bodies no speed.
+   */
+  private gentleAlpha(alpha: number, error: number, most: number): number {
+    return alpha > 0 ? Math.max(alpha, 1 - (most * this.h) / Math.max(Math.abs(error), 1e-20)) : 0;
   }
 
   /**
@@ -886,8 +944,8 @@ export class CpuWorld {
       this.addRow(
         side * e[0], side * e[1], side * e[2], ry * e[2] - rz * e[1], rz * e[0] - rx * e[2], rx * e[1] - ry * e[0], normal, kn, rigid,
       );
-      // The cone uses the multiplier of the last dual update: with lambda_n+ the bound would jump inside a sweep. Not so with Eq. 14, which leaves a
-      // clamped row hardly any stiffness: friction that outlives the pressure would find nothing to stop it, and shoot light bodies away.
+      // The cone uses the multiplier of the last dual update: with lambda_n+ the bound would jump inside a sweep. Not so with Eq. 14: a
+      // normal row that has come loose is then hardly stiff, and friction that outlives the pressure would shoot light bodies away.
       const bound = (c[o + STICK] === 1 ? m.muS : m.muD) * (avbd && !rescale ? ln : normal);
       if (bound <= 0) continue;
       const lt0 = avbd ? c[o + LAMBDA + 1] : 0;
@@ -899,9 +957,9 @@ export class CpuWorld {
       if (size > bound) {
         lt *= bound / size;
         lb *= bound / size;
-        // Eq. 14 divides the change of the force by C. A sliding contact is better described by the whole force.
-        const slip = Math.sqrt(C[1] * C[1] + C[2] * C[2]);
-        kt = Math.min(kt, (rescale ? Math.sqrt((lt - lt0) ** 2 + (lb - lb0) ** 2) : bound) / slip);
+        // The secant stiffness of the whole force. Eq. 14 divides only the change of the force by C, which leaves a contact that keeps sliding
+        // without any stiffness, and its friction then overshoots and drives the body.
+        kt = Math.min(kt, bound / Math.sqrt(C[1] * C[1] + C[2] * C[2]));
       }
       this.addRow(
         side * e[3], side * e[4], side * e[5], ry * e[5] - rz * e[4], rz * e[3] - rx * e[5], rx * e[4] - ry * e[3], lt, kt, rigid,
@@ -1068,7 +1126,8 @@ export class CpuWorld {
     const { mode, breakForce } = s.desc;
     const error = this.evalSpring(s);
     const hard = mode !== 'spring' && params.method === 'avbd';
-    pull.C = hard ? error - this.alpha * (mode === 'rope' ? Math.max(0, s.c0) : s.c0) : error;
+    const old = mode === 'rope' ? Math.max(0, s.c0) : s.c0;
+    pull.C = hard ? error - this.gentleAlpha(this.alpha, old, NUMERICS.linkRepairMax) * old : error;
     // Implicit damper: c times the rate of extension since x^t. As a potential c / 2h (len - len^t)^2 it can only remove energy.
     const damp = mode === 'spring' ? s.desc.damping / h : 0;
     pull.raw = s.k * pull.C + (hard ? s.lambda : 0) + damp * (error - s.c0);
@@ -1219,7 +1278,7 @@ export class CpuWorld {
     if (!hard || r === MOTOR_ROW || this.params.method === 'vbd') return value;
     const c0 = j.c0[r];
     if ((j.lo[r] === 0 && c0 < 0) || (j.hi[r] === 0 && c0 > 0)) return value;
-    return value - this.alpha * c0;
+    return value - (r < 3 ? this.gentleAlpha(this.alpha, j.apart, NUMERICS.linkRepairMax) : this.alpha) * c0;
   }
 
   /** Eq. 12 and 16 in units of S per rampLength (1 m, or 1 rad for angular rows). */
@@ -1325,10 +1384,10 @@ export class CpuWorld {
   // -------------------------------------------------------------------------------------------------------------------
   // Finish
 
-  /** Line 37, using the exact rotation angle so that free spin keeps its speed. */
+  /** Line 37. The rotation vector is the turn of the step, however large, so free spin keeps its speed. */
   private finishVelocities(): void {
-    const { bodies, h, params: p, diff } = this;
-    const { x, xt, q, qt, v, w, vPrev, flags } = bodies;
+    const { bodies, h, dr, params: p } = this;
+    const { x, xt, v, w, vPrev } = bodies;
     const lin = 1 / (1 + p.linearDamping * h);
     const ang = 1 / (1 + p.angularDamping * h);
     for (const i of this.order) {
@@ -1336,13 +1395,8 @@ export class CpuWorld {
       for (let k = 0; k < 3; k++) {
         vPrev[o + k] = v[o + k];
         v[o + k] = ((x[o + k] - xt[o + k]) / h) * lin;
+        w[o + k] = (dr[o + k] / h) * ang;
       }
-      if (flags[i] & PARTICLE) continue;
-      const cosine = rotationBetween(q, qt, 4 * i, diff);
-      // diff = 2 sin(angle / 2) axis
-      const s = 0.5 * Math.hypot(diff[0], diff[1], diff[2]);
-      const scale = s > 1e-6 ? Math.atan2(s, cosine) / s : 1;
-      for (let k = 0; k < 3; k++) w[o + k] = ((diff[k] * scale) / h) * ang;
     }
   }
 
@@ -1558,26 +1612,16 @@ export class CpuWorld {
   // -------------------------------------------------------------------------------------------------------------------
   // Body helpers
 
-  /** Updates the cached displacement x - x^t (Eq. 20) of a body after it moved. */
+  /** Brings dx and the rotation up to date after x or dr of a body have changed. */
   private refresh(i: number): void {
     const { x, xt, q, qt } = this.bodies;
-    const { dx, dr, diff } = this;
+    const { dx, dr } = this;
     const o = 3 * i;
-    rotationBetween(q, qt, 4 * i, diff);
-    for (let k = 0; k < 3; k++) {
-      dx[o + k] = x[o + k] - xt[o + k];
-      dr[o + k] = diff[k];
-    }
-  }
-
-  /** Sets q_i = exp(r) q^t_i for the rotation vector r. */
-  private turn(i: number, rx: number, ry: number, rz: number): void {
-    const { q, qt } = this.bodies;
+    for (let k = 0; k < 3; k++) dx[o + k] = x[o + k] - xt[o + k];
+    const [rx, ry, rz] = [dr[o], dr[o + 1], dr[o + 2]];
     const angle = Math.sqrt(rx * rx + ry * ry + rz * rz);
     const s = angle > 1e-8 ? Math.sin(angle / 2) / angle : 0.5;
-    const c = Math.cos(angle / 2);
-    const o = 4 * i;
-    premultiply(rx * s, ry * s, rz * s, c, qt, o, q);
+    premultiply(rx * s, ry * s, rz * s, Math.cos(angle / 2), qt, 4 * i, q);
   }
 
   private toBody(i: number, x: number, y: number, z: number): void {

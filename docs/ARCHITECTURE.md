@@ -56,7 +56,8 @@ For each of `substeps`, with h = dt / substeps:
 lets the narrowphase rebuild body-local anchors for last step's contacts without storing them.
 
 `poses[i].p.w` carries the body's speculative margin for this substep. The AABB pass writes it, the narrowphase adds the two bodies'
-margins, and nothing after the narrowphase may read it.
+margins, and nothing after the narrowphase may read it. The same pass leaves h v and h w in `bodies[i].yp` and `yr`, by which the narrowphase
+finds out where two bodies will meet; step 5 replaces them with the inertial target.
 
 Suggested bindings that respect the limit of 8 storage buffers:
 
@@ -88,7 +89,7 @@ For body i: f = -M/h^2 (x - y), H = M/h^2, then for every constraint row r with 
     soft   f -= k C J                                 H += k J^T J + diag(|col(G)|)
 
 G is lambda+ d2C/dx2 (Eq. 17); it is replaced by the diagonal of its column norms (Sec. 3.5), so H is SPD and an LDL^T without
-pivoting is safe. Rotational inertia is R I R^T / h^2 with the current R. Update with Eq. 21.
+pivoting is safe.
 
 The Hessian ignores clamping by default. With `stiffnessRescaling`, a clamped row uses k~ = |(bound - lambda) / C| (Eq. 14) in H only.
 
@@ -99,6 +100,26 @@ An open one-sided row (contact, rope, limit: no force now and lambda = 0) stays 
 target of the body being solved would close it: C + J (y - x) > 0. Algorithm 1 keeps every open row, which brakes a body that is
 leaving. Dropping them all is worse: a body that was pushed out too far falls back through the constraint, is pushed out again, and so
 on while k grows.
+
+### Rotations
+
+The unknown of a step is the rotation vector r with q = exp(r) q^t, in place of the quaternion that Eq. 20 and 21 take differences of. The inertial
+target is a vector as well, r* = h w', and the rotational part of the energy of Eq. 1 is
+
+    1/2 (r - r*)^T (R I R^T / h^2) (r - r*)        R = R(q^t), for the whole step
+
+A turn leaves the inertia about its own axis alone, so 1/2 r^T (R I R^T) r / h^2 is exactly the kinetic energy of w = r / h. The contact rows are linear in r
+as well (see "Contacts"). With contacts alone the step is then a convex problem, and its solution cannot have more kinetic energy than there was; what is
+left are sweeps that have not converged. With 2 sin(theta / 2) and updates by products neither holds, and a hard hit could multiply the energy
+(docs/NUMERICS.md, "Impacts").
+
+Joints, springs and the mouse are functions of the pose. Their rows are gathered for a small turn d of the body where it is, and then expressed
+in r through the J with exp(r + e) = exp(J e) exp(r): f_a <- J^T f_a, H_la <- J^T H_la, H_aa <- J^T H_aa J.
+
+Two bounds keep r where the linearisation means something. A body turns by itself at most `freeTurnMax` = 5 rad per step, below the 2 pi at which exp
+starts again. Constraints may stop that turn anywhere on its way, the segment [0, r*], but may not lead further off it than `turnMax` = 1 rad. That set is convex and
+holds both ends, so it takes energy away if anything. If a solve wants more, the turn is cut and the translation is solved again for the turn that is
+left, from the factors at hand.
 
 ### Dual update (Algorithm 1 lines 26-35)
 
@@ -187,13 +208,18 @@ with `alpha`, so it is repaired by 5% per step instead of 1%, but at most `repai
 
     C0'_n = c0_n - a max(-contactSlop, c0_n) + min(repairSpeed h, (a - min(a, alpha)) max(0, c0_n - deepPenetration))
 
+No error is repaired faster than at `contactRepairMax` = 1 m/s, for the linear rows of links at `linkRepairMax` = 5 m/s: a and alpha are at least
+1 - (that speed) h / |C*(x^t)|. A share of the error per step is a speed that grows as the step shrinks, and 5% of half a metre in 1/480 s is 12 m/s. An
+alpha of 0 is taken at its word for links (Fig. 15 of the paper), and in the VBD baseline and the sweep that ends post-stabilisation for contacts too.
+
 ### Contacts
 
 First-order Taylor expansion about x^t (Sec. 4 "Approximating Constraints"):
 
     C(x) = C0' + J_A (x_A - x_A^t) + J_B (x_B - x_B^t),   J_A = [d, rA x d],  J_B = [-d, -(rB x d)]   for d in n, t, b
 
-with C0'_n from "Regularisation", C0'_tb = (1 - contactAlpha) c0_tb and c0_n = depth - contactSlop. Second-order terms are dropped.
+with C0'_n from "Regularisation", C0'_tb = (1 - contactAlpha) c0_tb and c0_n = depth - contactSlop. The rotational part of x - x^t is r, see
+"Rotations". Second-order terms are dropped.
 
 Friction: |lambda_tb| <= mu lambda_n (vector clamp). mu = mu_s if the contact was sticking when the step began (new contacts are), else mu_d.
 Three details matter for accuracy:
@@ -203,15 +229,24 @@ Three details matter for accuracy:
 - In the primal step the bound uses the lambda_n of the last dual update (or the warm start), not lambda_n+. The dual step uses the new one.
 - When the force is clamped, the friction rows enter H with min(k_t, mu lambda_n / |(C_t, C_b)|), the secant stiffness of the clamped
   force. With the full k_t a sliding block needs dozens of iterations to feel its friction; with this it stops within 0.1% of the exact
-  distance after 4. `stiffnessRescaling` uses Eq. 14 here instead. It leaves a force at its bound hardly any stiffness, so there the primal step takes
-  lambda_n+ as the paper does: friction bounded by the older lambda_n outlives the pressure and shoots light bodies out of a pile.
+  distance after 4. `stiffnessRescaling` keeps this: Eq. 14 divides the *change* of the force, which leaves a contact that keeps sliding without
+  stiffness, and friction then drives the body it should brake. But its bound is lambda_n+ as in the paper, since friction bounded by the older lambda_n outlives the
+  pressure and shoots light bodies out of a pile.
 
 A contact that was sticking at the end of the previous step keeps its accumulated slip (C*_t, C*_b), so static friction does not drift
 (Sec. 3.3). The slip is carried as a world vector into the new c0_tb while the anchors are always fresh: old body-local anchors would
 make a rolling ball or capsule climb its own contact point. A sliding contact starts with c0_tb = 0. The warm-started force is carried as
 a world vector too, and both are re-expressed in the new basis.
 
-Contacts are generated speculatively for gaps up to a margin that covers this substep's relative motion, so fast bodies do not tunnel.
+Contacts are generated speculatively for gaps up to a margin that covers this substep's relative motion.
+
+If the bodies would close the gap within the step, the contacts are those of the pose in which they meet. The gap along the separating axis divided by
+the speed at which it closes is a time in which nothing can touch; both bodies are moved on by it, turn included, and the axis is taken anew, up to four times. The
+contacts found there have the arms and the normal of the impact, and their depth is taken back to x^t by the same linear law by which the solver will move them
+forward: c0_n -= t n . (motion of the point of A - motion of the point of B). At x^t a spinning body shows the plate other corners than those that will arrive, and a
+thin body beside an edge a normal that lets it pass. Resting contacts never take this way.
+
+A capsule over a box face gets a contact at both ends at any tilt, so that one that lands on its tip does not swing the other end through.
 
 ### Joints
 
@@ -260,8 +295,8 @@ on the vertex displacements as in VBD, which would also brake bodies that merely
 
 ### Inertial target, initial guess, velocities
 
-- y (angular) = exp(h w') q^t with the exact exponential, and w = log(q (q^t)^-1) / h with the exact logarithm. The first-order forms of
-  Eq. 20 and 21 lose 0.35% of the spin per step at 10 rad/s. They remain in use inside the iterations.
+- The angular target is the vector h w', and w = r / h afterwards, both exact, see "Rotations". The first-order forms of Eq. 20 and 21 lose 0.35% of the
+  spin per step at 10 rad/s. The GPU keeps q only and takes r as the logarithm of q (q^t)^-1 without dropping its sign, so turns up to 2 pi are told apart.
 - w' is w after a step of free rotation, J w' + h/2 w' x J w' = J w - h/2 w x J w in the body frame, solved with three Newton steps
   (`src/cpu/gyro.ts`). Without it thrown bodies neither tumble nor precess.
 - Initial guess x = x^t + h v + h^2 s g with s = smoothstep(clamp((v - v_prev) . g / (h |g|^2), 0, 1)). VBD uses the clamped ratio itself,

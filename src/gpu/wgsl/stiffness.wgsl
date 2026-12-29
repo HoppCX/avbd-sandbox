@@ -12,6 +12,8 @@ const ACROSS_SHARE: f32 = $ACROSS_SHARE;
 const RAMP_LENGTH: f32 = $RAMP_LENGTH;
 const DEEP_PENETRATION: f32 = $DEEP_PENETRATION;
 const REPAIR_SPEED: f32 = $REPAIR_SPEED;
+const CONTACT_REPAIR_MAX: f32 = $CONTACT_REPAIR_MAX;
+const LINK_REPAIR_MAX: f32 = $LINK_REPAIR_MAX;
 const CONTACT_WARM_CAP: f32 = $CONTACT_WARM_CAP;
 const JOINT_WARM_CAP: f32 = $JOINT_WARM_CAP;
 /// "Bounding the Dual Variables" (Sec. 4), N or N m.
@@ -60,5 +62,12 @@ fn alphaInEffect(alpha: f32) -> f32 {
   if (vbdMode()) { return 0.0; }
   return select(alpha, 1.0, (params.flags & PF_POST_STABILIZE) != 0u);
 }
+/// The same for an error so large that it is repaired at `most` m/s and no faster. 0 is taken at its word, as in Fig. 15: all of the error at once. So does
+/// plain VBD, and the sweep that ends post-stabilisation, which gives bodies no speed.
+fn gentleAlpha(alpha: f32, error: f32, most: f32) -> f32 {
+  if (alpha <= 0.0) { return 0.0; }
+  return max(alpha, 1.0 - most * params.dt / max(abs(error), 1e-20));
+}
 fn linkAlpha() -> f32 { return alphaInEffect(params.alpha); }
-fn contactAlpha() -> f32 { return alphaInEffect(params.contactAlpha); }
+/// Not quite 0: bodies that start inside each other are never to be thrown apart.
+fn contactAlpha() -> f32 { return select(max(alphaInEffect(params.contactAlpha), 1e-6), 0.0, vbdMode()); }

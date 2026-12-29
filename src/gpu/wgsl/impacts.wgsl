@@ -43,7 +43,7 @@ struct Knock { impulse: f32, speed: f32, energy: f32, at: vec3f, drift: vec3f, s
 fn velocityOf(i: u32, r: vec3f) -> vec3f { return velocities[i].lin.xyz + cross(velocities[i].ang.xyz, r); }
 /// Mean velocity during the substep, which for an impact is about the velocity after it.
 fn stepOf(i: u32, r: vec3f) -> vec3f {
-  return (poses[i].p.xyz - bodies[i].x0p.xyz + cross(qlog(poses[i].q, bodies[i].x0q), r)) * params.invDt;
+  return (poses[i].p.xyz - bodies[i].x0p.xyz + cross(turnSince(bodies[i].x0q, poses[i].q), r)) * params.invDt;
 }
 
 /// What manifold `m` did in this substep. The energy is zero unless something struck.
