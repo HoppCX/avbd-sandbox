@@ -1,4 +1,4 @@
-import type { AngularMode, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import type { AngularMode, BendDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { determinant, fromColumns, inverse } from '../math/mat3.ts';
 import { length, sub } from '../math/vec.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
@@ -140,6 +140,7 @@ export interface RowInfo {
 const ADJ_JOINT = 0;
 const ADJ_SPRING = 1;
 const ADJ_TET = 2;
+const ADJ_BEND = 3;
 const TAG = 4;
 
 /** Mask of a colour, empty for -1 (no colour yet). */
@@ -175,13 +176,14 @@ export class CpuWorld {
   private readonly joints: JointState[];
   private readonly springs: SpringState[];
   private readonly tets: TetState[];
+  private readonly bends: readonly BendDesc[];
   /** Bodies the solver moves, in visiting order. */
   private readonly order: Int32Array;
   private readonly priority: Int32Array;
   private readonly color: Int32Array;
   private colorTotal = 1;
 
-  // CSR adjacency: joints, springs and tets never change; contacts are rebuilt every substep.
+  // CSR adjacency: joints, springs, tets and bends never change; contacts are rebuilt every substep.
   private readonly fixedStart: Int32Array;
   private readonly fixedItems: Int32Array;
   private readonly touchStart: Int32Array;
@@ -267,6 +269,8 @@ export class CpuWorld {
       if (state) this.tets.push(state);
     }
 
+    this.bends = scene.bends ?? [];
+
     this.weigh();
 
     const solved: number[] = [];
@@ -287,6 +291,7 @@ export class CpuWorld {
         visit(s.b, i * TAG + ADJ_SPRING);
       });
       this.tets.forEach((t, i) => t.v.forEach((v) => visit(v, i * TAG + ADJ_TET)));
+      this.bends.forEach((b, i) => b.bodies.forEach((v, c) => { if (b.weights[c] !== 0) visit(v, i * TAG + ADJ_BEND); }));
     };
     link((body) => this.fixedStart[body + 1]++);
     for (let i = 0; i < n; i++) this.fixedStart[i + 1] += this.fixedStart[i];
@@ -419,7 +424,9 @@ export class CpuWorld {
         const index = Math.floor(fixedItems[k] / TAG);
         const tag = fixedItems[k] % TAG;
         if (tag === ADJ_TET) for (const v of this.tets[index].v) used |= colorBit(color[v]);
-        else {
+        else if (tag === ADJ_BEND) {
+          if (this.isWhole(this.bends[index])) for (const v of this.bends[index].bodies) used |= colorBit(color[v]);
+        } else {
           const link = tag === ADJ_JOINT ? this.joints[index] : this.springs[index];
           if (!link.broken) used |= colorBit(color[link.a === i ? link.b : link.a]);
         }
@@ -723,7 +730,8 @@ export class CpuWorld {
       const tag = item % TAG;
       if (tag === ADJ_JOINT) this.addJoint(this.joints[index], i, rigid);
       else if (tag === ADJ_SPRING) this.addSpring(this.springs[index], i, rigid);
-      else this.addTet(this.tets[index], i);
+      else if (tag === ADJ_TET) this.addTet(this.tets[index], i);
+      else this.addBend(this.bends[index], i);
     }
     if (this.grabbed?.body === i) this.addGrab(this.grabbed, rigid);
 
@@ -1134,6 +1142,30 @@ export class CpuWorld {
     H[12] += eta * (gg * (F[6] * F[0] + F[7] * F[1] + F[8] * F[2]) + sz * sx) + kd * jz * jx;
     H[13] += eta * (gg * (F[6] * F[3] + F[7] * F[4] + F[8] * F[5]) + sz * sy) + kd * jz * jy;
     H[14] += eta * (gg * (F[6] * F[6] + F[7] * F[7] + F[8] * F[8]) + sz * sz) + kd * jz * jz;
+  }
+
+  /** None of the springs that a bend element lies on is broken. */
+  private isWhole(b: BendDesc): boolean { return !b.springs.some((s) => this.springs[s]?.broken); }
+
+  /** E = k/2 |s|^2 + k d/2h |s - s^t|^2 with s = sum w_i x_i. Quadratic, so the block is exact and the step cannot overshoot. */
+  private addBend(b: BendDesc, i: number): void {
+    if (!this.isWhole(b)) return;
+    const { bodies, weights, stiffness } = b;
+    const { f, H, dx } = this;
+    const { xt } = this.bodies;
+    const rate = (stiffness * b.damping) / this.h;
+    const own = weights[bodies.indexOf(i)];
+    const k = (stiffness + rate) * own * own;
+    for (let r = 0; r < 3; r++) {
+      let before = 0;
+      let change = 0;
+      for (let c = 0; c < 4; c++) {
+        before += weights[c] * xt[3 * bodies[c] + r];
+        change += weights[c] * dx[3 * bodies[c] + r];
+      }
+      f[r] -= own * (stiffness * (before + change) + rate * change);
+      H[7 * r] += k;
+    }
   }
 
   private addGrab(g: Grab, rigid: boolean): void {

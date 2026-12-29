@@ -4,6 +4,7 @@
 #import "joint"
 #import "spring"
 #import "tet"
+#import "bend"
 #import "solve6"
 // Algorithm 1, lines 9-20: one block solve for every body of one colour.
 //
@@ -145,6 +146,24 @@ fn addTet(index: u32, i: u32) {
   }
 }
 
+/// E = k/2 |s|^2 + k d/2h |s - s^t|^2 with s = sum w_i x_i, see bend.wgsl. Quadratic, so the block is exact.
+fn addBend(index: u32, i: u32) {
+  let b = tets[index];
+  if (bendTorn(b)) { return; }
+  let w = bendWeights(b);
+  if (((bodies[b.v.x].flags | bodies[b.v.y].flags | bodies[b.v.z].flags | bodies[b.v.w].flags) & BF_DEAD) != 0u) { return; }
+  // The weights add up to zero, so it can be summed from the first vertex on, where far from the origin fewer digits are lost.
+  let x = poses[b.v.x].p.xyz;
+  let xt = bodies[b.v.x].x0p.xyz;
+  let sum = w.y * (poses[b.v.y].p.xyz - x) + w.z * (poses[b.v.z].p.xyz - x) + w.w * (poses[b.v.w].p.xyz - x);
+  let before = w.y * (bodies[b.v.y].x0p.xyz - xt) + w.z * (bodies[b.v.z].x0p.xyz - xt) + w.w * (bodies[b.v.w].x0p.xyz - xt);
+  let k = bendStiffness(b);
+  let rate = k * bendDamping(b) * params.invDt;
+  let own = dot(w, vec4f(b.v == vec4u(i)));
+  forceL -= own * (k * sum + rate * (sum - before));
+  hLL += diagonal(vec3f((k + rate) * own * own));
+}
+
 /// The mouse spring: an isotropic damped spring to a world point whose force saturates at grabMaxForce.
 fn addGrab(i: u32, pose: Pose) {
   let r = qrot(pose.q, params.grabAnchor);
@@ -202,7 +221,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     switch (entry >> ADJ_TAG_SHIFT) {
       case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
       case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
-      default: { addTet(index, i); }
+      case ADJ_TET: { addTet(index, i); }
+      default: { addBend(index, i); }
     }
   }
   if (params.grabBody == i) { addGrab(i, pose); }

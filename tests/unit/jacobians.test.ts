@@ -6,7 +6,7 @@ import { CpuWorld } from '../../src/cpu/world.ts';
 import * as Q from '../../src/math/quat.ts';
 import { createRng } from '../../src/math/rng.ts';
 import * as V from '../../src/math/vec.ts';
-import type { AngularMode, JointDesc, Quat, SceneDesc, SpringDesc, Vec3 } from '../../src/scene/types.ts';
+import type { AngularMode, BendDesc, JointDesc, Quat, SceneDesc, SpringDesc, Vec3 } from '../../src/scene/types.ts';
 import { addBody, addBox, addJoint, addSpring, addTet, emptyScene } from './avbd-scenes.ts';
 
 /** The parts of the solver, most of them private, that evaluate rows and add them to one body's system. */
@@ -15,6 +15,7 @@ interface Solver {
   scene: SceneDesc;
   joints: { k: Float64Array; lambda: Float64Array; c0: Float64Array; offset: Float64Array }[];
   springs: { k: number; lambda: number }[];
+  bends: BendDesc[];
   tets: { k: number; volume: number; g: ArrayLike<number> }[];
   contacts: { manifolds: Manifold[]; count: number };
   H: Float64Array;
@@ -32,6 +33,7 @@ interface Solver {
   refresh(i: number): void;
   addJoint(j: unknown, i: number, rigid: boolean): void;
   addSpring(s: unknown, i: number, rigid: boolean): void;
+  addBend(b: unknown, i: number): void;
   addTet(t: unknown, i: number): void;
   addManifold(m: Manifold, i: number, rigid: boolean): void;
 }
@@ -325,6 +327,34 @@ describe('springs and tets', () => {
         expectClose(f.slice(0, 3), gradient(w, v, energy).slice(0, 3).map((g) => -g), 1e-5, 'force');
         const exact = hessian(w, v, 0, energy);
         for (let r = 0; r < 3; r++) for (let c = 0; c <= r; c++) expect(H[6 * r + c]).toBeCloseTo(exact[r]![c]!, 3);
+      }
+    }
+  });
+});
+
+describe('bend elements', () => {
+  it('push along the exact gradient of their energy, damping included, and their block is the exact Hessian', () => {
+    const weights: BendDesc['weights'][] = [[-1, 2, -1, 0], [1, -1, -1, 1], [0.5, -2, 1.75, -0.25]];
+    for (let n = 0; n < 30; n++) {
+      const scene = emptyScene(), w3 = weights[n % 3]!, damping = n % 2 === 0 ? 0 : 0.03, stiffness = 40;
+      for (let i = 0; i < 4; i++) addBody(scene, { pos: vec() });
+      scene.bends = [{ bodies: w3[3] === 0 ? [0, 1, 2, 0] : [0, 1, 2, 3], weights: w3, stiffness, damping, springs: [0xffffffff, 0xffffffff] }];
+      const w = prepare(scene), element = w.bends[0]!, h = 1 / 60;
+      const sum = (x: ArrayLike<number>): number[] => [0, 1, 2].map((r) => element.bodies.reduce((s, b, c) => s + element.weights[c]! * x[3 * b + r]!, 0));
+      const before = sum(w.bodies.xt);
+      for (let i = 0; i < 4; i++) {
+        w.bodies.x.set(V.add(w.bodies.position(i), vec(0.3)), 3 * i);
+        w.refresh(i);
+      }
+      const energy = (): number => {
+        const now = sum(w.bodies.x);
+        return now.reduce((e, s, r) => e + (stiffness / 2) * s * s + ((stiffness * damping) / (2 * h)) * (s - before[r]!) ** 2, 0);
+      };
+      for (const v of new Set(element.bodies)) {
+        const { f, H } = assembled(w, () => w.addBend(element, v));
+        expectClose(f.slice(0, 3), gradient(w, v, energy).slice(0, 3).map((g) => -g), 1e-4, 'force');
+        const exact = hessian(w, v, 0, energy);
+        for (let r = 0; r < 3; r++) for (let c = 0; c <= r; c++) expect(H[6 * r + c]).toBeCloseTo(exact[r]![c]!, 2);
       }
     }
   });

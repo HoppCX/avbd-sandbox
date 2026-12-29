@@ -10,6 +10,7 @@ export interface Capacities {
   planes: number;
   joints: number;
   springs: number;
+  /** Bend elements count, too. */
   tets: number;
   pairs: number;
   manifolds: number;
@@ -58,7 +59,7 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
   const colliders = Math.max(1, solid + spare);
   const fit = fitter(maxBinding);
   const manifolds = fit(Math.max(1024, Math.ceil(colliders * (hints.manifoldsPerCollider ?? 7))), MANIFOLD_WORDS);
-  const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length);
+  const joints = scene.joints.length + 256, springs = scene.springs.length + 512, tets = Math.max(1, scene.tets.length + (scene.bends?.length ?? 0));
   return {
     bodies: scene.bodies.length + spare,
     colliders,
@@ -169,6 +170,7 @@ export class WorldBuffers {
     u[PARAMS.jointCount] = scene.joints.length;
     u[PARAMS.springCount] = scene.springs.length;
     u[PARAMS.tetCount] = packed.tetCount;
+    u[PARAMS.bendCount] = scene.bends?.length ?? 0;
     u[PARAMS.colorLimit] = 31;
     u[PARAMS.pairCapacity] = caps.pairs;
     u[PARAMS.manifoldCapacity] = caps.manifolds;
@@ -199,7 +201,7 @@ export class WorldBuffers {
     const put = (at: number, words: Uint32Array): void => {
       if (words.length > 0) this.device.queue.writeBuffer(this.adjacency, this.paramWords.u[at]! * 4, words as Uint32Array<ArrayBuffer>);
     };
-    const links = buildStaticAdjacency(this.caps.bodies, joints, springs, tets);
+    const links = buildStaticAdjacency(this.caps.bodies, joints, springs, tets, this.scene.bends);
     put(PARAMS.adjStaticOffsets, links.offsets);
     put(PARAMS.adjStaticEntries, links.entries);
     const exclusions = buildExclusions(this.caps.bodies, joints);

@@ -163,7 +163,7 @@ export class Roster {
     this.latest = null;
   }
 
-  /** All dynamic bodies connected to this one through joints, springs and tetrahedra. */
+  /** All dynamic bodies connected to this one through joints, springs, tetrahedra and bend elements. */
   assembly(body: number): number[] { return this.connected(body, () => true); }
 
   /** The cloth or soft body a vertex belongs to, as far as it still hangs together without the `torn` springs. */
@@ -173,15 +173,18 @@ export class Roster {
 
   private connected(start: number, follow: (body: number, tag: number) => boolean, torn?: ReadonlySet<number>): number[] {
     const { tets, masses } = this;
-    const { offsets, entries } = buildStaticAdjacency(this.bodies.length, this.joints, this.springs, tets);
+    const bends = this.scene.bends ?? [];
+    const { offsets, entries } = buildStaticAdjacency(this.bodies.length, this.joints, this.springs, tets, bends);
+    const parted = (spring: number): boolean => spring < this.springs.length && (masses.isGone('springs', spring) || torn?.has(spring) === true);
     const seen = new Set([start]);
     const list = [start];
     for (const i of list) {
       for (let e = offsets[i]!; e < offsets[i + 1]!; e++) {
         const tag = entries[e]! >>> ADJ.TAG_SHIFT, index = entries[e]! & ADJ.INDEX_MASK;
-        if (tag !== ADJ.TET && (masses.isGone(tag === ADJ.JOINT ? 'joints' : 'springs', index) || (tag === ADJ.SPRING && torn?.has(index)))) continue;
+        const bend = tag === ADJ.BEND ? bends[index - tets.length]! : null;
+        if (bend ? bend.springs.some(parted) : tag === ADJ.SPRING ? parted(index) : tag === ADJ.JOINT && masses.isGone('joints', index)) continue;
         const link = tag === ADJ.JOINT ? this.joints[index]! : tag === ADJ.SPRING ? this.springs[index]! : null;
-        for (const other of link ? [link.bodyA, link.bodyB] : tets[index]!.bodies) {
+        for (const other of link ? [link.bodyA, link.bodyB] : (bend ?? tets[index]!).bodies) {
           if (seen.has(other) || !this.isDynamic(other) || !follow(other, tag)) continue;
           seen.add(other);
           list.push(other);
