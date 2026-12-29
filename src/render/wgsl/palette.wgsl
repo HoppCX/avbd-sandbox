@@ -1,5 +1,7 @@
 const MODE_MATERIAL: u32 = 0u;
 const MODE_SOLVER: u32 = 1u;
+const MODE_LOAD: u32 = 3u;
+const MODE_ERROR: u32 = 4u;
 const RAMP_STOPS: u32 = 6u;
 
 /// 0..1 position on the ramp of the current mode. color.ts repeats these formulas for the legend.

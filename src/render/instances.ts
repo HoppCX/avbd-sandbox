@@ -74,7 +74,7 @@ export class InstanceStage {
   static create(device: GPUDevice, frame: GPUBuffer, palette: GPUBuffer): InstanceStage {
     const layouts = {
       resolve: computeLayout(device, 'resolve', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']),
-      springs: computeLayout(device, 'resolve springs', ['uniform', 'read', 'read', 'read', 'read', 'read', 'rw']),
+      springs: computeLayout(device, 'resolve springs', ['uniform', 'read', 'read', 'read', 'read', 'read', 'rw', 'uniform']),
       cull: groupLayout(device, 'cull', COMPUTE, [B.uniform, B.uniform, B.read, B.rw, B.rw, B.rw, B.rw]),
     };
     const cull = (entryPoint: string): Kernel =>
@@ -112,7 +112,7 @@ export class InstanceStage {
     const { insts, codes, list } = this.pool;
     this.groups = {
       resolve: bind(device, layouts.resolve, [frame, this.palette, world.visuals, world.materials, world.posesPrev, world.posesCurr, world.bodies, world.bodyInfo, insts]),
-      springs: world.springs ? bind(device, layouts.springs, [frame, world.springs, world.materials, world.posesPrev, world.posesCurr, world.bodies, insts]) : null,
+      springs: world.springs ? bind(device, layouts.springs, [frame, world.springs, world.materials, world.posesPrev, world.posesCurr, world.bodies, insts, this.palette]) : null,
       cull: bind(device, layouts.cull, [frame, this.meshInfo, insts, codes, this.counts, this.draws, list]),
       draw: bind(device, this.drawLayout, [frame, insts, list, this.draws]),
     };

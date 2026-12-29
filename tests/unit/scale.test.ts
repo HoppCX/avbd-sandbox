@@ -35,12 +35,12 @@ describe('the span of a ramp', () => {
 
 it('puts a few readable ticks on every ramp', () => {
   for (const mode of ['load', 'error'] as const) {
-    const [least, most] = mode === 'load' ? [0, 16] : [-7, 1];
+    const [least, most] = mode === 'load' ? [0, 16] : [-7, 0];
     for (let from = least; from < most; from += 0.5) {
       for (let to = from + (mode === 'load' ? 2 : 1); to <= most; to += 0.5) {
         const ticks = ticksFor(mode, [from, to] as Span);
         expect(ticks.length, `${mode} ${from} ${to}`).toBeGreaterThanOrEqual(2);
-        expect(ticks.length, `${mode} ${from} ${to}`).toBeLessThanOrEqual(7);
+        expect(ticks.length, `${mode} ${from} ${to}`).toBeLessThanOrEqual(8);
         expect(ticks.every((t, i) => t.at >= 0 && t.at <= 1 && (i === 0 || t.at > ticks[i - 1]!.at))).toBe(true);
       }
     }

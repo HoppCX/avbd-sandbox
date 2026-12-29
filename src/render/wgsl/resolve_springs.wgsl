@@ -2,6 +2,7 @@
 // soft springs whose proportions suit one. They then share culling, shadows and shading with everything else.
 #import "render/common"
 #import "render/reveal"
+#import "render/palette"
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> springs: array<Spring>;
@@ -10,6 +11,7 @@
 @group(0) @binding(4) var<storage, read> posesCurr: array<Pose>;
 @group(0) @binding(5) var<storage, read> bodies: array<Body>;
 @group(0) @binding(6) var<storage, read_write> insts: array<Inst>;
+@group(0) @binding(7) var<uniform> palette: array<vec4f, 51>;
 
 const COIL_TURNS: f32 = 14.0;
 
@@ -25,6 +27,21 @@ fn anchorAt(body: u32, centre: vec3f, arm: vec3f) -> vec4f {
   let home = select(centre, centre + arm, fixed_);
   let a = arrivalAt(home, hash11(body * 13u + 3u));
   return vec4f(liftedBy(home, a) + select(arm * a.size, vec3f(0.0), fixed_), a.size);
+}
+
+/// Colour in the modes that show data: tension in weights of the lighter body it holds, and how far a rope or rod is from its length.
+fn dataColor(s: Spring) -> vec3f {
+  let mode = s.flags & 0xffu;
+  if (frame.colorMode == MODE_LOAD) {
+    let masses = vec2f(bodies[s.bodyA].x0p.w, bodies[s.bodyB].x0p.w);
+    let moves = vec2<bool>((bodies[s.bodyA].flags & BF_DYNAMIC) != 0u, (bodies[s.bodyB].flags & BF_DYNAMIC) != 0u);
+    let held = select(vec2f(1e30), masses, moves);
+    return rampColor(MODE_LOAD, rampPosition(MODE_LOAD, vec4f(0.0, abs(s.load) / max(min(held.x, held.y) * 9.81, 1e-6), 0.0, 0.0)));
+  }
+  if (frame.colorMode == MODE_ERROR && (mode == SF_ROPE || mode == SF_ROD)) {
+    return rampColor(MODE_ERROR, rampPosition(MODE_ERROR, vec4f(0.0, 0.0, 0.0, select(max(s.c0, 0.0), abs(s.c0), mode == SF_ROD))));
+  }
+  return neutralColor();
 }
 
 @compute @workgroup_size(64)
@@ -64,9 +81,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   out.dims = vec4f(radius, 0.5 * len, select(0.0, 3.2 * s.radius * size, coil), hash11(id.x));
   out.bound = 0.5 * len + select(1.0, 4.2, coil) * radius;
   let m = materials[s.material];
-  out.rg = pack2x16float(m.color.rg);
-  out.be = pack2x16float(vec2f(m.color.b, m.emissive));
-  out.surf = (u32(saturate(m.roughness) * 255.0) << 24u) | (u32(saturate(m.metalness) * 255.0) << 16u) | select(0u, (THIN + u32(wide * 127.0)) << 8u, wide < 1.0)
+  let plain = frame.colorMode == MODE_MATERIAL;
+  var color = m.color;
+  if (!plain) { color = dataColor(s); }
+  out.rg = pack2x16float(color.rg);
+  out.be = pack2x16float(vec2f(color.b, select(0.0, m.emissive, plain)));
+  out.surf = (u32(saturate(m.roughness) * 255.0) << 24u) | (u32(select(0.0, saturate(m.metalness), plain) * 255.0) << 16u) | select(0u, (THIN + u32(wide * 127.0)) << 8u, wide < 1.0)
     | select(MESH_CAPSULE, MESH_COIL, coil);
   out.body = NONE;
   insts[at] = out;

@@ -12,7 +12,7 @@ const INTERVAL = 0.4, FOLLOW = 5;
 /** Spans begin and end on multiples of this, in units of MEASURE. */
 const GRID = 0.5;
 const NARROWEST: Readonly<Record<Fitted, number>> = { load: 2, error: 1 };
-const LIMITS: Readonly<Record<Fitted, Span>> = { load: [0, 16], error: [-7, 1] };
+const LIMITS: Readonly<Record<Fitted, Span>> = { load: [0, 16], error: [-7, 0] };
 
 export const isFitted = (mode: ColorMode): mode is Fitted => mode === 'load' || mode === 'error';
 
