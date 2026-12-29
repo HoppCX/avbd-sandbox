@@ -21,12 +21,12 @@ export function dispatchCounted(pass: GPUComputePassEncoder, buffers: WorldBuffe
   else pass.dispatchWorkgroupsIndirect(buffers.indirect, argOffset(slot));
 }
 
-/** Bounds on what the GPU counts: pairs of colliders, and those plus every collider on every plane. */
+/** Bounds on what the GPU counts: pairs of colliders, and those plus every collider on every plane and all pairs with triangles. */
 export function mostPairs({ caps, paramWords: { u } }: WorldBuffers): number {
   const n = u[PARAMS.colliderCount]!;
   return Math.min(caps.pairs, (n * (n - 1)) / 2);
 }
 export function mostManifolds({ caps, paramWords: { u } }: WorldBuffers): number {
   const n = u[PARAMS.colliderCount]!;
-  return Math.min(caps.manifolds, (n * (n - 1)) / 2 + n * u[PARAMS.planeCount]!);
+  return Math.min(caps.manifolds, (n * (n - 1)) / 2 + n * u[PARAMS.planeCount]! + caps.meshPairs);
 }

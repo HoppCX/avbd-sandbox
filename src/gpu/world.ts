@@ -323,10 +323,10 @@ export class GpuWorld implements SimWorld {
 
   private receive(m: Measurement): void {
     const c = m.counters;
-    const droppedPairs = c[CNT.PAIRS_DROPPED]!, droppedManifolds = c[CNT.MANIFOLDS_DROPPED]!;
+    const droppedPairs = c[CNT.PAIRS_DROPPED]!, droppedManifolds = c[CNT.MANIFOLDS_DROPPED]!, droppedMesh = c[CNT.MESH_DROPPED]!;
     const stats: SimStats = {
-      tick: m.tick, bodies: this.roster.live, manifolds: c[CNT.MANIFOLDS]!, contacts: c[CNT.CONTACTS]!, pairs: c[CNT.PAIRS_BOX]! + c[CNT.PAIRS_OTHER]!,
-      colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds > 0, maxPenetration: m.maxPenetration,
+      tick: m.tick, bodies: this.roster.live, manifolds: c[CNT.MANIFOLDS]!, contacts: c[CNT.CONTACTS]!, pairs: c[CNT.PAIRS_BOX]! + c[CNT.PAIRS_OTHER]! + c[CNT.PAIRS_MESH]!,
+      colors: c[CNT.COLORS]!, jacobiBodies: c[CNT.JACOBI]!, overflow: droppedPairs + droppedManifolds + droppedMesh > 0, maxPenetration: m.maxPenetration,
       maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
     };
     const kept = this.history.moment(m.tick);
@@ -338,7 +338,7 @@ export class GpuWorld implements SimWorld {
     this.setLimit(c[CNT.COLORS]!);
     if (m.brokenJoints > 0) this.roster.tear();
     if (areCompiled(this.engine.links.needs())) void this.roster.masses.follow(m.brokenJoints, this.engine.links);
-    if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);
+    if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds, droppedMesh);
   }
 
   private averaged(gpu: NonNullable<SimStats['gpu']>): SimStats['gpu'] {
@@ -363,11 +363,11 @@ export class GpuWorld implements SimWorld {
   }
 
   /** Builds a second engine with larger buffers while the first keeps running, then moves the state over between two ticks. */
-  private async grow(droppedPairs: number, droppedManifolds: number): Promise<void> {
+  private async grow(droppedPairs: number, droppedManifolds: number, droppedMesh: number): Promise<void> {
     const { caps } = this.engine.buffers;
     const room = (now: number, dropped: number): number => (dropped > 0 ? Math.ceil(now * 1.5 + dropped * 2) : now);
-    const next = growCapacities(caps, { pairs: room(caps.pairs, droppedPairs), manifolds: room(caps.manifolds, droppedManifolds) }, bindingLimit(this.device));
-    if (next.pairs === caps.pairs && next.manifolds === caps.manifolds) {
+    const next = growCapacities(caps, { pairs: room(caps.pairs, droppedPairs), manifolds: room(caps.manifolds, droppedManifolds), meshPairs: room(caps.meshPairs, droppedMesh) }, bindingLimit(this.device));
+    if (next.pairs === caps.pairs && next.manifolds === caps.manifolds && next.meshPairs === caps.meshPairs) {
       this.full = true;
       return;
     }

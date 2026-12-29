@@ -47,7 +47,7 @@ fn rayLeaf(i: u32) -> u32 {
 fn rayCollider(source: u32) -> Collider {
   let r = drawn[source];
   let round = r.kind != MESH_BOX;
-  return Collider(vec4f(r.a, select(0.0, r.c.x, round)), rotationOf(r), vec4f(r.c, 0.0), 0u, r.kind, 0u, 0u, vec2f(0.0), 0u, 0u);
+  return Collider(vec4f(r.a, select(0.0, r.c.x, round)), rotationOf(r), vec4f(r.c, 0.0), 0u, r.kind, 0u, 0u, vec2f(0.0), vec2f(0.0));
 }
 /// Records are in world space already.
 fn rayPose(body: u32) -> Pose { return Pose(vec4f(0.0), vec4f(0.0, 0.0, 0.0, 1.0)); }

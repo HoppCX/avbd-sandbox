@@ -1,4 +1,5 @@
 #import "types"
+#import "mesh_corners"
 // Incremental greedy vertex colouring (Sec. 4, "Parallelization"). Colours survive from step to step, so a round only has to
 // repair the clashes that new contacts created. Each round reads one half of `colors` and writes the other.
 
@@ -48,7 +49,15 @@ fn survey(i: u32, readHalf: u32) {
   around = 0u;
   let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
   for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
-    look(adjacency[params.adjContactEntries + 2u * e + 1u]);
+    let other = adjacency[params.adjContactEntries + 2u * e + 1u];
+    if (MESH && (other & TRIANGLE_ENTRY) != 0u) {
+      let v = cornersOf(other & ~TRIANGLE_ENTRY);
+      look(v.x);
+      look(v.y);
+      look(v.z);
+    } else {
+      look(other);
+    }
   }
   let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
   for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {

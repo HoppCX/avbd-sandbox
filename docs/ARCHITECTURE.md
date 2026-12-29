@@ -65,6 +65,8 @@ Suggested bindings that respect the limit of 8 storage buffers:
 | --- | --- |
 | pair traversal | bvh, leaves, colliders, bodies, adjacency, pairs (rw), counters (rw) |
 | narrowphase | poses, bodies, colliders, pairs, manifolds out (rw), manifolds previous, hash, counters (rw) |
+| pairs with triangles | bvh, leaves, colliders, poses, bodies, springs, mesh (rw), counters (rw) |
+| contacts with triangles | poses, bodies, colliders, manifolds out (rw), manifolds previous, hash, counters (rw), mesh |
 | plane contacts | poses, bodies, colliders, planes, manifolds out (rw), manifolds previous, hash, counters (rw) |
 | primal | poses (rw), bodies, manifolds, joints, springs, tets, adjacency, order |
 | dual, one kernel per constraint type | constraints (rw), poses, bodies; joints also adjacency (rw), to end an exclusion |
@@ -247,6 +249,27 @@ forward: c0_n -= t n . (motion of the point of A - motion of the point of B). At
 thin body beside an edge a normal that lets it pass. Resting contacts never take this way.
 
 A capsule over a box face gets a contact at both ends at any tilt, so that one that lands on its tip does not swing the other end through.
+
+### Surfaces
+
+Cloth and the skins of soft bodies are made of particles, whose spheres alone would let through whatever is smaller than a cell. A surface with
+`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/{mesh_pairs,narrow-mesh}.wgsl`). The particles
+are then as thick as the cloth, a few millimetres, and their own spheres only touch planes.
+
+- **A contact on a triangle** is an ordinary contact whose point on side B moves with three particles: pB - pB^t = sum_i w_i (x_i - x_i^t). Particle i takes the
+  force w_i lambda and adds w_i^2 k to its H. In a `Manifold` colliderB is TRIANGLE_BIT | t, bodyB the first corner and rB the weights; the corners are at
+  `adjTriangles` in the adjacency buffer. So friction, warm starts, history, impacts and loads need nothing of their own. All four bodies get different colours.
+- **Pairs.** The triangles are not in the tree. Each walks down the tree of the colliders with its box, one dispatch per substep.
+- **Contacts** are the corners of a box over the face, the corners of the triangle against the box, edges against edges, and the end points and axis of a round shape.
+  An edge or corner belongs to several triangles; the first that is not torn answers for it.
+- **Sides.** The skin of a soft body has an outside. A cloth keeps a body on the side on which it was in the last step, or else on that of its centre, and a contact that
+  held a step ago is kept somewhat deeper than the body is thick. So a body that outruns the force building up against it is brought back.
+- **Unit of stiffness.** S from the masses alone is that of a vertex of a gram, while whoever pushes it pulls at threads of thousands of N/m. Contacts with other
+  bodies therefore add 0.3 of the stiffness of the threads. Then 14 kg at 20 m/s do not go through a sheet of 0.6 kg with 10 iterations (docs/NUMERICS.md, "Cloth").
+- **Folds** stay apart by the contacts of the vertices of a cloth with its own triangles (`self`), except within 1.5 cells or thicknesses on the flat sheet, which is what
+  `Collider.rest` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
+
+Kernels that read contacts are compiled with MESH = false in worlds without such surfaces, and `MeshPass` does not exist there.
 
 ### Joints
 

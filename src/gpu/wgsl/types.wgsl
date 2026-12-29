@@ -110,16 +110,19 @@ const SHAPE_SPHERE: u32 = 1u;
 const SHAPE_CAPSULE: u32 = 2u;     // along local Y
 const SHAPE_PLANE: u32 = 3u;
 
+/// Marks a vertex of a solid surface. Planes touch its collider; everything else meets the triangles instead (narrow-mesh.wgsl).
+const SURFACE_GROUP: u32 = 0x8000u;
+
 struct Collider {
   lp: vec4f,               // body-local position; w = radius (sphere / capsule), 0 for boxes
   lq: vec4f,               // body-local rotation
   half: vec4f,             // box half extents; capsule: y = half length; w = bounding radius about lp
   body: u32,
   shape: u32,              // SHAPE_* ; NONE = disabled
-  groupMask: u32,          // low 16 group, high 16 mask
+  groupMask: u32,          // low 16 group, high 16 mask; SURFACE_GROUP
   family: u32,
   friction: vec2f,         // static, dynamic
-  _p0: u32, _p1: u32,
+  rest: vec2f,             // of a vertex of a solid surface: where it lies on the flat sheet, metres
 }
 
 struct Aabb {
@@ -259,6 +262,8 @@ const CNT_COLORS: u32 = 5u;        // highest used colour + 1, Jacobi excluded
 const CNT_JACOBI: u32 = 6u;        // bodies in the Jacobi bucket
 const CNT_PAIRS_DROPPED: u32 = 7u;
 const CNT_MANIFOLDS_DROPPED: u32 = 8u;
+const CNT_PAIRS_MESH: u32 = 9u;    // colliders with triangles of solid surfaces
+const CNT_MESH_DROPPED: u32 = 10u;
 
 // Slots in the indirect dispatch buffer, each vec4u(x, y, z, itemCount).
 const IA_PAIRS_BOX: u32 = 0u;
@@ -266,4 +271,5 @@ const IA_PAIRS_OTHER: u32 = 1u;
 const IA_MANIFOLDS: u32 = 2u;
 const IA_PREV_MANIFOLDS: u32 = 3u;
 const IA_HASH: u32 = 4u;           // slots of the manifold hash, four per invocation
+const IA_PAIRS_MESH: u32 = 5u;
 const IA_COLOR0: u32 = 8u;         // 8 .. 39: one per colour

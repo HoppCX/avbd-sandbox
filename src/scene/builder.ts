@@ -117,6 +117,10 @@ export interface ClothOptions {
   tear?: number;
   /** Colliders in one family ignore each other. Default: a fresh family, so no self-collision. 0 keeps self-collision. */
   family?: number;
+  /** Collides between its vertices, too. Then `radius` is half the thickness and can be as small as that of real cloth. */
+  solid?: boolean;
+  /** Folds do not pass through each other. Only with `solid`. */
+  self?: boolean;
 }
 
 export interface Cloth {
@@ -144,6 +148,8 @@ export interface SoftOptions {
   /** Collision radius of the surface vertices. */
   radius: number;
   family?: number;
+  /** Collides between its vertices, too. */
+  solid?: boolean;
   /** Warps the lattice: takes a point of the cube [-1, 1]^3 to a point of the same cube. */
   warp?: (p: Vec3) => Vec3;
 }
@@ -634,7 +640,10 @@ export class SceneBuilder {
       }
     }
     // Given for unbreakable cloth too: the knife cuts springs of any strength.
-    const surface: SurfaceDesc = { triangles, tearSprings, uvs, material: o.material, doubleSided: true };
+    const surface: SurfaceDesc = {
+      triangles, tearSprings, uvs, material: o.material, doubleSided: true, size: [(nx - 1) * v3.length(o.u), (ny - 1) * v3.length(o.v)],
+    };
+    if (o.solid) surface.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: o.self ?? false, stiffness: o.stretch };
     this.surfaces.push(surface);
     return { nx, ny, family, at };
   }
@@ -704,7 +713,9 @@ export class SceneBuilder {
     for (const tet of local) {
       this.tets.push({ bodies: tet.map((n) => bodies[n]!) as TetDesc['bodies'], mu: o.mu, lambda: o.lambda, damping: o.damping ?? 0 });
     }
-    this.surfaces.push(this.latticeSkin(o.cells, at, o.material));
+    const skin = this.latticeSkin(o.cells, at, o.material);
+    if (o.solid) skin.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: false };
+    this.surfaces.push(skin);
     return { family, bodies, at };
   }
 

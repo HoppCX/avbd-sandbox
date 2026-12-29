@@ -2,11 +2,13 @@ import { fromRotationVector, mul, rotate } from '../math/quat.ts';
 import type { ColliderDesc, Quat, SceneDesc, Vec3 } from '../scene/types.ts';
 import { DYNAMIC, KINEMATIC, type Bodies } from './bodies.ts';
 import { collide, ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_PLANE, SOLID_SPHERE, type Solid } from './collide.ts';
+import { NEIGHBOURHOOD, ownsCorner, solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { realArray, type Precision, type RealArray } from './linalg.ts';
+import { collideTriangle, normalOf, TriangleSet } from './triangle.ts';
 
 /** Offsets of one contact inside Manifold.c. Triples are ordered normal, tangent, bitangent. */
 export const RA = 0; // lever arm on A at x^t, world axes
-export const RB = 3;
+export const RB = 3; // the same on B, or the weights of the corners if B is a triangle
 export const C0 = 6; // C*(x^t): penetration beyond the slop, tangential slip carried over from earlier steps
 export const LAMBDA = 9;
 export const KN = 12;
@@ -26,6 +28,9 @@ export class Manifold {
   /** S = effective mass / h^2. */
   massScale = 0;
   count = 0;
+  /** B is a triangle of a solid surface: its number, and its corners. bodyB is the first of them. -1 otherwise. */
+  triangle = -1;
+  readonly corners = new Int32Array(3);
   /** Rows n, t, b. */
   readonly basis: RealArray;
   readonly c: RealArray;
@@ -90,8 +95,38 @@ export class ContactSystem {
   private readonly bodies: Bodies;
   private readonly precision: Precision;
 
-  constructor(scene: SceneDesc, bodies: Bodies, precision: Precision, foresee = false) {
+  /** Solid surfaces, if this solver knows them. */
+  private readonly mesh: SolidTriangles | null;
+  private readonly isTorn: (spring: number) => boolean;
+  private readonly torn: Uint8Array;
+  private readonly sortedTriangles: Int32Array;
+  private readonly triLo: Float64Array;
+  private readonly triHi: Float64Array;
+  private readonly triMargin: Float64Array;
+  private readonly corners = new Float64Array(9);
+  private readonly touch = new TriangleSet();
+  /** Of the vertices of solid surfaces: where they lie on the flat sheet. */
+  private readonly rest: Float32Array;
+  /** Those bodies. Only planes touch their own colliders, everything else their triangles. */
+  private readonly inMesh: Uint8Array;
+
+  /** `isTorn`: tells whether a spring is broken. Solvers that give it collide with the triangles of solid surfaces, too. */
+  constructor(scene: SceneDesc, bodies: Bodies, precision: Precision, foresee = false, isTorn?: (spring: number) => boolean) {
     this.foresee = foresee;
+    this.isTorn = isTorn ?? (() => false);
+    const mesh = isTorn ? solidTriangles(scene) : null, triangles = mesh?.count ?? 0;
+    this.mesh = mesh && triangles > 0 ? mesh : null;
+    this.torn = new Uint8Array(triangles);
+    this.sortedTriangles = Int32Array.from({ length: triangles }, (_, i) => i);
+    this.triLo = new Float64Array(3 * triangles);
+    this.triHi = new Float64Array(3 * triangles);
+    this.triMargin = new Float64Array(triangles);
+    this.rest = new Float32Array(triangles > 0 ? 2 * bodies.count : 0);
+    this.inMesh = new Uint8Array(bodies.count);
+    if (mesh) mesh.corners.forEach((body, i) => {
+      this.inMesh[body] = 1;
+      this.rest[2 * body] = mesh.rest[2 * i]; this.rest[2 * body + 1] = mesh.rest[2 * i + 1];
+    });
     this.bodies = bodies;
     this.precision = precision;
     this.colliders = scene.colliders.map((desc) => {
@@ -170,6 +205,159 @@ export class ContactSystem {
       }
     }
     for (const plane of this.planes) for (let i = 0; i < sorted.length; i++) this.pair(sorted[i], plane, h, slop, frictionScale);
+    if (this.mesh) this.touchTriangles(this.mesh, h, slop, frictionScale);
+  }
+
+  /** Sweeps the solids against the triangles. Both lists are nearly sorted from step to step. */
+  private touchTriangles(mesh: SolidTriangles, h: number, slop: number, frictionScale: number): void {
+    const { bodies: { x, v }, margin, triLo, triHi, triMargin, sortedTriangles: order, sorted, lo, hi, torn } = this;
+    for (let t = 0; t < mesh.count; t++) {
+      torn[t] = 0;
+      triMargin[t] = 0;
+      for (let k = 0; k < 3; k++) {
+        const spring = mesh.tears[3 * t + k];
+        if (spring !== NO_SPRING && this.isTorn(spring)) torn[t] = 1;
+        triMargin[t] = Math.max(triMargin[t], margin[mesh.corners[3 * t + k]]);
+      }
+      const [a, b, c] = [3 * mesh.corners[3 * t], 3 * mesh.corners[3 * t + 1], 3 * mesh.corners[3 * t + 2]], grow = mesh.solids[mesh.solidOf[t]].radius + triMargin[t];
+      for (let k = 0; k < 3; k++) {
+        triLo[3 * t + k] = Math.min(x[a + k], x[b + k], x[c + k]) - grow;
+        triHi[3 * t + k] = Math.max(x[a + k], x[b + k], x[c + k]) + grow;
+      }
+    }
+    for (let i = 1; i < order.length; i++) {
+      const t = order[i], at = triLo[3 * t];
+      let k = i - 1;
+      for (; k >= 0 && triLo[3 * order[k]] > at; k--) order[k + 1] = order[k];
+      order[k + 1] = t;
+    }
+    const test = (c: number, t: number): void => {
+      if (torn[t] || triLo[3 * t + 1] > hi[3 * c + 1] || lo[3 * c + 1] > triHi[3 * t + 1] || triLo[3 * t + 2] > hi[3 * c + 2] || lo[3 * c + 2] > triHi[3 * t + 2]) return;
+      this.pairTriangle(mesh, c, t, v, h, slop, frictionScale);
+    };
+    // Of two that overlap along x one begins within the other.
+    for (let i = 0, first = 0; i < order.length; i++) {
+      const t = order[i];
+      while (first < sorted.length && lo[3 * sorted[first]] < triLo[3 * t]) first++;
+      for (let k = first; k < sorted.length && lo[3 * sorted[k]] <= triHi[3 * t]; k++) test(sorted[k], t);
+    }
+    for (let i = 0, first = 0; i < sorted.length; i++) {
+      const c = sorted[i];
+      while (first < order.length && triLo[3 * order[first]] <= lo[3 * c]) first++;
+      for (let k = first; k < order.length && triLo[3 * order[k]] <= hi[3 * c]; k++) test(c, order[k]);
+    }
+  }
+
+  private pairTriangle(mesh: SolidTriangles, i: number, t: number, v: RealArray, h: number, slop: number, frictionScale: number): void {
+    const { bodies, colliders, touch, corners, rest } = this, { x, invMass } = bodies;
+    const c = colliders[i], a = c.body, desc = c.desc, solid = mesh.solids[mesh.solidOf[t]];
+    const v0 = mesh.corners[3 * t], v1 = mesh.corners[3 * t + 1], v2 = mesh.corners[3 * t + 2];
+    if (a === v0 || a === v1 || a === v2 || !(desc.group & 0xffff) || !(desc.mask & 1)) return;
+    if (!((bodies.flags[a] | bodies.flags[v0] | bodies.flags[v1] | bodies.flags[v2]) & DYNAMIC)) return;
+    const own = desc.family !== 0 && desc.family === solid.family, thickness = c.radius + solid.radius;
+    let margin = this.margin[a] + this.triMargin[t];
+    if (own) {
+      if (!solid.self) return;
+      let away = Infinity;
+      let towards = 0;
+      for (let k = 0; k < 3; k++) {
+        const b = mesh.corners[3 * t + k];
+        away = Math.min(away, Math.hypot(rest[2 * a] - rest[2 * b], rest[2 * a + 1] - rest[2 * b + 1]));
+        towards = Math.max(towards, Math.hypot(v[3 * a] - v[3 * b], v[3 * a + 1] - v[3 * b + 1], v[3 * a + 2] - v[3 * b + 2]) * h);
+      }
+      // What lies side by side in the sheet does not touch, however it is folded. A cell counts as well, for sheets thinner than that.
+      if (away < Math.max(NEIGHBOURHOOD * thickness, NEIGHBOURHOOD * cellOf(mesh, t))) return;
+      // The sheet moves as a whole; only what its parts do towards each other needs looking ahead.
+      margin = Math.min(margin, SELF_LOOK * towards + 0.5 * thickness);
+    }
+    for (let k = 0; k < 3; k++) {
+      corners[k] = x[3 * v0 + k];
+      corners[3 + k] = x[3 * v1 + k];
+      corners[6 + k] = x[3 * v2 + k];
+    }
+    if (!normalOf(corners, side)) return;
+    this.pairCount++;
+    const key = this.pairKey(i, TRIANGLE + t), found = this.lookup.get(key), old = found === undefined ? undefined : this.previous[found];
+    // Closed surfaces keep everything outside. Others keep it where it was, and at first where its centre is.
+    let where = 1;
+    if (!mesh.closed[t]) {
+      const before = old ? -(old.basis[0] * side[0] + old.basis[1] * side[1] + old.basis[2] * side[2]) : 0;
+      const now = (c.p[0] - corners[0]) * side[0] + (c.p[1] - corners[1]) * side[1] + (c.p[2] - corners[2]) * side[2];
+      where = (Math.abs(before) > 0.2 ? before : now) < 0 ? -1 : 1;
+    }
+    let edges = 0;
+    for (let k = 0; k < 3; k++) {
+      const twin = mesh.twins[3 * t + k];
+      if (twin === NO_SPRING || twin > t || this.torn[twin]) edges |= 1 << k;
+    }
+    if (collideTriangle(c, corners, solid.radius, where, mesh.closed[t] === 1, margin, old ? margin : 0, edges, (k) => ownsCorner(mesh, this.torn, t, k), touch) === 0) return;
+
+    const m = this.nextManifold(), w = touch.weights;
+    m.key = key;
+    m.bodyA = a;
+    m.bodyB = v0;
+    m.colliderA = i;
+    m.colliderB = -1;
+    m.triangle = t;
+    m.corners[0] = v0; m.corners[1] = v1; m.corners[2] = v2;
+    m.count = touch.count;
+    m.muS = Math.sqrt(desc.frictionStatic * solid.friction) * frictionScale;
+    m.muD = Math.sqrt(desc.frictionDynamic * solid.friction) * frictionScale;
+    m.massScale = 1 / (invMass[a] + w[0] * w[0] * invMass[v0] + w[1] * w[1] * invMass[v1] + w[2] * w[2] * invMass[v2]) / (h * h) + (own ? 0 : THREAD_SHARE * (solid.stiffness ?? 0));
+    loadBasis(m.basis, touch.n[0], touch.n[1], touch.n[2]);
+    const at = m.c;
+    let claimed = 0;
+    // An old contact goes on in the one with its feature, or else in the nearest, within a fair part of the triangle.
+    const nearby = 0.25 * ((corners[3] - corners[0]) ** 2 + (corners[4] - corners[1]) ** 2 + (corners[5] - corners[2]) ** 2);
+    for (let k = 0; k < m.count; k++) {
+      const o = k * CONTACT_STRIDE;
+      m.feature[k] = touch.feature[k];
+      for (let d = 0; d < 3; d++) {
+        at[o + RA + d] = touch.pA[3 * k + d] - x[3 * a + d];
+        at[o + RB + d] = w[3 * k + d];
+      }
+      at[o + C0] = touch.depth[k] - slop;
+      at.fill(0, o + C0 + 1, o + CONTACT_STRIDE);
+      at[o + STICK] = 1;
+    }
+    if (!old) return;
+    for (let k = 0; k < m.count; k++) {
+      for (let p = 0; p < old.count; p++) {
+        if (old.feature[p] !== m.feature[k] || claimed & (1 << p)) continue;
+        claimed |= 1 << p;
+        inherit(m, k * CONTACT_STRIDE, old, p * CONTACT_STRIDE);
+        m.feature[k] |= MATCHED;
+        break;
+      }
+    }
+    for (let k = 0; k < m.count; k++) {
+      if (m.feature[k] & MATCHED) {
+        m.feature[k] = (m.feature[k] & ~MATCHED) >>> 0;
+        continue;
+      }
+      let best = nearby, from = -1;
+      for (let p = 0; p < old.count; p++) {
+        if (claimed & (1 << p)) continue;
+        let d2 = 0;
+        for (let d = 0; d < 3; d++) {
+          let apart = 0;
+          for (let n = 0; n < 3; n++) apart += (w[3 * k + n] - old.c[p * CONTACT_STRIDE + RB + n]) * corners[3 * n + d];
+          d2 += apart * apart;
+        }
+        if (d2 < best) { best = d2; from = p; }
+      }
+      if (from < 0) continue;
+      claimed |= 1 << from;
+      inherit(m, k * CONTACT_STRIDE, old, from * CONTACT_STRIDE);
+    }
+  }
+
+  private nextManifold(): Manifold {
+    let m = this.manifolds[this.count];
+    if (m === undefined) this.manifolds.push((m = new Manifold(this.precision)));
+    this.count++;
+    m.triangle = -1;
+    return m;
   }
 
   private travel(body: number, axis: number): number {
@@ -245,6 +433,7 @@ export class ContactSystem {
     const da = ca.desc;
     const db = cb.desc;
     if ((da.family !== 0 && da.family === db.family) || !(da.group & db.mask) || !(db.group & da.mask)) return;
+    if (cb.kind !== SOLID_PLANE && (this.inMesh[a] || this.inMesh[b])) return;
     if (this.excluded.size > 0 && this.excluded.has(this.pairKey(Math.min(a, b), Math.max(a, b)))) return;
     this.pairCount++;
     const reach = this.margin[a] + this.margin[b];
@@ -264,9 +453,7 @@ export class ContactSystem {
     }
     if (set.count === 0) return;
 
-    let m = this.manifolds[this.count];
-    if (m === undefined) this.manifolds.push((m = new Manifold(this.precision)));
-    this.count++;
+    const m = this.nextManifold();
     m.key = this.pairKey(i, j);
     m.bodyA = a;
     m.bodyB = b;
@@ -277,25 +464,7 @@ export class ContactSystem {
     m.muD = Math.sqrt(da.frictionDynamic * db.frictionDynamic) * frictionScale;
     m.massScale = 1 / (bodies.invMass[a] + bodies.invMass[b]) / (h * h);
     const { basis, c } = m;
-    const nx = set.n[0];
-    const ny = set.n[1];
-    const nz = set.n[2];
-    // Orthonormal basis from one vector; continuous except when n crosses the horizontal plane.
-    const s = ny >= 0 ? 1 : -1;
-    const u = -1 / (s + ny);
-    const w = nx * nz * u;
-    const tx = 1 + s * nx * nx * u;
-    const ty = -s * nx;
-    const tz = s * w;
-    basis[0] = nx;
-    basis[1] = ny;
-    basis[2] = nz;
-    basis[3] = tx;
-    basis[4] = ty;
-    basis[5] = tz;
-    basis[6] = ny * tz - nz * ty;
-    basis[7] = nz * tx - nx * tz;
-    basis[8] = nx * ty - ny * tx;
+    loadBasis(basis, set.n[0], set.n[1], set.n[2]);
 
     const found = this.lookup.get(m.key);
     const old = found === undefined ? undefined : this.previous[found];
@@ -351,6 +520,37 @@ export class ContactSystem {
 }
 
 const MATCHED = 0x80000000;
+const NO_SPRING = 0xffffffff;
+/** Added to the number of a triangle in the key of a contact, where colliders have their own. */
+const TRIANGLE = 0x2000000;
+/** How far two parts of a cloth look ahead for each other, as a share of the way they make towards each other in a step. */
+const SELF_LOOK = 1.5;
+const side = new Float64Array(3);
+
+/** Shortest edge of a triangle on the flat sheet. */
+function cellOf(mesh: SolidTriangles, t: number): number {
+  const r = mesh.rest, o = 6 * t;
+  return Math.min(Math.hypot(r[o] - r[o + 2], r[o + 1] - r[o + 3]), Math.hypot(r[o + 2] - r[o + 4], r[o + 3] - r[o + 5]), Math.hypot(r[o + 4] - r[o], r[o + 5] - r[o + 1]));
+}
+
+/** Orthonormal basis from one vector; continuous except when n crosses the horizontal plane. */
+function loadBasis(basis: RealArray, nx: number, ny: number, nz: number): void {
+  const s = ny >= 0 ? 1 : -1;
+  const u = -1 / (s + ny);
+  const w = nx * nz * u;
+  const tx = 1 + s * nx * nx * u;
+  const ty = -s * nx;
+  const tz = s * w;
+  basis[0] = nx;
+  basis[1] = ny;
+  basis[2] = nz;
+  basis[3] = tx;
+  basis[4] = ty;
+  basis[5] = tz;
+  basis[6] = ny * tz - nz * ty;
+  basis[7] = nz * tx - nx * tz;
+  basis[8] = nx * ty - ny * tx;
+}
 
 /** Carries force, stiffness and static-friction slip from an old contact to a new one (Sec. 3.3 and 3.7). */
 function inherit(m: Manifold, o: number, old: Manifold, p: number): void {

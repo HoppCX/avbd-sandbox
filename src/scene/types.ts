@@ -166,7 +166,10 @@ export interface BendDesc {
   springs: [number, number];
 }
 
-/** What makes a surface solid between its vertices, too. The vertices have sphere colliders of the same radius, friction and family. */
+/**
+ * What makes a surface solid between its vertices, too. The vertices have sphere colliders of the same radius, friction and family, which then only touch
+ * planes: everything else meets the triangles and their corners.
+ */
 export interface SolidDesc {
   /** Half the thickness, metres. */
   radius: number;
@@ -175,6 +178,8 @@ export interface SolidDesc {
   family: number;
   /** The surface touches itself, away from the immediate neighbourhood. Needs `size`. */
   self: boolean;
+  /** N/m, that of the threads. A vertex weighs next to nothing, but whoever pushes it pulls at them. Default 0. */
+  stiffness?: number;
 }
 
 /** A triangle mesh whose vertices are particle bodies: cloth, or the skin of a soft body. */
