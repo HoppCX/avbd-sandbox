@@ -44,7 +44,10 @@
         const still = document.getElementById(small ? 'still-small' : innerWidth >= 1500 ? 'still-roomy' : 'still-wide');
         if (still && navigator.gpu) {
           // The caption is that of the opening scene.
-          if (/[#&]scene=/.test(location.hash)) still.content.querySelector('.caption').style.visibility = 'hidden';
+          if (/[#&]scene=/.test(location.hash)) {
+            still.content.querySelector('.caption').style.visibility = 'hidden';
+            still.content.querySelector('.caption-body')?.remove();
+          }
           document.getElementById('ui').append(still.content);
           // It is there from the start. Only what comes later makes an entrance.
           for (const a of document.getAnimations()) if (a.effect.getComputedTiming().endTime < Infinity) a.finish();
