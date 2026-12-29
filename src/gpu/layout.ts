@@ -9,6 +9,8 @@ export const NONE = 0xffffffff;
 export const MAX_COLORS = 32;
 export const JACOBI_COLOR = 31;
 export const PLANE_BIT = 0x40000000;
+/** With PLANE_BIT unset: collider B of a contact is a triangle of a solid surface. */
+export const TRIANGLE_BIT = 0x20000000;
 
 export const PF = { VBD: 1, RESCALE: 2, POST_STABILIZE: 4 } as const;
 export const BF = { DYNAMIC: 1, KINEMATIC: 2, PARTICLE: 4, DEAD: 8 } as const;
@@ -19,7 +21,7 @@ export const JF = {
 } as const;
 export const ANG_MODE = { free: 0, fixed: 1, hinge: 2, cone: 3 } as const;
 export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
-export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2 } as const;
+export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2, BEND: 3 } as const;
 export const CNT = {
   PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
   COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, COUNT: 16,
@@ -27,7 +29,7 @@ export const CNT = {
 export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, HASH: 4, COLOR0: 8, COUNT: 40 } as const;
 
 /** Strides in words. */
-export const PARAMS_WORDS = 48;
+export const PARAMS_WORDS = 60;
 export const POSE_WORDS = 8;
 export const VELOCITY_WORDS = 12;
 export const BODY_WORDS = 24;
@@ -46,6 +48,7 @@ export const PARAMS = {
   bvhLeafCount: 27, adjStaticOffsets: 28, adjStaticEntries: 29, adjContactOffsets: 30, adjContactEntries: 31,
   grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, adjExcludeOffsets: 39, grabTarget: 40, adjExcludeEntries: 43, contactAlpha: 44,
   grabTurnX: 45, grabTurnY: 46, grabTurnZ: 47,
+  triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yr: 12, inertia: 16, radius: 19, flags: 20 } as const;
 export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
@@ -61,6 +64,9 @@ export const SPRING = {
   damping: 12, breakForce: 13, radius: 14, massScale: 15, lambda: 16, k: 17, c0: 18, load: 19, reel: 20,
 } as const;
 export const TET = { v: 0, dm0: 4, volume: 7, dm1: 8, mu: 11, dm2: 12, lambda: 15, damping: 16, lam: 17, k: 18, c0: 19 } as const;
+
+/** A bend element lies in the buffer of the tetrahedra, behind the last one: PARAMS.tetCount + i. */
+export const BEND = { v: 0, weights: 4, stiffness: 8, damping: 9, springs: 10 } as const;
 
 /** f32 / u32 views over one allocation. */
 export class Words {

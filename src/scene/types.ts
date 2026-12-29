@@ -149,6 +149,34 @@ export interface TetDesc {
   damping: number;
 }
 
+/**
+ * Resistance to bending: a weighted sum of up to four particles that vanishes for every flat shape, held at zero by a spring. (-1, 2, -1) along a
+ * thread is its curvature, (1, -1, -1, 1) on a cell its twist.
+ */
+export interface BendDesc {
+  /** Particles. With three of them the last one repeats the first and has weight 0. */
+  bodies: [number, number, number, number];
+  /** They add up to zero. */
+  weights: [number, number, number, number];
+  /** N per metre of the sum. */
+  stiffness: number;
+  /** s. The stiffness times this acts against changes of the sum. */
+  damping: number;
+  /** Springs it lies on. It ends when one of them breaks. NONE (0xffffffff) for none. */
+  springs: [number, number];
+}
+
+/** What makes a surface solid between its vertices, too. The vertices have sphere colliders of the same radius, friction and family. */
+export interface SolidDesc {
+  /** Half the thickness, metres. */
+  radius: number;
+  friction: number;
+  /** Nothing of the same non-zero family is touched, except by `self`. */
+  family: number;
+  /** The surface touches itself, away from the immediate neighbourhood. Needs `size`. */
+  self: boolean;
+}
+
 /** A triangle mesh whose vertices are particle bodies: cloth, or the skin of a soft body. */
 export interface SurfaceDesc {
   /** Triples of body indices. */
@@ -159,6 +187,12 @@ export interface SurfaceDesc {
   doubleSided: boolean;
   /** Optional UV per triangle corner (6 floats per triangle) for patterns. */
   uvs?: Float32Array;
+  /** Metres that the UVs 0..1 span on the cloth at rest. */
+  size?: [number, number];
+  /** Collides as a surface. Without it only the colliders of the vertices do. */
+  solid?: SolidDesc;
+  /** Air pushes on its triangles: SolverParams.wind and airDensity. */
+  air?: boolean;
 }
 
 export interface SolverParams {
@@ -192,6 +226,10 @@ export interface SolverParams {
   angularDamping: number;
   /** Penetration left in place so that resting contacts persist, metres. */
   contactSlop: number;
+  /** m/s. Moves surfaces with `air`, by the area and the direction they turn towards it. */
+  wind: Vec3;
+  /** kg/m^3 of the air that such surfaces move through. */
+  airDensity: number;
 }
 
 export interface CameraDesc {
@@ -294,6 +332,7 @@ export interface SceneDesc {
   joints: JointDesc[];
   springs: SpringDesc[];
   tets: TetDesc[];
+  bends?: BendDesc[];
   surfaces: SurfaceDesc[];
   camera: CameraDesc;
   /** A body the camera travels with, for scenes with a vehicle. */

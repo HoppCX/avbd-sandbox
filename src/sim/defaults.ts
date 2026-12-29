@@ -23,6 +23,8 @@ export const DEFAULT_PARAMS: Readonly<SolverParams> = {
   linearDamping: 0,
   angularDamping: 0.05,
   contactSlop: 0.002,
+  wind: [0, 0, 0],
+  airDensity: 1.2,
 };
 
 /**
