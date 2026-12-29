@@ -116,7 +116,7 @@ export class Worlds {
     const still = !this.state.playing.peek(), pending = world.snapshot(), memory = JSON.stringify(world.scene.memory ?? []);
     let origin: Origin | null = null;
     if (own?.world.origin) origin = { ...own.world.origin, tick: own.world.origin.tick + tick, memory };
-    else if (!own && world.scene.update) origin = { scene: def.id, options: { ...options }, tick, bodies: world.scene.bodies.map((_, i) => i), joints: world.scene.joints.map((_, i) => i), memory };
+    else if (!own && world.scene.update) origin = { scene: def.id, options: { ...options }, tick, bodies: world.scene.bodies.map((_, i) => i), joints: world.scene.joints.map((_, i) => i), springs: world.scene.springs.map((_, i) => i), memory };
     const taken = await pending;
     if (!taken) return null;
     const { freeze, inSlices } = await fetchFormat();
@@ -256,15 +256,16 @@ export class Worlds {
         if (!origin || !from) return scene;
         const options = defaultOptions(from);
         for (const o of from.options ?? []) if (Object.hasOwn(origin.options, o.id)) options[o.id] = snap(o, origin.options[o.id]!);
-        const { update, memory = [] } = from.build(options);
+        const { update, memory = [], followTurns } = from.build(options);
         // Whoever defines a world has read or written one.
         if (!update || !format) return scene;
         const { recall, resume } = format;
         recall(memory, origin.memory);
-        return { ...scene, memory, update: resume(update, origin, scene.params.dt ?? 1 / 60) };
+        return { ...scene, memory, ...(followTurns && { followTurns }), update: resume(update, origin, scene.params.dt ?? 1 / 60) };
       },
     };
     if (from?.keys) def.keys = from.keys;
+    if (from?.controls) def.controls = from.controls;
     this.own.set(def, { id, world, link, file });
     return def;
   }

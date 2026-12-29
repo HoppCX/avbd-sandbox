@@ -1,4 +1,4 @@
-import type { SolverParams, Vec3 } from '../scene/types.ts';
+import type { Quat, SolverParams, Vec3 } from '../scene/types.ts';
 import type { SimStats } from '../sim/types.ts';
 import type { Engine } from './engine.ts';
 import { bind, computeLayout, kernel, type Kernel } from './kernel.ts';
@@ -28,6 +28,8 @@ const MB = 2 ** 20;
 /** A change from outside between two ticks, as it has to be repeated when the ticks after it are run again. */
 export type Edit = (engine: Engine) => void;
 
+export interface Reel { readonly rest: number; readonly speed: number }
+
 /** What the processor remembers of a tick. */
 export interface Moment {
   readonly tick: number;
@@ -39,9 +41,12 @@ export interface Moment {
   readonly roster: RosterState;
   /** A copy of SceneDesc.memory. */
   readonly memory: object[] | undefined;
+  /** How long the ropes and rods with a winch were at its end, and how fast they got longer. */
+  readonly reels: ReadonlyMap<number, Reel>;
   /** What was measured at its end, once that is known, and where the bodies were that the camera watches. */
   stats: SimStats | null;
   watched: ReadonlyMap<number, Vec3> | null;
+  turns: ReadonlyMap<number, Quat> | null;
 }
 
 interface Segment {

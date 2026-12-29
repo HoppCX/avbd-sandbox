@@ -106,6 +106,32 @@ describe('the script of a saved world', () => {
     expect(rt.setMotorSpeed.mock.calls).toEqual([[0, 9]]);
   });
 
+  it('goes on winding its ropes and knows what its magnet holds', () => {
+    const b = new SceneBuilder();
+    const [gone, crane, magnet, load] = [0, 1, 2, 3].map((x) => b.box([0.2, 0.2, 0.2], { at: [2 * x, 1, 0] }));
+    b.spring(gone!, [0, 1, 0], crane!, [2, 1, 0], { stiffness: 9 });
+    const rope = b.rope(crane!, [2, 1, 0], magnet!, [4, 1, 0]);
+    b.weld(gone!, crane!, [1, 1, 0]);
+    const scene = b.build(), s = snapshotOf(scene);
+    s.removed.add(gone!);
+    s.joints[0] = s.springs[0] = null;
+    // Made by the magnet while the world ran.
+    s.joints[1] = { ...scene.joints[0]!, bodyA: magnet!, bodyB: load! };
+    const memory = JSON.stringify([{ hold: { body: load, joint: 1 }, other: { body: gone, joint: 0 }, speed: 2 }]);
+    const world = kept(run(freeze(s, view(scene, { ...itself(scene), springs: [0, 1], memory }))));
+    expect(JSON.parse(world.origin!.memory)).toEqual([{ hold: { body: 2, joint: 0 }, other: { body: -1, joint: -1 }, speed: 2 }]);
+    const hold = { body: 2, joint: 0 };
+    const rt = { time: 0, tick: 0, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), setReelSpeed: vi.fn(), grip: vi.fn(), release: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    resume((r) => {
+      r.setReelSpeed!(rope, 0.5);
+      r.grip!(hold, magnet!, { at: [0, 0, 0], direction: [0, -1, 0], reach: 1, strength: 1 });
+      r.release!(hold);
+    }, world.origin!, 1 / 60)(rt);
+    expect(rt.setReelSpeed.mock.calls).toEqual([[0, 0.5]]);
+    expect(rt.grip.mock.calls[0]!.slice(0, 2)).toEqual([hold, 1]);
+    expect(rt.release).toHaveBeenCalledWith(hold);
+  });
+
   it('gets its notes back, but only what fits them', () => {
     const fresh = () => [{ phase: 'ready', shots: 0, manned: false, speeds: [0, 0] }, [{ joint: 3, speed: 0 }]];
     const notes = fresh(), later = [{ phase: 'wind', shots: 3, manned: true, speeds: [1, 2] }, [{ joint: 3, speed: 9 }]];

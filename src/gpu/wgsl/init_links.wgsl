@@ -96,7 +96,9 @@ fn initSprings(@builtin(global_invocation_id) gid: vec3u) {
   s.massScale = unitOf(inverseMass(s.bodyA) + inverseMass(s.bodyB));
   let a = bodies[s.bodyA].x0p.xyz - bodies[s.bodyB].x0p.xyz;
   let d = a + (qrot(bodies[s.bodyA].x0q, s.rA) - qrot(bodies[s.bodyB].x0q, s.rB));
+  // The error so far, before a winch moves on: what it pulls in from now on has to come at once, like the turn of a motor.
   s.c0 = length(d) - s.rest;
+  s.rest = max(s.rest + s.reel * params.dt, 0.0);
   if ((s.flags & 255u) == SF_SPRING) {
     s.k = warmSoft(s.k, s.massScale, s.stiffness);
   } else {

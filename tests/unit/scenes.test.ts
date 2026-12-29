@@ -107,7 +107,7 @@ describe.each(SCENES.map((s) => [s.id, s] as const))('scene %s', (_id, def) => {
     const scene = def.build(options(def, 'default'));
     if (!scene.update) return;
     let tick = 0;
-    const input = { x: 0, y: 0, action: false };
+    const input = { x: 0, y: 0, action: false, right: { x: 0, y: 0 } };
     const body = (i: number): void => {
       expect(scene.bodies[i]).toBeDefined();
     };
@@ -128,6 +128,16 @@ describe.each(SCENES.map((s) => [s.id, s] as const))('scene %s', (_id, def) => {
         expect(angular?.type === 'hinge' && angular.motor !== undefined).toBe(true);
         expect(Number.isFinite(speed)).toBe(true);
       },
+      setReelSpeed: (i, speed) => {
+        expect(scene.springs[i]?.mode).toMatch(/^(rope|rod)$/);
+        expect(Number.isFinite(speed)).toBe(true);
+      },
+      grip: (hold, holder, spec) => {
+        body(holder);
+        expect(scene.memory).toContain(hold);
+        expect([...spec.at, ...spec.direction, spec.reach, spec.strength].every(Number.isFinite)).toBe(true);
+      },
+      release: (hold) => expect(scene.memory).toContain(hold),
       spawn: (s) => {
         expect([...s.pos, ...(s.linVel ?? [])].every(Number.isFinite)).toBe(true);
       },
@@ -140,6 +150,8 @@ describe.each(SCENES.map((s) => [s.id, s] as const))('scene %s', (_id, def) => {
       input.action = tick % 100 < 5;
       input.x = tick < 300 ? 1 : -1;
       input.y = tick < 450 ? 1 : 0;
+      input.right.x = tick % 200 < 100 ? 1 : -1;
+      input.right.y = tick % 300 < 150 ? 1 : -1;
       scene.update(runtime);
     }
   });
@@ -160,6 +172,16 @@ describe('input', () => {
       get action() {
         read.add(' ');
         return false;
+      },
+      right: {
+        get x() {
+          read.add('arrowleft').add('arrowright');
+          return 0;
+        },
+        get y() {
+          read.add('arrowup').add('arrowdown');
+          return 0;
+        },
       },
     };
     const nothing = (): void => {};

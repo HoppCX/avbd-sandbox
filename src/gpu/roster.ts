@@ -141,6 +141,15 @@ export class Roster {
 
   // -------------------------------------------------------------------------------------------------------------------- links
 
+  /** Gives up a joint that was made at run time. False if there is no such joint, or not any more. */
+  untie(index: number, tick: number): boolean {
+    if (!this.made.joints.delete(index)) return false;
+    this.freed.joints.push({ index, since: tick });
+    this.masses.freed('joints', index);
+    this.latest = null;
+    return true;
+  }
+
   /**
    * A slot for a new link, or -1. What a slot holds beyond the description is known only to the GPU, so a slot is used again only once the
    * history no longer reaches back to its last link (`since` before `oldest`), or for want of any other: then `spoils` is set.

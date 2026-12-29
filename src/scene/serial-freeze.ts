@@ -3,7 +3,7 @@
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { Snapshot } from '../sim/types.ts';
 import { FARTHEST, FASTEST, sliced, type Origin, type SavedWorld } from './serial.ts';
-import type { CameraDesc, SceneDesc, SceneRuntime, SolverParams, SpringDesc, SurfaceDesc, Vec3 } from './types.ts';
+import type { CameraDesc, Hold, SceneDesc, SceneRuntime, SolverParams, SpringDesc, SurfaceDesc, Vec3 } from './types.ts';
 
 /** Numbers per body in the arrays of a snapshot. */
 const POSE = 8;
@@ -21,6 +21,15 @@ export interface View {
 /** Only what differs from the defaults, because the defaults may get better. */
 const ownParams = (params: Readonly<SolverParams>): Partial<SolverParams> =>
   Object.fromEntries(Object.entries(params).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(DEFAULT_PARAMS[key as keyof SolverParams])));
+
+/** The notes of a script under the new numbers of a world. What a magnet holds is all that they say about bodies and joints that came about at run time. */
+function renumber(memory: string, body: (old: number) => number, joint: (old: number) => number): string {
+  return JSON.stringify(JSON.parse(memory || '[]', (_, value: unknown) => {
+    if (typeof value !== 'object' || value === null || Object.keys(value).sort().join() !== 'body,joint') return value;
+    const hold = value as Hold, now = { body: body(hold.body), joint: joint(hold.joint) };
+    return now.body < 0 || now.joint < 0 ? { body: -1, joint: -1 } : now;
+  }));
+}
 
 /** Goes in slices, like everything about large worlds. */
 export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Generator<void, SavedWorld> {
@@ -56,7 +65,7 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
   const here = (body: number): boolean => place[body]! >= 0;
 
   const colliders: SceneDesc['colliders'] = [], visuals: SceneDesc['visuals'] = [], joints: SceneDesc['joints'] = [], springs: SpringDesc[] = [], tets: SceneDesc['tets'] = [];
-  const jointsFrom: number[] = [], springAt = new Int32Array(s.springs.length).fill(-1);
+  const jointsFrom: number[] = [], springsFrom: number[] = [], springAt = new Int32Array(s.springs.length).fill(-1);
   yield* sliced(s.colliders.length, (i) => { const c = s.colliders[i]!; if (here(c.body)) colliders.push({ ...c, body: place[c.body]! }); });
   yield* sliced(s.visuals.length, (i) => { const v = s.visuals[i]!; if (here(v.body)) visuals.push({ ...v, body: place[v.body]! }); });
   yield* sliced(s.joints.length, (i) => {
@@ -69,6 +78,7 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
     const spring = s.springs[i];
     if (!spring || !here(spring.bodyA) || !here(spring.bodyB)) return;
     springAt[i] = springs.length;
+    springsFrom.push(i);
     springs.push({ ...spring, bodyA: place[spring.bodyA]!, bodyB: place[spring.bodyB]! });
   });
   yield* sliced(s.tets.length, (i) => {
@@ -99,7 +109,12 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
   if (s.spawnHeadroom !== undefined) scene.spawnHeadroom = s.spawnHeadroom;
   return {
     title, scene, still,
-    origin: origin && { ...origin, bodies: Int32Array.from(from, (i) => origin.bodies[i] ?? -1), joints: Int32Array.from(jointsFrom, (i) => origin.joints[i] ?? -1) },
+    origin: origin && {
+      ...origin,
+      memory: renumber(origin.memory, (i) => place[i] ?? -1, (i) => jointsFrom.indexOf(i)),
+      ...(origin.springs && springs.some((x) => x.mode !== 'spring') && { springs: Int32Array.from(springsFrom, (i) => origin.springs![i] ?? -1) }),
+      bodies: Int32Array.from(from, (i) => origin.bodies[i] ?? -1), joints: Int32Array.from(jointsFrom, (i) => origin.joints[i] ?? -1),
+    },
   };
 }
 
@@ -128,7 +143,7 @@ export function resume(script: NonNullable<SceneDesc['update']>, origin: Origin,
     for (let i = 0; i < list.length; i++) if (list[i]! >= 0) map.set(list[i]!, i);
     return map;
   };
-  const bodies = reverse(origin.bodies), joints = reverse(origin.joints);
+  const bodies = reverse(origin.bodies), joints = reverse(origin.joints), springs = reverse(origin.springs ?? []);
   let lost = false;
   return (rt) => {
     if (lost) return;
@@ -136,6 +151,9 @@ export function resume(script: NonNullable<SceneDesc['update']>, origin: Origin,
       time: rt.time + origin.tick * dt, tick: rt.tick + origin.tick, input: rt.input, spawn: (spec) => rt.spawn(spec), field: (event) => rt.field(event),
       setBodyVelocity: (body, lin, ang) => { const now = bodies.get(body); if (now !== undefined) rt.setBodyVelocity(now, lin, ang); },
       setMotorSpeed: (joint, speed) => { const now = joints.get(joint); if (now !== undefined) rt.setMotorSpeed(now, speed); },
+      setReelSpeed: (spring, speed) => { const now = springs.get(spring); if (now !== undefined) rt.setReelSpeed?.(now, speed); },
+      grip: (hold, holder, spec) => { const now = bodies.get(holder); if (now !== undefined) rt.grip?.(hold, now, spec); },
+      release: (hold) => rt.release?.(hold),
       ...(rt.watched && { watched: new Map([...rt.watched].flatMap(([now, at]) => { const body = origin.bodies[now] ?? -1; return body < 0 ? [] : [[body, at] as const]; })) }),
     };
     try {

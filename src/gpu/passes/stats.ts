@@ -1,4 +1,4 @@
-import type { Vec3 } from '../../scene/types.ts';
+import type { Quat, Vec3 } from '../../scene/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
 import { areCompiled } from '../compile.ts';
 import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
@@ -8,10 +8,10 @@ import type { ManifoldSlot } from './adjacency.ts';
 import { dispatchCounted, mostManifolds } from './dispatch.ts';
 
 const RECORD_BYTES = 32;
-/** The result, the counters, and the positions of a few bodies. */
+/** The result, the counters, and the poses of a few bodies. */
 const POSITIONS_AT = RECORD_BYTES + CNT.COUNT * 4;
 const MOST_WATCHED = 32;
-const SAMPLE_BYTES = POSITIONS_AT + MOST_WATCHED * 16;
+const SAMPLE_BYTES = POSITIONS_AT + MOST_WATCHED * POSE_WORDS * 4;
 /** Readbacks in flight. When the GPU is further behind than this, samples are skipped rather than queued. */
 const RING = 4;
 
@@ -28,6 +28,7 @@ export interface Measurement {
   counters: Uint32Array;
   /** Where the bodies given to encode() were. */
   positions: ReadonlyMap<number, Vec3>;
+  turns: ReadonlyMap<number, Quat>;
 }
 
 /** Reduces the state of the scene to a handful of numbers on the GPU and hands them to the CPU without waiting for them. */
@@ -95,7 +96,7 @@ export class StatsPass {
     enc.copyBufferToBuffer(this.records, 0, buffer, 0, RECORD_BYTES);
     enc.copyBufferToBuffer(this.buffers.counters, 0, buffer, RECORD_BYTES, CNT.COUNT * 4);
     const watched = bodies.slice(0, MOST_WATCHED);
-    watched.forEach((body, i) => enc.copyBufferToBuffer(this.buffers.poses, body * POSE_WORDS * 4, buffer, POSITIONS_AT + 16 * i, 16));
+    watched.forEach((body, i) => enc.copyBufferToBuffer(this.buffers.poses, body * POSE_WORDS * 4, buffer, POSITIONS_AT + 32 * i, 32));
     this.pending = { buffer, tick, watched };
   }
 
@@ -118,7 +119,8 @@ export class StatsPass {
     return {
       tick, maxPenetration: r[0]!, maxJointError: r[1]!, meanJointError: r[3]! > 0 ? r[2]! / r[3]! : 0, kineticEnergy: r[4]!, brokenJoints: r[5]!,
       maxSpeed: r[6]!, counters: new Uint32Array(bytes, RECORD_BYTES, CNT.COUNT),
-      positions: new Map(watched.map((body, i) => [body, [...new Float32Array(bytes, POSITIONS_AT + 16 * i, 3)] as Vec3])),
+      positions: new Map(watched.map((body, i) => [body, [...new Float32Array(bytes, POSITIONS_AT + 32 * i, 3)] as Vec3])),
+      turns: new Map(watched.map((body, i) => [body, [...new Float32Array(bytes, POSITIONS_AT + 32 * i + 16, 4)] as Quat])),
     };
   }
 

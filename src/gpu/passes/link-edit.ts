@@ -5,7 +5,7 @@ import { JF, JOINT, JOINT_WORDS, PARAMS, SF, SPRING, SPRING_WORDS, Words } from 
 import { wgsl } from '../shader.ts';
 import { STIFFNESS_DEFINES as defines } from './numerics.ts';
 
-const ENTRIES = ['cutJoints', 'cutSprings', 'reapJoints', 'reapSprings', 'attachJoint', 'attachSpring', 'weighJoints', 'weighSprings', 'settleExclusions'] as const;
+const ENTRIES = ['cutJoints', 'cutSprings', 'reapJoints', 'reapSprings', 'attachJoint', 'attachSpring', 'untieJoint', 'weighJoints', 'weighSprings', 'settleExclusions'] as const;
 type Entry = (typeof ENTRIES)[number];
 
 /** Cuts, clears, fits and weighs joints and springs. Every method needs all kernels, submits its own command buffer and takes effect before the next step. */
@@ -49,6 +49,9 @@ export class LinkEditor {
 
   /** Call after WorldBuffers.uploadStaticAdjacency: strikes the pairs whose joint is broken out of the exclusion lists. */
   settleExclusions(): void { this.run([['settleExclusions', Math.ceil(this.buffers.paramWords.u[PARAMS.jointCount]! / 64)]]); }
+
+  /** Breaks one joint. It cannot be cut twice. */
+  untie(index: number): void { this.attach('untieJoint', index); }
 
   /** Tells every link the mass that hangs on it: joints, then springs. */
   weigh(masses: ArrayLike<number>): void {

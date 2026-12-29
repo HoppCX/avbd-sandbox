@@ -22,6 +22,8 @@ export interface Origin {
   /** For every body and joint of the world its index in that scene, or -1. */
   bodies: ArrayLike<number>;
   joints: ArrayLike<number>;
+  /** The same for springs, ropes and rods. Worlds of version 1 do not have it; their scripts cannot turn a winch. */
+  springs?: ArrayLike<number>;
   /** SceneDesc.memory as JSON, or nothing. See recall() in serial-freeze.ts. */
   memory: string;
 }
@@ -48,7 +50,7 @@ export const FARTHEST = 10_000;
 export const FASTEST = 2000;
 
 const MAGIC = [0x41, 0x56, 0x42, 0x44]; // AVBD
-const VERSION = 1;
+const VERSION = 2;
 /** Steps of a position (m), of a velocity (m/s, rad/s) and of the small components of a rotation. */
 const PLACE = 2 ** -16;
 const PACE = 2 ** -10;
@@ -287,6 +289,8 @@ function writeParams(w: Writer, params: Partial<SolverParams>): void {
   }
 }
 
+const hasWinches = (origin: Origin | null): origin is Origin & { springs: ArrayLike<number> } => (origin?.springs?.length ?? 0) > 0;
+
 /** The world without its compression, in slices: every `yield` is a chance to do something else. */
 export function* writeWorld({ title, scene, origin, still }: SavedWorld): Generator<void, Uint8Array<ArrayBuffer>> {
   const w = new Writer(), rest = new Writer(), materials = new Table();
@@ -309,6 +313,7 @@ export function* writeWorld({ title, scene, origin, still }: SavedWorld): Genera
     yield* writeColumn(rest, origin.bodies.length, (i) => origin.bodies[i]! + 1);
     yield* writeColumn(rest, origin.joints.length, (i) => origin.joints[i]! + 1);
     rest.text(origin.memory.length <= MOST.memory / 4 ? origin.memory : '');
+    if (hasWinches(origin)) yield* writeColumn(rest, origin.springs.length, (i) => origin.springs[i]! + 1);
   }
 
   const { camera } = scene;
@@ -632,6 +637,11 @@ export function* readWorld(content: Uint8Array): Generator<void, SavedWorld> {
     yield* readColumn(r, bodies.length, MOST.bodies, 'a body', (i, x) => { whose.bodies[i] = x - 1; });
     yield* readColumn(r, joints.length, MOST.joints, 'a joint', (i, x) => { whose.joints[i] = x - 1; });
     origin = { scene, options, tick, ...whose, memory: r.text(MOST.memory, 'what the script had noted') };
+    if (r.left > 0) {
+      const whoseSprings = new Int32Array(springs.length);
+      yield* readColumn(r, springs.length, MOST.springs, 'a spring', (i, x) => { whoseSprings[i] = x - 1; });
+      origin.springs = whoseSprings;
+    }
   }
   r.check(r.left === 0, 'there is something after the end');
   const scene: SceneDesc = { bodies, colliders, visuals, materials, joints, springs, tets, surfaces, camera, params };
@@ -667,7 +677,8 @@ export async function encodeWorld(world: SavedWorld): Promise<Uint8Array<ArrayBu
   const content = await inSlices(writeWorld(world));
   const packed = await new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer();
   const out = new Uint8Array(MAGIC.length + 1 + packed.byteLength);
-  out.set([...MAGIC, VERSION]);
+  // Pages of version 1 can read whatever has no springs that a script may turn.
+  out.set([...MAGIC, hasWinches(world.origin) ? VERSION : 1]);
   out.set(new Uint8Array(packed), MAGIC.length + 1);
   return out;
 }

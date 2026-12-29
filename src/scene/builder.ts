@@ -301,6 +301,7 @@ export class SceneBuilder {
   private cameraDesc: CameraDesc = { target: [0, 1, 0], distance: 10, yaw: 0.6, pitch: 0.35 };
   private overrides: Partial<SolverParams> = {};
   private followed: number | undefined;
+  private followTurns = false;
   private readonly shots: ShotDesc[] = [];
   private headroomSlots: number | undefined;
   private families = 0;
@@ -323,9 +324,10 @@ export class SceneBuilder {
     this.cameraDesc = desc;
   }
 
-  /** Lets the camera travel with a body. */
-  follow(body: number): void {
+  /** Lets the camera travel with a body. `turning`: and stay behind it when it turns. */
+  follow(body: number, turning = false): void {
     this.followed = body;
+    this.followTurns = turning;
   }
 
   /** Adds a shot to what the camera shows by itself. */
@@ -873,6 +875,7 @@ export class SceneBuilder {
     if (scripts.length > 0) scene.update = (rt) => scripts.forEach((run) => run(rt));
     if (this.memories.length > 0) scene.memory = [...this.memories];
     if (this.followed !== undefined) scene.follow = this.followed;
+    if (this.followTurns) scene.followTurns = true;
     if (this.shots.length > 0) scene.shots = this.shots;
     if (this.headroomSlots !== undefined) scene.spawnHeadroom = this.headroomSlots;
     validateScene(scene);
