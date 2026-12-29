@@ -48,7 +48,9 @@ export function watch() {
     steps = steps.filter((s) => !reached.includes(s));
     for (const [name] of reached) {
       note(name);
-      log.at[name] = { time: performance.now(), asked: log.asked.length, compiled: log.compiled.length, solver: app?.world?.progress ?? 0 };
+      // Kernels for the first tick may slip in where the picture leaves a lane free.
+      const early = app?.world?.opening?.filter((k) => k.compiled).length ?? 0;
+      log.at[name] = { picture: log.compiled.length - early, time: performance.now(), asked: log.asked.length, compiled: log.compiled.length, solver: app?.world?.progress ?? 0 };
     }
   };
   // What the parser and the scripts put on the page shows at once, the rest does not take long to be noticed.

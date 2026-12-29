@@ -10,7 +10,7 @@ import { build, preview } from 'vite';
 import { WEBGPU } from './browser.mjs';
 import { watch } from './watch.mjs';
 
-/** Pipelines that may be compiled before the first picture of the opening scene. */
+/** Pipelines that may be compiled before the first picture of the opening scene, those of the solver not counted. */
 const MOST_PIPELINES = 24;
 /** What may be downloaded, fonts aside: for the interface and the drawing, and for the first picture. */
 const MOST_KILOBYTES = { drawing: 150, picture: 260 };
@@ -81,8 +81,8 @@ try {
     const first = at['first picture of the scene'];
     const weigh = (wanted) => files.filter((f) => f.from < first.time && wanted(f.name)).reduce((sum, f) => sum + f.bytes, 0) / 1000;
     const kilobytes = { drawing: weigh((name) => /\/$|\/index-/.test(name)), picture: weigh((name) => !name.endsWith('.woff2')) };
-    console.log(`    first picture after ${first.compiled} of ${first.asked} pipelines asked for, ${Math.round(100 * first.solver)} % of the solver and ${Math.round(kilobytes.picture)} kB, ${Math.round(kilobytes.drawing)} of them for the drawing; layout shift ${shift.toFixed(4)}`);
-    assert.ok(first.compiled <= MOST_PIPELINES, `${first.compiled} pipelines before the first picture`);
+    console.log(`    first picture after ${first.compiled} of ${first.asked} pipelines asked for, ${first.compiled - first.picture} of them the solver's, ${Math.round(100 * first.solver)} % of the solver and ${Math.round(kilobytes.picture)} kB, ${Math.round(kilobytes.drawing)} of them for the drawing; layout shift ${shift.toFixed(4)}`);
+    assert.ok(first.picture <= MOST_PIPELINES, `${first.picture} pipelines for the first picture`);
     assert.ok(first.solver < 1, 'the scene has waited for its solver');
     assert.ok(kilobytes.drawing < MOST_KILOBYTES.drawing && kilobytes.picture < MOST_KILOBYTES.picture, `too much to download: ${JSON.stringify(kilobytes)} kB`);
     assert.ok(shift < 0.002, `the page moved by ${shift} while it loaded: ${order.filter((what) => /shift/.test(what))}`);
