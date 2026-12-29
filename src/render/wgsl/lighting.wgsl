@@ -78,7 +78,8 @@ fn studio(r: vec3f, roughness: f32) -> vec3f {
   let spread = mix(0.05, 0.9, roughness);
   let box = smoothstep(0.78 - spread, 0.86 + 0.5 * spread, dot(r, across)) * (1.0 - 0.6 * roughness);
   let shine = (1.0 - roughness) * (1.0 - roughness);
-  let band = 1.0 - 0.6 * shine * exp(-pow((r.y + 0.04) / (0.09 + 0.5 * roughness), 2.0));
+  let away = (r.y + 0.04) / (0.09 + 0.5 * roughness);
+  let band = 1.0 - 0.6 * shine * exp(-away * away);
   return ambientFrom(r) * band + frame.sky.rgb * box * 1.6;
 }
 
@@ -128,7 +129,7 @@ fn shade(s: Surface, vis: Light) -> vec3f {
   if (s.jelly > 0.0) {
     // What entered on the lit side has crossed the body: little of it, and deeper in colour, where the body is thick, more towards its outline and
     // where the eye looks towards the light.
-    let across = saturate(0.6 - 0.6 * nl) * mix(0.5, 1.3, pow(1.0 - nv, 2.0)) + 0.6 * pow(saturate(dot(v, -l)), 3.0);
+    let across = saturate(0.6 - 0.6 * nl) * mix(0.5, 1.3, (1.0 - nv) * (1.0 - nv)) + 0.6 * pow(saturate(dot(v, -l)), 3.0);
     color += frame.sunColor.rgb * s.jelly * across * vis.open * 0.55 * s.albedo * mix(s.albedo, vec3f(1.0), 0.25);
   }
 

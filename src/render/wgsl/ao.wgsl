@@ -62,8 +62,7 @@ fn mirrored(p: vec3f, tanXY: vec2f, at: vec2u, shift: vec2f) -> vec3f {
         uv = vec2f(q.x / (q.z * tanXY.x) * 0.5 + 0.5, 0.5 - q.y / (q.z * tanXY.y) * 0.5);
         if (q.z > textureLoad(depth, vec2u(uv * frame.viewport.xy), 0).r) { t = middle; } else { near = middle; }
       }
-      let facing = saturate(dot(-eye, up));
-      let fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+      let fresnel = 0.04 + 0.96 * pow(1.0 - saturate(dot(-eye, up)), 5.0);
       let margin = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
       let fade = (1.0 - s) * saturate(margin * 12.0);
       return frame.effort.w * fresnel * fade * (pictureAt(uv * frame.viewport.xy + shift) - frame.voidLow.rgb);
