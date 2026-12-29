@@ -334,7 +334,8 @@ export class App {
   private returned(tick: number, phase: number): void {
     this.tickCount = tick;
     this.plotted = Math.min(this.plotted, tick);
-    if (this.world) this.state.history.truncate(tick * this.world.params.dt);
+    const { world, state } = this;
+    if (world) for (const history of [state.history, state.rivalHistory]) history.truncate(tick * world.params.dt);
     this.loop.rebase(phase);
   }
 
@@ -850,6 +851,7 @@ export class App {
       // The plots keep what is ahead of a moment in the past until the world goes on from there.
       if (!travelling && world.stats.tick > this.plotted) {
         this.plotted = world.stats.tick;
+        this.sides.record();
         state.history.push(this.plotted * world.params.dt, world.stats);
       }
       this.seenTick = world.stats.tick;

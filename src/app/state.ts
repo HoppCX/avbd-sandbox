@@ -318,6 +318,8 @@ export interface AppState {
   /** Pictures per second, 0 while that is not known yet. */
   fps: Signal<number>;
   history: StatsHistory;
+  /** The same of the world on the right side of a comparison, empty without one. */
+  rivalHistory: StatsHistory;
 
   /** CSS pixels per metre at the camera target, for the scale bar; 0 hides it. */
   pixelsPerMetre: Signal<number>;
@@ -462,6 +464,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     stats: signal<Readonly<SimStats>>(EMPTY_STATS),
     fps: signal(0),
     history: new StatsHistory(),
+    rivalHistory: new StatsHistory(),
     pixelsPerMetre: signal(0),
     tag: signal<Readonly<{ x: number; y: number; text: string }> | null>(null),
     strayed: signal(false),
@@ -513,5 +516,6 @@ export function presentScene(state: AppState, def: SceneDef, options: Readonly<R
     state.plateParams.value = plate;
     state.stats.value = EMPTY_STATS;
     state.history.clear();
+    state.rivalHistory.clear();
   });
 }

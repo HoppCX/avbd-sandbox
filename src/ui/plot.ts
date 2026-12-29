@@ -9,6 +9,8 @@ export interface PlotSeries {
   count: number;
   color: string;
   width?: number;
+  /** For the same quantity in another world. */
+  dashed?: boolean;
 }
 
 export interface PlotSpec {
@@ -118,6 +120,7 @@ export function stacks(series: readonly PlotSeries[], same: (a: number, b: numbe
 
 /** Length of the strokes in which curves that coincide take turns, CSS pixels. */
 const TURN = 8;
+const DASH = [5, 3];
 const FONT = '12px "Libertinus Sans", sans-serif';
 /** Room for tick labels. The left margin is fixed so that stacked plots share one vertical axis line. */
 export const PLOT_MARGIN = { left: 38, right: 10, top: 8, bottom: 21 } as const;
@@ -191,8 +194,8 @@ export function drawPlot(canvas: HTMLCanvasElement, spec: PlotSpec, inks: PlotIn
     const { place, of } = stacked[index]!;
     ctx.strokeStyle = s.color;
     ctx.lineWidth = s.width ?? 1.75;
-    ctx.lineCap = place > 0 ? 'butt' : 'round';
-    ctx.setLineDash(place > 0 ? [TURN, TURN * (of - 1)] : []);
+    ctx.lineCap = place > 0 || s.dashed ? 'butt' : 'round';
+    ctx.setLineDash(place > 0 ? [TURN, TURN * (of - 1)] : s.dashed ? DASH : []);
     ctx.lineDashOffset = -place * TURN;
     ctx.beginPath();
     let pen = false;

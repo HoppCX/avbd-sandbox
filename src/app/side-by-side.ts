@@ -22,6 +22,8 @@ export class SideBySide {
   private twin: TwinWorld | null = null;
   /** Seconds since the divider set off from the edge, while it is on its way. */
   private arriving: number | null = null;
+  /** Tick of the last point on the curves of the second world. */
+  private recorded = 0;
 
   constructor(private readonly state: AppState, private readonly camera: OrbitCamera) {}
 
@@ -58,7 +60,8 @@ export class SideBySide {
   show(world: SimWorld): void {
     const { state } = this;
     this.twin = world instanceof TwinWorld ? world : null;
-    state.readings.value = NO_READINGS;
+    state.readings.value = this.twin?.read() ?? NO_READINGS;
+    this.recorded = 0;
     this.rename();
     if (!this.twin) this.arriving = null;
   }
@@ -112,13 +115,24 @@ export class SideBySide {
     };
   }
 
+  /** Another point for the curves, whenever there is one of the first world. */
+  record(): void {
+    const { twin } = this;
+    if (!twin || twin.second.stats.tick <= this.recorded) return;
+    this.recorded = twin.second.stats.tick;
+    this.state.rivalHistory.push(this.recorded * twin.params.dt, twin.second.stats);
+  }
+
   /** A few times a second. */
   report(): void { if (this.twin) this.state.readings.value = this.twin.read(); }
 
   /** Ends the comparison and hands back the world that goes on. */
   part(): SimWorld | null {
     const world = this.twin?.separate() ?? null;
-    if (world) this.show(world);
+    if (world) {
+      this.show(world);
+      this.state.rivalHistory.clear();
+    }
     return world;
   }
 }
