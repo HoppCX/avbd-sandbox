@@ -100,7 +100,8 @@ export function segmentTicks(head: number, stride: number, budget: number): numb
  * from which the solver can go on; GpuWorld runs the few ticks between there and the moment it is taken back to a second time.
  *
  * Segments are buffers of their own, made while the world runs and used again in turn once the memory granted is full. A buffer is only used
- * after the device has confirmed it: a submit that touched one for which there was no memory would be lost as a whole, the tick included.
+ * after the device has confirmed it: a submit that touched one for which there was no memory would be lost as a whole, the tick included. If the
+ * confirmation is late, the oldest segment gives up its buffer instead.
  */
 export class History {
   private readonly segments: Segment[] = [];
@@ -144,8 +145,8 @@ export class History {
   // --------------------------------------------------------------------------------------------------------------- writing
 
   /**
-   * Records the state the engine is in after the tick that `enc` holds. Without a buffer to put it in, all that came before is given up: the
-   * history has no gaps.
+   * Records the state the engine is in after the tick that `enc` holds. Without any buffer to put it in, all that came before is given up:
+   * the history has no gaps.
    */
   record(enc: GPUCommandEncoder, engine: Engine, moment: Moment): void {
     const u = engine.buffers.paramWords.u;
@@ -247,12 +248,12 @@ export class History {
     });
   }
 
-  /** What a segment that starts now has to hold. The number of contacts is only known from the last measurement. */
-  private shape(engine: Engine, moment: Moment): Shape {
+  /** What a segment has to hold, `first` before the first tick, when nothing touches yet. The number of contacts is only known from the last measurement. */
+  private shape(engine: Engine, moment: Moment, first: boolean): Shape {
     const { caps, paramWords: { u } } = engine.buffers;
     const bodies = Math.min(caps.bodies, u[PARAMS.bodyCount]! + SPARE_BODIES), joints = u[PARAMS.jointCount]!, springs = u[PARAMS.springCount]!;
     const seen = this.latestStats(moment)?.manifolds;
-    const guess = moment.tick === 0 ? 0 : seen === undefined ? 7 * u[PARAMS.colliderCount]! : Math.ceil(seen * 1.25) + 128;
+    const guess = first ? 0 : seen === undefined ? 7 * u[PARAMS.colliderCount]! : Math.ceil(seen * 1.25) + 128;
     const manifolds = Math.min(guess, mostManifolds(engine.buffers));
     return {
       bodies, joints, springs, manifolds,
@@ -271,11 +272,16 @@ export class History {
   }
 
   private open(engine: Engine, moment: Moment): Segment | undefined {
-    const shape = this.shape(engine, moment), words = this.spare ? this.spare.size / 4 : 0;
-    const room = Math.min(segmentTicks(shape.head, shape.stride, this.budget), Math.floor((words - shape.head) / shape.stride));
-    if (!this.spare || room < 1) return undefined;
-    const segment: Segment = { ...shape, buffer: this.spare, first: moment.tick, room, moments: [], groups: null };
-    this.spare = null;
+    const shape = this.shape(engine, moment, moment.tick === 0), most = segmentTicks(shape.head, shape.stride, this.budget);
+    const roomIn = (buffer: GPUBuffer): number => Math.min(most, Math.floor((buffer.size / 4 - shape.head) / shape.stride));
+    let buffer = this.spare;
+    if (buffer && roomIn(buffer) >= 1) this.spare = null;
+    else {
+      // A few ticks from long ago are a small loss. The segment before this one has to stay, or there would be no history at all.
+      buffer = this.segments.length > 1 && roomIn(this.segments[0]!.buffer) >= 1 ? this.segments.shift()!.buffer : null;
+    }
+    if (!buffer) return undefined;
+    const segment: Segment = { ...shape, buffer, first: moment.tick, room: roomIn(buffer), moments: [], groups: null };
     this.segments.push(segment);
     return segment;
   }
@@ -286,17 +292,20 @@ export class History {
    */
   async prepare(engine: Engine, moment: Moment): Promise<void> {
     if (this.allocating || this.budget === 0) return;
-    const { head, stride } = this.shape(engine, moment);
+    const { head, stride } = this.shape(engine, moment, this.last < 0);
     const need = (head + stride * segmentTicks(head, stride, this.budget)) * 4;
-    if (this.spare && this.spare.size >= need * 0.75) return;
-    this.spare?.destroy();
-    this.spare = null;
+    const { maxStorageBufferBindingSize: largest } = this.device.limits;
+    if (this.spare && this.spare.size >= Math.min(need * 0.75, largest)) return;
+    // One that is too small still serves until there is a better one.
+    let found = false;
     while (this.segments.length > 1 && this.size + need > this.budget) {
-      const oldest = this.segments.shift()!;
-      if (!this.spare && oldest.buffer.size >= need && oldest.buffer.size < need * 1.5) this.spare = oldest.buffer;
-      else oldest.buffer.destroy();
+      const { buffer } = this.segments.shift()!;
+      if (!found && buffer.size >= need && buffer.size < need * 1.5) {
+        found = true;
+        this.keepSpare(buffer);
+      } else buffer.destroy();
     }
-    if (!this.spare) await this.allocate(Math.min(need * 1.1, this.device.limits.maxStorageBufferBindingSize));
+    if (!found) await this.allocate(Math.min(need * 1.1, largest));
   }
 
   /** Makes a buffer without risking anything: it is there once the device has said so. */
@@ -308,7 +317,12 @@ export class History {
     this.allocating = false;
     if (failure) this.budget = this.size;   // from now on the oldest segment makes room; without any, there is no history
     if (failure || this.destroyed) buffer.destroy();
-    else this.spare = buffer;
+    else this.keepSpare(buffer);
+  }
+
+  private keepSpare(buffer: GPUBuffer): void {
+    this.spare?.destroy();
+    this.spare = buffer;
   }
 
   private discard(s: Segment): void {
