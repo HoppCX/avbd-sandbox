@@ -5,6 +5,7 @@ import './styles/layout.css';
 import './styles/panels.css';
 import './styles/time.css';
 import './styles/pages.css';
+import './styles/compare.css';
 import './styles/touch.css';
 import './styles/small.css';
 
@@ -12,6 +13,7 @@ import { effect, signal } from '@preact/signals';
 import { render, type JSX } from 'preact';
 import type { BenchReport } from '../app/bench.ts';
 import type { AppActions, AppState } from '../app/state.ts';
+import { CompareView } from './Compare.tsx';
 import { Colophon, ReturnView } from './Colophon.tsx';
 import { installCaption } from './caption.ts';
 import { UiProvider, useUi } from './context.ts';
@@ -47,6 +49,7 @@ export function App(): JSX.Element {
     <>
       <div class={`plate${state.ui.visible.value ? '' : ' is-bare'}`}>
         <LabLabels />
+        <CompareView />
         {state.ui.visible.value && (
           <>
             <Masthead />

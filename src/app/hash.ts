@@ -1,12 +1,15 @@
 // The address bar as a save game: #scene=cards&o.levels=12&p.iterations=20&c=0,1,0,9,0.4,0.2
 import type { CameraDesc, SceneOption, SolverParams, Vec3 } from '../scene/types.ts';
 import { MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
+import type { Rival } from './compare.ts';
 
 export interface HashState {
   scene: string | null;
   options: Record<string, number>;
   params: Partial<SolverParams>;
   camera: CameraDesc | null;
+  /** What the other side of a comparison does differently, and where the divider stands, 0..1. */
+  compare: { rival: Rival; at: number } | null;
 }
 
 const FLAGS = ['stiffnessRescaling', 'postStabilize'] as const satisfies readonly (keyof SolverParams)[];
@@ -21,12 +24,14 @@ export function encodeHash(s: HashState): string {
     parts.push(`p.${key}=${text}`);
   }
   if (s.camera) parts.push(`c=${[...s.camera.target, s.camera.distance, s.camera.yaw, s.camera.pitch].map(short).join(',')}`);
+  if (s.compare) parts.push(`vs=${s.compare.rival.by === 'method' ? 'method' : `${s.compare.rival.by},${short(s.compare.rival.value)}`}`, `at=${s.compare.at.toFixed(3)}`);
   return parts.length > 0 ? `#${parts.join('&')}` : '';
 }
 
 /** Ignores whatever it does not understand. */
 export function decodeHash(hash: string): HashState {
-  const out: HashState = { scene: null, options: {}, params: {}, camera: null };
+  const out: HashState = { scene: null, options: {}, params: {}, camera: null, compare: null };
+  let at = 0.5;
   for (const [key, text] of new URLSearchParams(hash.replace(/^#/, ''))) {
     const values = text.split(',').map(Number);
     const finite = text !== '' && values.every(Number.isFinite);
@@ -35,8 +40,25 @@ export function decodeHash(hash: string): HashState {
     else if (key === 'c' && finite && values.length === 6 && values[3]! > 0) {
       out.camera = { target: values.slice(0, 3) as Vec3, distance: values[3]!, yaw: values[4]!, pitch: values[5]! };
     } else if (key.startsWith('p.')) readParam(out.params, key.slice(2), text, finite ? values : []);
+    else if (key === 'at' && finite) at = Math.min(1, Math.max(0, values[0]!));
+    else if (key === 'vs') {
+      const rival = readRival(text);
+      if (rival) out.compare = { rival, at };
+    }
   }
+  if (out.compare) out.compare.at = at;
   return out;
+}
+
+/** "method", "iterations,3" */
+function readRival(text: string): Rival | null {
+  const [by, number] = text.split(',');
+  if (by === 'method') return { by };
+  if (by !== 'iterations' && by !== 'alpha' && by !== 'beta') return null;
+  const read: Partial<SolverParams> = {};
+  readParam(read, by, number ?? '', number ? [Number(number)] : []);
+  const value = read[by];
+  return value === undefined || Number.isNaN(value) ? null : { by, value };
 }
 
 function readParam(params: Partial<SolverParams>, name: string, text: string, values: number[]): void {

@@ -10,6 +10,19 @@ import type { FrameInput, GizmoLine, GizmoSphere } from './types.ts';
 const MAX_LEVEL_NODES = 4096;
 const VERTS_PER_MANIFOLD = 48;
 
+/** What there is to mark in one world. */
+interface Marks {
+  world: RenderWorld;
+  /** The gizmo lines, some of which hang on bodies. */
+  lines: GPUBindGroup | null;
+  bvh: GPUBindGroup | null;
+  joints: GPUBindGroup | null;
+  springs: GPUBindGroup | null;
+  contacts: { manifolds: GPUBuffer; group: GPUBindGroup } | null;
+  /** Indirect arguments for the contacts. */
+  args: GPUBuffer;
+}
+
 type Kind = 'gizmoLine' | 'gizmoSphere' | 'bvhEdge' | 'jointMark' | 'contactMark' | 'severedJoint' | 'severedSpring';
 const LINE_WORDS = 16;
 
@@ -25,27 +38,19 @@ export function bvhLevels(leafCount: number): { first: number; count: number } {
 }
 
 export class OverlayStage {
-  private readonly contactArgs: GPUBuffer;
   private lineBuffer: GPUBuffer | null = null;
   private sphereBuffer: GPUBuffer | null = null;
-  private lineGroup: GPUBindGroup | null = null;
   private sphereGroup: GPUBindGroup | null = null;
   private frameGroup: GPUBindGroup | null = null;
-  private world: RenderWorld | null = null;
-  private bvhGroup: GPUBindGroup | null = null;
-  private jointGroup: GPUBindGroup | null = null;
-  private springGroup: GPUBindGroup | null = null;
   private readonly blade: GPUBuffer;
   private readonly bladeGroup: GPUBindGroup;
-  private contactGroup: { manifolds: GPUBuffer; group: GPUBindGroup } | null = null;
+  private marks: readonly Marks[] = [];
 
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
     private readonly layouts: { frame: GPUBindGroupLayout; list: GPUBindGroupLayout; world: GPUBindGroupLayout; blade: GPUBindGroupLayout },
     private readonly pipelines: Record<Kind, Drawing>,
   ) {
-    this.contactArgs = device.createBuffer({ label: 'contact overlay args', size: 16, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(this.contactArgs, 0, new Uint32Array([VERTS_PER_MANIFOLD, 0, 0, 0]));
     this.blade = device.createBuffer({ label: 'blade', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.bladeGroup = group(device, layouts.blade, [this.blade]);
   }
@@ -77,19 +82,28 @@ export class OverlayStage {
 
   resize(visibility: GPUTextureView): void { this.frameGroup = group(this.device, this.layouts.frame, [this.frame, visibility]); }
 
-  setWorld(world: RenderWorld | null): void {
-    this.world = world;
-    this.contactGroup = null;
-    this.lineGroup = this.lineBuffer && this.worldGroup(this.lineBuffer);
-    this.springGroup = world?.springs ? this.worldGroup(world.springs) : null;
-    this.bvhGroup = world?.bvh ? group(this.device, this.layouts.list, [world.bvh.nodes]) : null;
-    this.jointGroup = world?.joints ? this.worldGroup(world.joints.buffer) : null;
+  setWorld(...worlds: readonly (RenderWorld | null)[]): void {
+    const { device, layouts, lineBuffer } = this;
+    this.release();
+    this.marks = worlds.flatMap((world) => {
+      if (!world) return [];
+      const args = device.createBuffer({ label: 'contact overlay args', size: 16, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(args, 0, new Uint32Array([VERTS_PER_MANIFOLD, 0, 0, 0]));
+      return [{
+        world, args, contacts: null, lines: lineBuffer && this.worldGroup(world, lineBuffer), springs: world.springs && this.worldGroup(world, world.springs),
+        bvh: world.bvh ? group(device, layouts.list, [world.bvh.nodes]) : null, joints: world.joints ? this.worldGroup(world, world.joints.buffer) : null,
+      }];
+    });
   }
 
   /** A list together with where the bodies are. */
-  private worldGroup(list: GPUBuffer): GPUBindGroup | null {
-    const { world } = this;
-    return world && group(this.device, this.layouts.world, [list, world.posesPrev, world.posesCurr, world.bodies]);
+  private worldGroup(world: RenderWorld, list: GPUBuffer): GPUBindGroup {
+    return group(this.device, this.layouts.world, [list, world.posesPrev, world.posesCurr, world.bodies]);
+  }
+
+  private release(): void {
+    for (const { args } of this.marks) args.destroy();
+    this.marks = [];
   }
 
   /** Uploads this frame's gizmos and fetches the contact count. Call before the render pass that contains draw(). */
@@ -100,12 +114,15 @@ export class OverlayStage {
       const { a, b, c, color } = input.blade;
       this.device.queue.writeBuffer(this.blade, 0, new Float32Array([...a, 0, ...b, 0, ...c, 0, ...color, 0]));
     }
-    const contacts = this.world?.contacts;
-    if (!input.view.overlayContacts || !contacts || !this.world) return;
-    enc.copyBufferToBuffer(contacts.counters, CNT.MANIFOLDS * 4, this.contactArgs, 4, 4);
-    // Engines alternate between two manifold buffers, so check which one is current.
-    if (this.contactGroup?.manifolds !== contacts.manifolds) {
-      this.contactGroup = { manifolds: contacts.manifolds, group: this.worldGroup(contacts.manifolds)! };
+    if (!input.view.overlayContacts) return;
+    for (const marks of this.marks) {
+      const { contacts } = marks.world;
+      if (!contacts) continue;
+      enc.copyBufferToBuffer(contacts.counters, CNT.MANIFOLDS * 4, marks.args, 4, 4);
+      // Engines alternate between two manifold buffers, so check which one is current.
+      if (marks.contacts?.manifolds !== contacts.manifolds) {
+        marks.contacts = { manifolds: contacts.manifolds, group: this.worldGroup(marks.world, contacts.manifolds) };
+      }
     }
   }
 
@@ -118,31 +135,31 @@ export class OverlayStage {
     return (Object.keys(wanted) as Kind[]).filter((kind) => wanted[kind]).map((kind) => this.pipelines[kind]);
   }
 
-  draw(pass: GPURenderPassEncoder, input: FrameInput): void {
+  /** `side`: which of the worlds to mark, where there are two. */
+  draw(pass: GPURenderPassEncoder, input: FrameInput, side: 0 | 1 = 0): void {
     if (!this.frameGroup) return;
     pass.setBindGroup(0, this.frameGroup);
     const { view } = input;
-    const bvh = this.world?.bvh;
-    if (view.overlayBvh && bvh && this.bvhGroup && this.use(pass, 'bvhEdge', this.bvhGroup)) {
+    const marks = this.marks[side], bvh = marks?.world.bvh, joints = marks?.world.joints;
+    if (view.overlayBvh && bvh && marks?.bvh && this.use(pass, 'bvhEdge', marks.bvh)) {
       const { first, count } = bvhLevels(bvh.leafCount);
       pass.draw(6, count * 12, 0, first * 12);
     }
-    if (view.overlayJoints && this.world?.joints && this.jointGroup && this.world.joints.count > 0 && this.use(pass, 'jointMark', this.jointGroup)) {
-      pass.draw(6, this.world.joints.count * 4);
+    if (view.overlayJoints && joints && marks?.joints && joints.count > 0 && this.use(pass, 'jointMark', marks.joints)) {
+      pass.draw(6, joints.count * 4);
     }
-    if (view.overlayContacts && this.contactGroup && this.use(pass, 'contactMark', this.contactGroup.group)) {
-      pass.drawIndirect(this.contactArgs, 0);
+    if (view.overlayContacts && marks?.contacts && this.use(pass, 'contactMark', marks.contacts.group)) {
+      pass.drawIndirect(marks.args, 0);
     }
-    if (input.blade && this.world) {
+    if (input.blade && marks) {
       pass.setBindGroup(2, this.bladeGroup);
-      const { joints, springCount } = this.world;
-      if (this.springGroup && springCount > 0 && this.use(pass, 'severedSpring', this.springGroup)) pass.draw(6, springCount);
-      if (this.jointGroup && joints && joints.count > 0 && this.use(pass, 'severedJoint', this.jointGroup)) pass.draw(6, joints.count);
+      if (marks.springs && marks.world.springCount > 0 && this.use(pass, 'severedSpring', marks.springs)) pass.draw(6, marks.world.springCount);
+      if (marks.joints && joints && joints.count > 0 && this.use(pass, 'severedJoint', marks.joints)) pass.draw(6, joints.count);
     }
     if (input.spheres.length > 0 && this.sphereGroup && this.use(pass, 'gizmoSphere', this.sphereGroup)) {
       pass.draw(6, input.spheres.length);
     }
-    if (input.lines.length > 0 && this.lineGroup && this.use(pass, 'gizmoLine', this.lineGroup)) {
+    if (input.lines.length > 0 && marks?.lines && this.use(pass, 'gizmoLine', marks.lines)) {
       pass.draw(6, input.lines.length);
     }
   }
@@ -165,7 +182,7 @@ export class OverlayStage {
     if (!this.lineBuffer || this.lineBuffer.size < data.byteLength) {
       this.lineBuffer?.destroy();
       this.lineBuffer = this.listBuffer('gizmo lines', data.byteLength);
-      this.lineGroup = this.worldGroup(this.lineBuffer);
+      for (const marks of this.marks) marks.lines = this.worldGroup(marks.world, this.lineBuffer);
     }
     this.device.queue.writeBuffer(this.lineBuffer, 0, data);
   }
@@ -186,5 +203,5 @@ export class OverlayStage {
     return this.device.createBuffer({ label, size: Math.max(1024, bytes * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   }
 
-  destroy(): void { this.contactArgs.destroy(); this.blade.destroy(); this.lineBuffer?.destroy(); this.sphereBuffer?.destroy(); }
+  destroy(): void { this.release(); this.blade.destroy(); this.lineBuffer?.destroy(); this.sphereBuffer?.destroy(); }
 }

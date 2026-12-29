@@ -31,7 +31,9 @@ fn arcTo(h: f32, gamma: f32, sinG: f32, cosG: f32) -> f32 { return 0.25 * (cosG 
 /// Limited, so that a lamp of a few pixels does not turn into flickering spots.
 fn pictureAt(at: vec2f) -> vec3f {
   if (any(at < vec2f(0.0)) || any(at >= frame.viewport.xy)) { return vec3f(0.0); }
-  return min(fromPicture(textureLoad(picture, vec2u(at), 0).rgb), vec3f(3.0));
+  // Beyond the divider the picture shows another world.
+  let own = vec2f(clamp(at.x, frame.region.z, frame.region.w - 1.0), at.y);
+  return min(fromPicture(textureLoad(picture, vec2u(own), 0).rgb), vec3f(3.0));
 }
 
 const MIRROR_STEPS: u32 = 14u;
@@ -52,7 +54,7 @@ fn mirrored(p: vec3f, tanXY: vec2f, at: vec2u, shift: vec2f) -> vec3f {
     var q = p + r * t;
     if (q.z <= frame.eye.w) { break; }
     var uv = vec2f(q.x / (q.z * tanXY.x) * 0.5 + 0.5, 0.5 - q.y / (q.z * tanXY.y) * 0.5);
-    if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { break; }
+    if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0)) || !inRegion(i32(uv.x * frame.viewport.x))) { break; }
     let behind = q.z - textureLoad(depth, vec2u(uv * frame.viewport.xy), 0).r;
     if (behind > 1e-3 * q.z && behind < 1.5 * (t - last) + 0.01 * reach) {
       var near = last;
@@ -78,6 +80,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let half = (size + 1u) / 2u;
   if (any(id.xy >= half)) { return; }
   let full = min(id.xy * 2u, size - 1u);
+  if (!inRegion(i32(full.x))) { return; }
   let z = textureLoad(depth, full, 0).r;
   if (z > frame.pool.w * 1.5) { textureStore(outAo, id.xy, vec4f(0.0, 0.0, 0.0, 1.0)); return; }
 

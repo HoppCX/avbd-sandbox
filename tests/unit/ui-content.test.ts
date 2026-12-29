@@ -15,7 +15,7 @@ const actionStub = (): AppActions => ({
   loadScene: vi.fn(), prepareScene: vi.fn(), setOption: vi.fn(), setParam: vi.fn(), resetParams: vi.fn(), setView: vi.fn(), setTool: vi.fn(), setToolOptions: vi.fn(),
   togglePlay: vi.fn(), step: vi.fn(), slowDown: vi.fn(), rewind: vi.fn(), scrub: vi.fn(), stepBack: vi.fn(), undo: vi.fn(), saveReplay: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
   toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(), holdWorld: vi.fn(), releaseWorld: vi.fn(), saveWorld: vi.fn(), copyWorld: vi.fn(), openWorld: vi.fn(),
-  openKept: vi.fn(), removeKept: vi.fn(), renameWorld: vi.fn(), turnPiece: vi.fn(), copyPiece: vi.fn(),
+  openKept: vi.fn(), removeKept: vi.fn(), renameWorld: vi.fn(), turnPiece: vi.fn(), copyPiece: vi.fn(), compare: vi.fn(), moveDivider: vi.fn(),
 });
 
 describe('Algorithm 1', () => {

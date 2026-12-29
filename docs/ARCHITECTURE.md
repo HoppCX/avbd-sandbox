@@ -34,6 +34,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `how-it-works.html`, `src/essay/*` | The article: plain HTML, ten canvas figures and a 2D AVBD of their own (`solver.ts`). Shares no script with the sandbox |
 | `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
 | `tools/build/*` | What the build adds to Vite: the finished first page, smaller shaders, licence notices |
+| `src/app/{compare,twin,side-by-side}.ts`, `src/render/split*.ts` | One scene solved twice, with a divider across the picture |
 | `tests/unit`, `tests/gpu` | Node tests; in-browser WebGPU tests (SwiftShader when there is no GPU) |
 
 ## One tick
@@ -441,6 +442,26 @@ built. The world copies the positions of these bodies (`src/scene/shots.ts`, at 
 `src/app/director.ts` picks the latest shot whose cue has come and swings the camera over. Cues lie in the scene and not on the clock, so the camera keeps up with
 slow motion, goes back when the scene does, and waits if the visitor stops the machine. Any move of the camera by hand ends it (`OrbitCamera.lead`), the way
 home takes it up again, and with reduced motion the view of the whole stays.
+
+### Two worlds in one picture
+
+`src/app/compare.ts` names what the second world does differently, `src/app/twin.ts` makes one `SimWorld` of the two. `TwinWorld` steps both in the
+same call and passes every edit on to both, so tools and scene scripts know nothing of it; slots are handed out in the order of the calls, which
+gives a body the same number in both. A pick asks the world on whose side of the divider the ray lies. Statistics, parameters and the camera's
+companion are those of the first world. Every sixth tick the poses of both are copied in one go to measure how far the bodies have come apart.
+
+`Renderer.setWorld` takes the second world, `FrameInput.split` the place of the divider. One command buffer then holds culling, prepass, shadows,
+visibility and the lit pass twice. Everything transient is used again: instance and draw lists, skins, shadow maps, screen-space textures,
+render targets. What the second world needs of its own is a copy of the uniforms and its bind groups, 2 KB. Between the two, `copyBufferToBuffer` puts
+its uniforms in the place of the first ones.
+
+Each world is scissored to its strip of the targets. `Frame.region` holds that strip for the compute passes: with a margin of 128 pixels, because
+occlusion looks up to 110 pixels far, and without it for the last pass, which leaves the visibility of both side by side for the overlays. The
+first world stores its multisampled colours, the second goes on from them and resolves the picture of both. So each side is to the pixel what the
+whole picture of its world would be (`tests/gpu/split.test.ts`). With one world the commands are the same as before, and the only addition is
+a comparison with `region` per pixel in five compute shaders. Traced lighting keeps a history of one world and is off meanwhile.
+
+The names of the two sides are text on the page. In films and stills `split-titles.ts` draws them into the picture.
 
 ### Traced lighting
 

@@ -33,6 +33,8 @@ describe('the size of a scene', () => {
 
   it('leaves room for a picture that takes long, and counts what is there besides the bodies', () => {
     expect(card(3).choose(pile, option, 12)!).toBeLessThan(card(3).choose(pile, option, 2)!);
+    // A scene that is solved twice gets half as many.
+    expect(card(3).choose(pile, option, 3, 2)! / card(3).choose(pile, option, 3)!).toBeCloseTo(0.5, 1);
     // Its sheet has 10,000 vertices, whatever falls on it.
     const rain = def('clothrain');
     expect(card(6).choose(rain, sizeOption(rain)!, 3)).toBe(sizeOption(rain)!.min);

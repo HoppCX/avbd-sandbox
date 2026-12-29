@@ -18,6 +18,8 @@ This is an independent implementation written from the paper. It is not by the p
 - Build a world of your own on the blank plate: while time stands still, blocks snap together, a stroke sets a row or a tower, and links join
   what you point at. Save any scene as it is at this moment to a file, put a small one into a link, and find your last few in the index.
 - Change the solver while it runs: iterations, substeps, `alpha`, `beta`, `gamma`, and a switch from AVBD to plain VBD (`V`).
+- Solve a scene twice at once (`Y`): as it is on the left, with plain VBD or another setting on the right. Drag the divider across the picture,
+  and whatever you throw at one side hits both.
 - Compare methods side by side in the Lab figures: AVBD, VBD, XPBD and sequential impulse on the same problem, with a plot of the error.
 - Look inside: colour by solver colour, speed, load or constraint error, draw contacts, joints and the broadphase tree, read the time each
   pass of Algorithm 1 takes.
@@ -64,8 +66,8 @@ and scenes after Figs. 1, 3 to 7 and 9 to 14, with comparisons for Figs. 2, 4, 7
 
 Not reproduced, or different on purpose:
 
-- **Side by side with other methods.** The paper compares solvers in Figs. 5, 6, 12 and 13 as well. Here those are GPU scenes with a switch
-  between AVBD and VBD only; the XPBD and sequential impulse baselines run on the processor in the Lab figures.
+- **Side by side with other methods.** The paper compares solvers in Figs. 5, 6, 12 and 13 as well. Here those are GPU scenes that can be
+  compared with plain VBD only; the XPBD and sequential impulse baselines run on the processor in the Lab figures.
 - **Fig. 15** (parameter tests): with `alpha = 0` the hanging ball leaps twice as far as in the paper, and with `gamma` between 0 and
   0.99 it sinks further.
 - **Choices of our own** where the paper is silent or did not work for us: how large a starting stiffness is, the Hessian of sliding

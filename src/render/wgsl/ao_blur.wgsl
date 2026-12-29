@@ -11,7 +11,7 @@
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2i((vec2u(frame.viewport.xy) + 1u) / 2u);
   let at = vec2i(id.xy);
-  if (any(at >= size)) { return; }
+  if (any(at >= size) || !inRegion(at.x * 2)) { return; }
   let last = vec2i(frame.viewport.xy) - 1;
   let z = textureLoad(depth, min(at * 2, last), 0).r;
   let n = textureLoad(normals, min(at * 2, last), 0).xyz;

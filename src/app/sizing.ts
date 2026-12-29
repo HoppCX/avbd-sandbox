@@ -89,14 +89,14 @@ export class Sizer {
     if (Math.abs(Math.log(this.unit / this.saved)) > 0.2) this.save();
   }
 
-  /** The value for `option` that suits the card, null when that is not known. `picture`: GPU milliseconds that a picture takes. */
-  choose(def: SceneDef, option: SceneOption, picture: number): number | null {
+  /** The value for `option` that suits the card, null when that is not known. `picture`: GPU milliseconds that a picture takes. `worlds`: how often the scene is solved. */
+  choose(def: SceneDef, option: SceneOption, picture: number, worlds = 1): number | null {
     if (this.unit === null || option.auto === undefined) return null;
     // The smallest version tells how the solver is set and what is there besides the bodies that are counted.
     const least = def.build({ ...Object.fromEntries((def.options ?? []).map((o) => [o.id, o.value])), [option.id]: option.min });
     const others = Math.max(0, least.bodies.length - option.min);
     const budget = Math.min(BUDGET, Math.max(BUDGET / 2, 13 - picture));
-    const n = budget / (this.unit * effort({ ...DEFAULT_PARAMS, ...least.params })) - others;
+    const n = budget / (worlds * this.unit * effort({ ...DEFAULT_PARAMS, ...least.params })) - others;
     return Math.min(option.auto, Math.max(option.min, rounded(Math.max(1, n))));
   }
 

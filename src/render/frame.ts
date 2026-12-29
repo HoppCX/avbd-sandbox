@@ -3,6 +3,7 @@
 import { hexToLinear, type Rgb } from './color.ts';
 import { CASCADES, type CameraFrame, type Cascade } from './math.ts';
 import { arrivalAt, remainder, type Extent } from './reveal.ts';
+import type { Part } from './split.ts';
 import { THEMES, voidRadiance } from './theme.ts';
 import { FULL_QUALITY, type ColorMode, type FrameInput } from './types.ts';
 import { UniformStruct } from './uniforms.ts';
@@ -40,6 +41,8 @@ export function createFrameStruct() {
     /** Internal resolution and its inverse, then the canvas'. */
     viewport: 'vec4f',
     canvas: 'vec4f',
+    /** First column and end of the part of the picture that is worked on, then of the part that is shown. See split.ts. */
+    region: 'vec4f',
     /** Where in the pixel the depth sample sits that the screen-space passes read (0.5 = centre). */
     depthSample: 'vec4f',
     sun: 'vec4f', // w = tan of the angular radius
@@ -90,6 +93,8 @@ export interface FrameState {
   span?: readonly [number, number];
   /** The picture of the previous scene is there to fade out. */
   held?: boolean;
+  /** Which part of the picture shows this world; all of it when absent. */
+  part?: Part;
   /** How far the scene reaches, for its arrival. */
   extent: Extent;
   /** Shadows come from rays this frame, so nothing needs to be drawn into the shadow maps. */
@@ -125,6 +130,7 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('clock', arrival.clock);
   out.set('viewport', [w, h, 1 / w, 1 / h]);
   out.set('canvas', [cw, ch, 1 / cw, 1 / ch]);
+  out.set('region', s.part ? [s.part.work, s.part.own].flatMap((p) => [p.x, p.x + p.width]) : [0, w, 0, w]);
   // Sample 0 of the standard 4x pattern. Assuming the pixel centre instead tilts every reconstructed point off its surface.
   out.set('depthSample', s.samples === 4 ? [0.375, 0.125] : [0.5, 0.5]);
   out.set('sun', [...light.sun, light.sunTan]);

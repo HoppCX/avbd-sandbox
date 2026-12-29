@@ -1,4 +1,5 @@
 // Every keyboard shortcut, in one table that both the key handler and the help sheet read.
+import { offeredRival } from '../app/compare.ts';
 import type { AppActions, AppState, ToolId } from '../app/state.ts';
 import type { SceneDef } from '../scene/types.ts';
 
@@ -64,6 +65,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'I', what: 'Show or hide the inspector', group: 'Panels', match: ['i'], run: (s) => void (s.ui.inspector.value = s.ui.inspector.value ? null : 'solver') },
   { keys: 'M', what: 'Enlarge the measurements', group: 'Panels', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
   { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
+  { keys: 'Y', what: 'Divide the picture: this plate, and beside it the same with plain VBD', group: 'Panels', match: ['y'], run: (s, a) => { if (!s.lab.value) a.compare(s.compare.value ? null : offeredRival(s.scene.value)); } },
   { keys: 'N', what: 'Day or night', group: 'Panels', match: ['n'], run: (s, a) => a.setView('theme', s.view.value.theme === 'day' ? 'night' : 'day') },
   { keys: 'C', what: 'Return the view', group: 'Panels', match: ['c'], run: (_, a) => a.resetCamera() },
   { keys: 'H', what: 'Hide or show everything', group: 'Panels', match: ['h'], run: (s) => {

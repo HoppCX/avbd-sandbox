@@ -15,14 +15,14 @@ describe('links', () => {
   it('survive the trip through the address bar', () => {
     const state = {
       scene: 'cards', options: { levels: 9 }, params: { iterations: 20, method: 'vbd', gravity: [0, -1.62, 0], postStabilize: true, alpha: 0.95, kMax: 1e10 },
-      camera: { target: [1, 2.5, -3], distance: 12, yaw: 0.4, pitch: -0.1 },
+      camera: { target: [1, 2.5, -3], distance: 12, yaw: 0.4, pitch: -0.1 }, compare: { rival: { by: 'iterations', value: 3 }, at: 0.375 },
     } as const;
     expect(decodeHash(encodeHash(structuredClone(state) as unknown as Parameters<typeof encodeHash>[0]))).toEqual(state);
-    expect(encodeHash({ scene: 'pile', options: {}, params: {}, camera: null })).toBe('#scene=pile');
+    expect(encodeHash({ scene: 'pile', options: {}, params: {}, camera: null, compare: null })).toBe('#scene=pile');
   });
 
   it('ignore nonsense and refuse values that would hang the browser', () => {
-    const empty = { scene: null, options: {}, params: {}, camera: null };
+    const empty = { scene: null, options: {}, params: {}, camera: null, compare: null };
     expect(decodeHash('')).toEqual(empty);
     expect(decodeHash('#p.iterations=abc&p.nothing=3&p.method=magic&p.alpha=-1&c=1,2&o.x=NaN&p.gravity=1&p.toString=1')).toEqual(empty);
     expect(decodeHash('#p.iterations=99999999&p.substeps=0&p.dt=100').params).toEqual({ iterations: 500, substeps: 1, dt: 1 / 15 });

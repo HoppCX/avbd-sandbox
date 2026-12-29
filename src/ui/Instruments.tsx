@@ -51,7 +51,7 @@ export function Instruments(): JSX.Element | null {
       <IconButton class="corner" icon={small ? 'close' : open ? 'shrink' : 'expand'} label={open ? 'Smaller' : 'Larger'} shortcut={small ? undefined : 'M'} expanded={open} onClick={toggle} />
       <Readouts />
       <div class="scroll">
-        {lab ? <LabPanel model={lab} tall={open} /> : open ? <Recorder /> : <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />}
+        {lab ? <LabPanel model={lab} tall={open} /> : open ? <Recorder /> : <CompactStrip />}
       </div>
     </section>
   );
@@ -80,6 +80,22 @@ function Readouts(): JSX.Element {
   );
 }
 
+/** Two worlds side by side are told apart by the kind of line, so there is room for one quantity only: the one that their titles give. */
+function CompactStrip(): JSX.Element {
+  const { state } = useUi();
+  const names = state.compare.value?.names;
+  if (!names) return <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />;
+  const series: HistorySeries = state.readings.value.kind === 'joints' ? 'jointError' : 'penetration';
+  const label = names[0].method === names[1].method ? 'detail' : 'method', { color } = SERIES[series];
+  const aside = (
+    <ul class="key">
+      <li><Swatch color={color} />{names[0][label]}</li>
+      <li><Swatch color={color} dashed />{names[1][label]}</li>
+    </ul>
+  );
+  return <Strip strip="length" series={[series]} height={92} xLabels aside={aside} />;
+}
+
 function CompactKey(): JSX.Element {
   return (
     <ul class="key">
@@ -101,8 +117,8 @@ class Samples {
   load(history: StatsHistory): void {
     this.count = history.read(this.name, this.x, this.y);
   }
-  toSeries(): PlotSeries {
-    return { x: this.x, y: this.y, count: this.count, color: SERIES[this.name].color };
+  toSeries(dashed = false): PlotSeries {
+    return { x: this.x, y: this.y, count: this.count, color: SERIES[this.name].color, dashed };
   }
 }
 
@@ -115,16 +131,17 @@ function Strip({ strip, series, height, xLabels, log = false, cursor, at, aside 
   const unitLabel = useRef<HTMLSpanElement>(null);
   const key = series.join();
   const samples = useMemo(() => series.map((s) => new Samples(s, state.history.capacity)), [key]);
+  const compared = state.compare.value !== null;
+  const others = useMemo(() => (compared ? series.map((s) => new Samples(s, state.rivalHistory.capacity)) : []), [key, compared]);
   const settings = useSignal({ log });
   if (settings.peek().log !== log) settings.value = { log };
   const info = STRIPS[strip];
 
   const canvas = usePlot((el, width) => {
     let max = 0;
-    for (const s of samples) {
-      s.load(state.history);
-      for (let i = 0; i < s.count; i++) if (s.y[i]! > max) max = s.y[i]!;
-    }
+    for (const s of samples) s.load(state.history);
+    for (const s of others) s.load(state.rivalHistory);
+    for (const s of [...samples, ...others]) for (let i = 0; i < s.count; i++) if (s.y[i]! > max) max = s.y[i]!;
     const first = samples[0]!;
     const start = first.count ? first.x[0]! : 0;
     const end = first.count ? first.x[first.count - 1]! : 0;
@@ -132,7 +149,7 @@ function Strip({ strip, series, height, xLabels, log = false, cursor, at, aside 
     // Writing the same text again would make the page lay itself out for every curve.
     if (unitLabel.current && unitLabel.current.textContent !== unit.label) unitLabel.current.textContent = unit.label;
     const time = drawPlot(el, {
-      width, height, series: samples.map((s) => s.toSeries()), yScale: log ? 'log' : 'linear', yFactor: unit.factor, yFloor: info.floor,
+      width, height, series: [...samples.map((s) => s.toSeries()), ...others.map((s) => s.toSeries(true))], yScale: log ? 'log' : 'linear', yFactor: unit.factor, yFloor: info.floor,
       // At least two seconds, so that a fresh plot does not open with a wildly stretched axis.
       xRange: [start, Math.max(end, start + 2)], xUnit: 's', xLabels, cursor: cursor?.value ?? null,
     }, PLOT_INKS[state.view.value.theme]);

@@ -66,6 +66,8 @@ fn pixelNdc(pixel: vec2f) -> vec2f {
 fn onGround(p: vec3f, n: vec3f, depth: f32) -> bool {
   return (frame.flags & FF_GROUND) != 0u && n.y > 0.99 && abs(p.y - frame.ground.w) < 2e-3 * depth;
 }
+/// Whether a column of the picture belongs to the part that is being worked on. It is all of them, unless two worlds share the picture.
+fn inRegion(x: i32) -> bool { return f32(x) >= frame.region.x && f32(x) < frame.region.y; }
 /// Reversed infinite projection: depth = near / viewDepth. The empty background reads as a very large number.
 fn viewDepth(z: f32) -> f32 { return frame.eye.w / max(z, 1e-9); }
 

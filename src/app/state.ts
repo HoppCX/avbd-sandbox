@@ -12,6 +12,7 @@ import type { BenchReport } from './bench.ts';
 import type { MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { DEFAULT_VIEW, FULL_QUALITY, type Quality, type ViewSettings } from '../render/types.ts';
+import { NO_READINGS, clampDivider, type Readings, type Rival, type SideName } from './compare.ts';
 
 // ---------------------------------------------------------------------------------------------------------------------- status
 
@@ -317,6 +318,8 @@ export interface AppState {
   /** Pictures per second, 0 while that is not known yet. */
   fps: Signal<number>;
   history: StatsHistory;
+  /** The same of the world on the right side of a comparison, empty without one. */
+  rivalHistory: StatsHistory;
 
   /** CSS pixels per metre at the camera target, for the scale bar; 0 hides it. */
   pixelsPerMetre: Signal<number>;
@@ -329,6 +332,12 @@ export interface AppState {
 
   /** Set while the page is a benchmark instead of a laboratory. */
   bench: Signal<BenchReport | null>;
+  /** Set while the scene is solved twice: what the right side does differently, and what the two are called. */
+  compare: Signal<Readonly<{ rival: Rival; names: readonly [SideName, SideName] }> | null>;
+  /** Where the line between them stands, 0..1 from the left edge. */
+  divider: Signal<number>;
+  /** How large the errors of both are. */
+  readings: Signal<Readings>;
 
   /** Set while a side-by-side figure is loaded. */
   lab: Signal<LabModel | null>;
@@ -383,6 +392,10 @@ export interface AppActions {
 
   resetCamera(): void;
 
+  /** Starts the scene again, twice: as it is, and beside it with this change. Null goes back to one, which goes on. */
+  compare(rival: Rival | null): void;
+  moveDivider(at: number): void;
+
   /** Copies a link that restores the scene, options, parameters and camera, and reports through `notice`. */
   shareLink(): void;
   saveImage(): void;
@@ -418,6 +431,8 @@ export interface AppActions {
  */
 export function effectiveView(state: AppState): Readonly<ViewSettings> {
   const view = state.view.value;
+  // Two worlds in one picture take turns with the buffers that rays would need from both at once.
+  if (state.compare.value) return { ...view, lighting: 'raster' };
   if (!state.lab.value) return view;
   return { ...view, lighting: 'raster', overlayContacts: false, overlayBvh: false, colorMode: view.colorMode === 'solver-color' ? 'material' : view.colorMode };
 }
@@ -449,11 +464,15 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     stats: signal<Readonly<SimStats>>(EMPTY_STATS),
     fps: signal(0),
     history: new StatsHistory(),
+    rivalHistory: new StatsHistory(),
     pixelsPerMetre: signal(0),
     tag: signal<Readonly<{ x: number; y: number; text: string }> | null>(null),
     strayed: signal(false),
     aim: signal<Readonly<{ x: number; y: number }> | null>(null),
     bench: signal<BenchReport | null>(null),
+    compare: signal<Readonly<{ rival: Rival; names: readonly [SideName, SideName] }> | null>(null),
+    divider: signal(0.5),
+    readings: signal<Readings>(NO_READINGS),
     lab: signal<LabModel | null>(null),
     labAnchors: signal<readonly LabAnchor[]>([]),
     labVersion: signal(0),
@@ -474,7 +493,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
  * The part of the actions that is nothing but bookkeeping on the signals, for the app to spread into its own AppActions and
  * override where the engine has to hear about it.
  */
-export function stateActions(state: AppState): Pick<AppActions, 'setTool' | 'setToolOptions' | 'setView' | 'togglePlay' | 'setSpeed'> {
+export function stateActions(state: AppState): Pick<AppActions, 'setTool' | 'setToolOptions' | 'setView' | 'togglePlay' | 'setSpeed' | 'moveDivider'> {
   return {
     setTool: (tool) => void (state.tool.value = tool),
     setToolOptions: (tool, patch) => {
@@ -484,6 +503,7 @@ export function stateActions(state: AppState): Pick<AppActions, 'setTool' | 'set
     setView: (key, value) => void (state.view.value = { ...state.view.value, [key]: value }),
     togglePlay: () => void (state.playing.value = !state.playing.value),
     setSpeed: (speed) => void (state.speed.value = speed),
+    moveDivider: (at) => void (state.divider.value = clampDivider(at)),
   };
 }
 
@@ -496,5 +516,6 @@ export function presentScene(state: AppState, def: SceneDef, options: Readonly<R
     state.plateParams.value = plate;
     state.stats.value = EMPTY_STATS;
     state.history.clear();
+    state.rivalHistory.clear();
   });
 }

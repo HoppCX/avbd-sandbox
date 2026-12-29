@@ -144,8 +144,9 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   else if (frame.colorMode != MODE_MATERIAL) { s.albedo = rampColor(frame.colorMode, rampPosition(frame.colorMode, v.info)); }
   else if (surface.hasUv != 0u && m.pattern != 0u) { clothPattern(&s, m.pattern, v.uv, uvPx); }
   var vis = visibilityAround(v.clip.xy, depth, depthSlope, n);
-  // Where the light only grazes, flat triangles shade themselves in facets that the smooth normals do not have, and those already darken there.
-  vis.key = mix(1.0, vis.key, smoothstep(0.0, 0.2, abs(dot(n, frame.sun.xyz))) * (1.0 - vis.doubt));
+  // Where the light only grazes, triangles shade themselves in facets that the smooth normals do not have, and those already darken there. The
+  // patches of a soft body bulge, so theirs reach further, and light that wanders through the body blurs its shadows anyway.
+  vis.key = mix(1.0, vis.key, smoothstep(0.0, mix(0.2, 0.6, s.jelly), abs(dot(n, frame.sun.xyz))) * (1.0 - vis.doubt));
   var color = shade(s, vis);
   // Woven fuzz scatters a little light at grazing angles.
   let rim = pow(1.0 - saturate(abs(dot(n, normalize(toEye)))), 4.0);

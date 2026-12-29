@@ -16,11 +16,14 @@ interface Sheet {
   /** Triangles of all surfaces before this one. */
   firstTriangle: number;
   doubleSided: boolean;
+  /** Index into RenderWorld.surfaces. */
+  surface: number;
   alive: GPUBuffer;
-  skin: GPUBindGroup;
-  draw: GPUBindGroup;
-  owned: GPUBuffer[];
+  info: GPUBuffer;
+  look: GPUBuffer;
 }
+
+interface WorldGroups { skin: GPUBindGroup; draw: GPUBindGroup; sheets: readonly { skin: GPUBindGroup; draw: GPUBindGroup }[] }
 
 export interface Skin {
   /** Per body: interpolated position. */
@@ -36,7 +39,9 @@ export class SurfaceStage {
   readonly sheetLayout: GPUBindGroupLayout;
   private readonly empty: GPUBuffer;
   private vertices: { positions: GPUBuffer; normals: GPUBuffer; bodies: number } | null = null;
-  private groups: { skin: GPUBindGroup; draw: GPUBindGroup } | null = null;
+  private bound: readonly (WorldGroups | null)[] = [];
+  /** Which of the two worlds is being drawn. */
+  side: 0 | 1 = 0;
   private sheets: Sheet[] = [];
 
   private constructor(
@@ -63,50 +68,63 @@ export class SurfaceStage {
 
   needs(): Kernel[] { return Object.values(this.kernels); }
 
-  setWorld(world: RenderWorld | null): void {
+  private get groups(): WorldGroups | null { return this.bound[this.side] ?? null; }
+
+  /** Worlds that are drawn one after the other have the same surfaces, so the buffers written for one frame serve them all. */
+  setWorld(...worlds: readonly (RenderWorld | null)[]): void {
     this.release();
+    const world = worlds[0];
     if (!world || world.surfaces.length === 0) return;
-    const { device, frame } = this;
+    const { device } = this;
     const make = (label: string, size: number, usage: number): GPUBuffer =>
       device.createBuffer({ label, size, usage: usage | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-    const positions = make('skin positions', world.bodyCapacity * 16, GPUBufferUsage.STORAGE);
-    const normals = make('skin normals', world.bodyCapacity * 16, GPUBufferUsage.STORAGE);
-    this.vertices = { positions, normals, bodies: world.bodyCapacity };
-    this.groups = {
-      skin: bind(device, this.layouts.shared, [frame, world.posesPrev, world.posesCurr, positions, normals]),
-      draw: group(device, this.drawLayout, [frame, this.palette, positions, normals, world.materials, world.bodyInfo]),
+    this.vertices = {
+      positions: make('skin positions', world.bodyCapacity * 16, GPUBufferUsage.STORAGE), normals: make('skin normals', world.bodyCapacity * 16, GPUBufferUsage.STORAGE),
+      bodies: world.bodyCapacity,
     };
     let firstTriangle = 0;
-    this.sheets = world.surfaces.filter((s) => s.triangleCount > 0).map((s) => {
+    this.sheets = world.surfaces.flatMap((s, surface) => {
+      if (s.triangleCount === 0) return [];
       const first = firstTriangle;
       firstTriangle += s.triangleCount;
       const info = make('skin info', 16, GPUBufferUsage.UNIFORM);
       const look = make('surface info', 16, GPUBufferUsage.UNIFORM);
       const alive = make('live triangles', s.triangleCount * 12, GPUBufferUsage.STORAGE);
-      const tears = s.tearSprings && world.springs ? s.tearSprings : null;
-      device.queue.writeBuffer(info, 0, new Uint32Array([s.triangleCount, tears ? 1 : 0, 0, 0]));
+      device.queue.writeBuffer(info, 0, new Uint32Array([s.triangleCount, s.tearSprings && world.springs ? 1 : 0, 0, 0]));
       device.queue.writeBuffer(look, 0, new Uint32Array([s.material, s.doubleSided ? 1 : 0, s.uvs ? 1 : 0, first]));
-      return {
-        triangleCount: s.triangleCount, firstTriangle: first, doubleSided: s.doubleSided, alive,
-        skin: bind(device, this.layouts.sheet, [info, s.triangles, tears ?? this.empty, tears ? world.springs! : this.empty, alive]),
-        draw: bind(device, this.sheetLayout, [look, alive, s.uvs ?? this.empty]),
-        owned: [info, look, alive],
-      };
+      return [{ surface, triangleCount: s.triangleCount, firstTriangle: first, doubleSided: s.doubleSided, alive, info, look }];
     });
+    this.bound = worlds.map((w) => w && this.bindWorld(w));
+  }
+
+  private bindWorld(world: RenderWorld): WorldGroups {
+    const { device, frame } = this, { positions, normals } = this.vertices!;
+    return {
+      skin: bind(device, this.layouts.shared, [frame, world.posesPrev, world.posesCurr, positions, normals]),
+      draw: group(device, this.drawLayout, [frame, this.palette, positions, normals, world.materials, world.bodyInfo]),
+      sheets: this.sheets.map(({ surface, info, look, alive }) => {
+        const s = world.surfaces[surface]!, tears = world.springs ? s.tearSprings : null;
+        return {
+          skin: bind(device, this.layouts.sheet, [info, s.triangles, tears ?? this.empty, tears ? world.springs! : this.empty, alive]),
+          draw: bind(device, this.sheetLayout, [look, alive, s.uvs ?? this.empty]),
+        };
+      }),
+    };
   }
 
   encodeSkin(enc: GPUCommandEncoder): void {
     if (!this.groups || !this.vertices) return;
     const pass = enc.beginComputePass({ label: 'skin' });
-    pass.setBindGroup(0, this.groups.skin);
-    pass.setBindGroup(1, this.sheets[0]!.skin);
+    const { skin, sheets } = this.groups;
+    pass.setBindGroup(0, skin);
+    pass.setBindGroup(1, sheets[0]!.skin);
     pass.setPipeline(this.kernels.place.pipeline);
     pass.dispatchWorkgroups(Math.ceil(this.vertices.bodies / 64));
     pass.setPipeline(this.kernels.gather.pipeline);
-    for (const sheet of this.sheets) {
-      pass.setBindGroup(1, sheet.skin);
+    this.sheets.forEach((sheet, i) => {
+      pass.setBindGroup(1, sheets[i]!.skin);
       pass.dispatchWorkgroups(Math.ceil(sheet.triangleCount / 64));
-    }
+    });
     pass.end();
   }
 
@@ -116,10 +134,11 @@ export class SurfaceStage {
     pass.setBindGroup(0, this.groups.draw);
     pass.setBindGroup(1, slots, [(VIEW_CAMERA + view) * BUCKETS * SLOT_STRIDE]);
     pass.setBindGroup(2, visibility);
-    for (const sheet of this.sheets) {
-      pass.setBindGroup(3, sheet.draw);
+    const { sheets } = this.groups;
+    this.sheets.forEach((sheet, i) => {
+      pass.setBindGroup(3, sheets[i]!.draw);
       pass.draw(sheet.triangleCount * 3 * (sheet.doubleSided ? 1 : SKIN_SPLIT ** 2));
-    }
+    });
   }
 
   /** What encodeSkin() writes, for passes that want the drawn triangles. */
@@ -131,8 +150,8 @@ export class SurfaceStage {
 
   private release(): void {
     this.vertices?.positions.destroy(); this.vertices?.normals.destroy();
-    for (const s of this.sheets) for (const b of s.owned) b.destroy();
-    this.vertices = null; this.groups = null; this.sheets = [];
+    for (const { info, look, alive } of this.sheets) for (const b of [info, look, alive]) b.destroy();
+    this.vertices = null; this.bound = []; this.sheets = [];
   }
 
   destroy(): void { this.release(); this.empty.destroy(); }

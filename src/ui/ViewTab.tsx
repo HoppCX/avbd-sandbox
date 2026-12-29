@@ -32,7 +32,7 @@ export function ViewTab(): JSX.Element {
   const { state, actions } = useUi();
   const view = effectiveView(state);
   /** The solvers of a figure run on the processor and have none of this. */
-  const lab = state.lab.value !== null;
+  const lab = state.lab.value !== null, twins = state.compare.value !== null;
   const toggles = (list: readonly [Toggle, string][]) => list.map(([key, label]) => (
     <Check key={key} label={label} checked={view[key]} disabled={lab && (key === 'overlayContacts' || key === 'overlayBvh')} onChange={(v) => actions.setView(key, v)} />
   ));
@@ -45,10 +45,11 @@ export function ViewTab(): JSX.Element {
         </div>
         <div class="setting">
           <h3>Lighting</h3>
-          <Choices label="Lighting" value={view.lighting} choices={[{ value: 'raster', label: 'Raster' }, { value: 'traced', label: 'Ray traced', disabled: lab }]} onChange={(v) => actions.setView('lighting', v)} />
+          <Choices label="Lighting" value={view.lighting} choices={[{ value: 'raster', label: 'Raster' }, { value: 'traced', label: 'Ray traced', disabled: lab || twins }]} onChange={(v) => actions.setView('lighting', v)} />
         </div>
         <p class="aside">
-          {lab ? 'Figures with several solvers run on the processor, so there is no collision tree on the GPU to trace rays through.' : view.lighting === 'traced'
+          {lab ? 'Figures with several solvers run on the processor, so there is no collision tree on the GPU to trace rays through.'
+            : twins ? 'Rays go through one world at a time. They are back when the comparison ends.' : view.lighting === 'traced'
             ? 'Sun shadows and ambient occlusion follow rays through the solver\u2019s own collision tree, as in the paper. Slower.'
             : 'Shadow map and screen-space occlusion. Fast on any GPU.'}
         </p>

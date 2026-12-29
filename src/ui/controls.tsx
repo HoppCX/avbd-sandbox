@@ -141,7 +141,8 @@ export function Check({ label, checked, onChange, disabled, children }: { label:
 }
 
 /** The short line of colour that ties a name to its curve. */
-export const Swatch = ({ color }: { color: string }): JSX.Element => <span class="key-line" style={{ background: color }} />;
+export const Swatch = ({ color, dashed = false }: { color: string; dashed?: boolean }): JSX.Element =>
+  <span class="key-line" style={{ background: dashed ? `repeating-linear-gradient(90deg, ${color} 0 4px, transparent 4px 6px)` : color }} />;
 
 export interface Choice<T extends string | number> {
   value: T;

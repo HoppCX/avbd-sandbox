@@ -14,11 +14,12 @@ import { groundHeight } from '../scene/ground.ts';
 import { FULL_QUALITY, type CameraState, type ViewSettings } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
-import type { SimWorld } from '../sim/types.ts';
+import type { RenderWorld, SimWorld } from '../sim/types.ts';
 import type { BenchCase } from './bench.ts';
 import { DESIGN_ASPECT, OrbitCamera, type Insets } from './camera.ts';
 import { CATALOG, FIRST_SCENE, findDef, isFigure } from './catalog.ts';
 import { measureInsets } from './clearance.ts';
+import { MOST_BODIES, offeredRival, type Rival } from './compare.ts';
 import { Director } from './director.ts';
 import { trim } from './framing.ts';
 import { Governor, type Setting } from './governor.ts';
@@ -33,7 +34,9 @@ import { Sizer, sizeOption } from './sizing.ts';
 import { Sketch } from './sketch.ts';
 import { narrow } from '../ui/media.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
+import { SideBySide } from './side-by-side.ts';
 import { Tools, fitted } from './tools.ts';
+import { TwinWorld } from './twin.ts';
 import { Worlds, passOn, worldInHash } from './worlds.ts';
 
 /** Opens the benchmark instead of the laboratory. */
@@ -91,6 +94,8 @@ interface Request {
   overrides: Partial<SolverParams>;
   /** Who has decided on the number of bodies: nobody yet, so that it may be chosen to suit the graphics card; that choice; or a link or a person. */
   size: 'open' | 'card' | 'person';
+  /** The scene is solved twice, with this change on the right side. */
+  rival: Rival | null;
 }
 
 export class App {
@@ -101,6 +106,7 @@ export class App {
   readonly governor = new Governor();
   readonly sound = new Sound();
   private readonly sizer = new Sizer();
+  readonly sides: SideBySide;
   readonly loop: Loop;
   readonly worlds: Worlds;
   readonly clock: Clock;
@@ -169,6 +175,7 @@ export class App {
   private hint = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
+    this.sides = new SideBySide(state, this.camera);
     this.clock = new Clock(state, { world: () => this.world, returned: (tick, phase) => this.returned(tick, phase) }, () => reducedMotion.matches);
     this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built());
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
@@ -228,7 +235,7 @@ export class App {
     connecting.catch(() => {}); // heard below
     const link = decodeHash(location.hash), saved = worldInHash(location.hash);
     const own = saved && await this.worlds.read(saved), def = own ?? (link.scene === null ? undefined : findDef(link.scene));
-    const request = def ? this.requestFor(def, link.options, link.params) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
+    const request = def ? this.requestFor(def, link.options, link.params, this.sides.follow(link.compare)) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
     if (!def) link.camera = null;
     const why = this.state.notice.value;
     // The first thing the interface shows is the caption of the scene to come.
@@ -327,7 +334,8 @@ export class App {
   private returned(tick: number, phase: number): void {
     this.tickCount = tick;
     this.plotted = Math.min(this.plotted, tick);
-    if (this.world) this.state.history.truncate(tick * this.world.params.dt);
+    const { world, state } = this;
+    if (world) for (const history of [state.history, state.rivalHistory]) history.truncate(tick * world.params.dt);
     this.loop.rebase(phase);
   }
 
@@ -338,7 +346,7 @@ export class App {
   async capture(): Promise<Blob> {
     while (!this.world && ['starting', 'running'].includes(this.state.status.value.kind)) await new Promise((r) => setTimeout(r, 50));
     if (!this.renderer) throw new Error('There is nothing to take a picture of.');
-    return this.renderer.capture();
+    return this.renderer.capture(this.sides.titles());
   }
 
   /** A small picture of the scene for the index. */
@@ -430,11 +438,11 @@ export class App {
 
   // ------------------------------------------------------------------------------------------------------------------- scenes
 
-  private requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>): Request {
+  private requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>, rival: Rival | null = null): Request {
     const values = defaultOptions(def);
     for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = snap(o, options[o.id]!);
     const size = sizeOption(def);
-    return { def, options: values, overrides, size: size && options[size.id] === undefined ? 'open' : 'person' };
+    return { def, options: values, overrides, size: size && options[size.id] === undefined ? 'open' : 'person', rival: isFigure(def) ? null : rival };
   }
 
   /** Somebody has changed what there is in the world. */
@@ -449,7 +457,7 @@ export class App {
   private adopt(def: SceneDef): void {
     const { request, world, state } = this;
     if (!request || !world) return;
-    this.request = { def, options: {}, overrides: {}, size: 'person' };
+    this.request = { def, options: {}, overrides: {}, size: 'person', rival: request.rival };
     this.prepared = null;
     batch(() => {
       state.scene.value = def;
@@ -566,12 +574,19 @@ export class App {
       } else {
         request = await this.fit(request);
         if (stale()) return;
-        const scene = this.describe(request);
+        let scene = this.describe(request);
+        if (request.rival && scene.bodies.length > MOST_BODIES) {
+          const smaller = this.sides.shrink(request.def, request.options, scene.bodies.length);
+          request = smaller ? { ...request, options: smaller } : { ...request, rival: null };
+          if (smaller) scene = this.describe(request);
+        }
         plate = { ...DEFAULT_PARAMS, ...scene.params };
         // Asked for first, compiled first: the picture does not wait for the solver.
-        const drawable = renderer.prepare(state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
+        const drawable = renderer.prepare(request.rival ? { ...state.view.value, lighting: 'raster' } : state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
         drawable.catch(() => {}); // heard below
-        world = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
+        const single = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
+        world = request.rival ? await this.sides.pair(gpu, renderer, single, request.rival) : single;
+        if (world === single) request = { ...request, rival: null };
         await drawable;
       }
     } catch (e) {
@@ -604,7 +619,8 @@ export class App {
     this.revealPace = old ? NEXT_PACE : 1;
     this.waitingSince = performance.now();
     void this.awaitSolver(world);
-    this.renderer?.setWorld(world.render, extentOf(world.scene));
+    this.sides.show(world);
+    this.renderer?.setWorld(world.render, extentOf(world.scene), rivalOf(world));
     // The same moment from the same angle, but of another world.
     this.shown = '';
     old?.destroy();
@@ -677,7 +693,7 @@ export class App {
     const { def } = request, option = sizeOption(def);
     if (!this.gpu || !option || request.size !== 'open' || !this.state.adaptive.value) return request;
     this.sizer.attach(this.gpu.adapterName);
-    const count = this.sizer.choose(def, option, this.renderer?.gpuMs ?? 4);
+    const count = this.sizer.choose(def, option, this.renderer?.gpuMs ?? 4, request.rival ? 2 : 1);
     return count === null ? request : { ...request, options: { ...request.options, [option.id]: count }, size: 'card' };
   }
 
@@ -767,9 +783,9 @@ export class App {
     const view = effectiveView(state);
     const { highlight, lines, spheres, blade, cursor } = this.tools;
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
-    const camera = this.camera.state();
+    const camera = this.camera.state(), split = this.sides.frame(dt);
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = state.playing.value && this.running && !this.clock.travelling ? '' : JSON.stringify([camera, alpha, at, this.lab?.lab.version, highlight, lines, spheres, blade, view, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
+    const picture = state.playing.value && this.running && !this.clock.travelling ? '' : JSON.stringify([camera, alpha, at, split, this.lab?.lab.version, highlight, lines, spheres, blade, view, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
     this.repeats = picture !== '' && picture === this.shown ? this.repeats + 1 : 0;
     this.shown = picture;
     // A picture that stands still has all the time in the world.
@@ -782,7 +798,7 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    const drawn = renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
+    const drawn = renderer.render({ camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
     if (drawn) {
       this.fadeSketch();
       this.advanceReveal(dt);
@@ -835,6 +851,7 @@ export class App {
       // The plots keep what is ahead of a moment in the past until the world goes on from there.
       if (!travelling && world.stats.tick > this.plotted) {
         this.plotted = world.stats.tick;
+        this.sides.record();
         state.history.push(this.plotted * world.params.dt, world.stats);
       }
       this.seenTick = world.stats.tick;
@@ -860,8 +877,9 @@ export class App {
     // Statistics come from the last tick, and somebody may have built since.
     if (world) {
       state.stats.value = world.stats.bodies === world.bodyCount ? world.stats : { ...world.stats, bodies: world.bodyCount };
-      if (this.tickCount > PROVEN_TICKS && state.playing.value) this.sizer.learn(world.bodyCount, world.params, world.tickMs ?? 0);
+      if (!this.sides.on && this.tickCount > PROVEN_TICKS && state.playing.value) this.sizer.learn(world.bodyCount, world.params, world.tickMs ?? 0);
     }
+    this.sides.report();
     state.fps.value = this.loop.rate;
     state.quality.value = this.governor.quality;
     state.past.value = this.clock.reach;
@@ -965,6 +983,7 @@ export class App {
       if (!world || !request) return;
       world.setParams(patch);
       state.params.value = world.params;
+      this.sides.rename();
       request.overrides = changed(world.params, state.plateParams.value);
       this.worlds.built();
       this.remember();
@@ -982,7 +1001,8 @@ export class App {
         const def = findDef(id);
         if (!def) return;
         this.setClock(def);
-        void this.load(this.requestFor(def, {}, {}));
+        // Who compares one scene goes on comparing in the next.
+        void this.load(this.requestFor(def, {}, {}, this.request?.rival ? offeredRival(def) : null));
       },
       prepareScene: (id) => {
         clearTimeout(this.hint);
@@ -1082,6 +1102,33 @@ export class App {
         if (!this.tools.copyPiece()) return say('There is nothing under the pointer that can be copied. Only pieces of a single shape can.');
         state.tool.value = 'spawn';
       },
+      compare: (rival) => {
+        const { request } = this;
+        if (!request || this.lab) return;
+        if (rival) {
+          if (!this.sides.on && !reducedMotion.matches) this.sides.enter();
+          this.sides.rename(rival);
+          state.playing.value = true;
+          // What somebody has built on a plate of their own must not be lost by starting again. The card has to do twice as much, so what was chosen to
+          // suit it is chosen again.
+          void this.worlds.keep().then(() => {
+            const { request: now } = this;
+            if (now) return this.load({ ...now, rival, size: now.size === 'card' ? 'open' : now.size });
+          });
+          return;
+        }
+        const world = this.sides.part();
+        if (!world) return;
+        this.world = world;
+        this.request = { ...request, rival: null };
+        this.renderer?.setWorld(world.render, extentOf(world.scene));
+        this.shown = '';
+        this.remember();
+      },
+      moveDivider: (at) => {
+        this.sides.moveTo(at);
+        this.remember();
+      },
       drive: (x, y, action) => this.input.setPad(x, y, action),
       restart: () => location.reload(),
     };
@@ -1097,7 +1144,7 @@ export class App {
     if (request.size === 'card') delete options[sizeOption(request.def)!.id];
     return encodeHash({
       scene: request.def.id, options, params: request.overrides,
-      camera: withCamera ? this.camera.describe() : null,
+      camera: withCamera ? this.camera.describe() : null, compare: request.rival && { rival: request.rival, at: this.sides.at },
     });
   }
 
@@ -1127,7 +1174,7 @@ export class App {
     const def = link.scene === null ? undefined : findDef(link.scene);
     if (link.scene !== null && !def) this.missing(link.scene);
     if (def?.still) this.setClock(def);
-    if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params), link.camera);
+    if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params, this.sides.follow(link.compare)), link.camera);
   }
 
   private missing(id: string): void {
@@ -1147,6 +1194,9 @@ const visible = (): Promise<void> => new Promise((resolve) => {
 });
 
 const rectsOf = (selector: string): DOMRect[] => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
+
+/** The world on the right side of a comparison, for the renderer. */
+const rivalOf = (world: SimWorld): RenderWorld | null => (world instanceof TwinWorld ? world.second.render : null);
 
 /** Lets the browser show what has changed before a long computation. Hidden tabs do not paint, hence the timer. */
 const nextPaint = (): Promise<void> => new Promise((resolve) => {

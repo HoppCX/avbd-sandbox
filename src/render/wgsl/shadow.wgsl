@@ -93,7 +93,7 @@ fn softShadow(c: u32, r: Receiver, turn: f32) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (any(vec2f(id.xy) >= frame.viewport.xy)) { return; }
+  if (any(vec2f(id.xy) >= frame.viewport.xy) || !inRegion(i32(id.x))) { return; }
   let z = textureLoad(depth, id.xy, 0).r;
   var lit = 1.0;
   if (z < frame.pool.w * 4.0) {
