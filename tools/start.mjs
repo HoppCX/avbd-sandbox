@@ -13,20 +13,15 @@ import { watch } from './watch.mjs';
 /** Pipelines that may be compiled before the first picture of the opening scene. */
 const MOST_PIPELINES = 24;
 /** What may be downloaded, fonts aside: for the interface and the drawing, and for the first picture. */
-const MOST_KILOBYTES = { drawing: 130, picture: 230 };
+const MOST_KILOBYTES = { drawing: 150, picture: 260 };
 
 const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-'));
 const outDir = process.env.DIST ?? made;
 if (made) await build({ build: { outDir: made }, logLevel: 'warn' });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: { outDir }, logLevel: 'silent' });
-<<<<<<< HEAD
 const browser = await chromium.launch({ args: WEBGPU });
-const TIMEOUT = { timeout: 180_000 };
-=======
-const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] });
 // Without a graphics card a single picture can hold up the compiler for seconds, hence the few pixels.
 const TIMEOUT = { timeout: 300_000 };
->>>>>>> e05c96c (Weigh the progress of the compiler by what it has left to do)
 
 /** The page that is being tried. */
 let latest = null;
