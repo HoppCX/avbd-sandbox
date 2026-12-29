@@ -1,5 +1,7 @@
 // A world is saved while it runs, travels as bytes and goes on in a world of its own.
 import { describe, expect, it } from 'vitest';
+import { reach, restOf, solidOf } from '../../src/app/building.ts';
+import { DEFAULT_TOOL_OPTIONS } from '../../src/app/state.ts';
 import * as quat from '../../src/math/quat.ts';
 import * as v3 from '../../src/math/vec.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
@@ -80,6 +82,27 @@ describe('a saved world', () => {
     again.remove(heavy);
     await run(again, 90);
     expect(height(await snapshot(again), 64)).toBeGreaterThan(squeezed + 0.02);
+  });
+
+  it('has the wedges, drums and stones that were set down, and room for more', async () => {
+    const world = await makeWorld(scene((b) => { b.cylinder(0.3, 0.2, { at: [-3, 0.2, 0] }); }));
+    const set = (['wedge', 'pyramid', 'drum', 'coin', 'gem', 'rock'] as const).map((shape, i) => {
+      const tool = { ...DEFAULT_TOOL_OPTIONS.spawn, shape, size: 0.5 + 0.1 * i }, solid = solidOf(tool), rot = restOf(tool);
+      return { solid, body: world.spawn({ shape: solid, pos: [i, reach(solid, rot, DOWN), 0], rot, motion: 'static', density: 700 }) };
+    });
+    const tops = await Promise.all(set.map((_, i) => above(world, i))), file = await saved(world), again = await makeWorld(file.scene);
+    tops.forEach((t, i) => expect(t.body).toBe(set[i]!.body));
+    // The same rays meet the same faces.
+    for (const [i, t] of tops.entries()) {
+      const now = await above(again, i);
+      expect(now.distance).toBeCloseTo(t.distance, 4);
+      now.normal.forEach((x, k) => expect(x).toBeCloseTo(t.normal[k]!, 3));
+      expect(again.part(now.collider)!.collider.shape.type).toBe(set[i]!.solid.type);
+    }
+    const [wedge] = set, more = again.spawn({ shape: wedge!.solid, pos: [0, 3, 0], motion: 'static' });
+    expect((await above(again, 0)).body).toBe(more);
+    // A file of a file, with what was added to it.
+    expect((await saved(again)).scene.colliders.filter((c) => c.shape.type === 'hull')).toHaveLength(5);
   });
 
   it('goes on with its script', async () => {

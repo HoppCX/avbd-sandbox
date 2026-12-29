@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SceneBuilder } from '../../src/scene/builder.ts';
 import { defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import { matterOf, mattersOf, type Matter } from '../../src/sim/matter.ts';
 
@@ -21,5 +22,13 @@ describe('what bodies are made of', () => {
     expect(matterOf({ color: [1, 0, 0], roughness: 0.3, pattern: 5 }, 3000)).toBe('stone');
     expect(matterOf({ color: [1, 1, 1], metalness: 0.9 }, 7800)).toBe('metal');
     expect(matterOf({ color: [1, 1, 1], pattern: 1 }, 600)).toBe('wood');
+  });
+  it('weighs cylinders and hulls like everything else', () => {
+    const b = new SceneBuilder(), plain = b.material({ color: [0.5, 0.5, 0.5] });
+    for (const density of [600, 2400]) {
+      b.cylinder(0.2, 0.05, { at: [0, 0, 0], density, material: plain });
+      b.hull([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], { at: [0, 0, 0], density, material: plain });
+    }
+    expect(mattersOf(b.build()).map((m) => m.matter)).toEqual(['wood', 'wood', 'stone', 'stone']);
   });
 });

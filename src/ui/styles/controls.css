@@ -93,6 +93,10 @@
 .choices-tiles { flex-wrap: nowrap; column-gap: 0; border: 1px solid var(--rule); }
 .choices-tiles .choice { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; padding: 8px 2px 5px; font-size: var(--t-small); }
 .choices-tiles .choice + .choice { border-left: 1px solid var(--rule); }
+/* More than six stand in rows of six. */
+.choices-tiles:has(> :nth-child(7)) { display: grid; grid-template-columns: repeat(6, 1fr); }
+.choices-tiles .choice:nth-child(n + 7) { border-top: 1px solid var(--rule); }
+.choices-tiles .choice:nth-child(6n + 7) { border-left: 0; }
 
 .field { display: grid; grid-template-columns: 68px 1fr 100px; align-items: center; column-gap: 10px; }
 .field .number input { flex: 1; min-width: 0; }

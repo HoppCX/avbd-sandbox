@@ -58,7 +58,7 @@ export interface ShelfCard {
 // ----------------------------------------------------------------------------------------------------------------------- tools
 
 export type ToolId = 'grab' | 'throw' | 'spawn' | 'blast' | 'cut' | 'link' | 'remove';
-export type SpawnShape = 'box' | 'brick' | 'plank' | 'plate' | 'sphere' | 'capsule';
+export type SpawnShape = 'box' | 'brick' | 'plank' | 'plate' | 'wedge' | 'pyramid' | 'sphere' | 'capsule' | 'drum' | 'coin' | 'gem' | 'rock';
 export type SpawnMaterialId = 'wood' | 'stone' | 'steel' | 'rubber' | 'ice';
 
 export interface ToolOptions {
