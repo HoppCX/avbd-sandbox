@@ -23,6 +23,7 @@ import { domino } from './scenes/domino.ts';
 import { contraption } from './scenes/contraption.ts';
 import { rover } from './scenes/rover.ts';
 import { crane } from './scenes/crane.ts';
+import { loader } from './scenes/loader.ts';
 import { walker } from './scenes/walker.ts';
 import { trebuchet } from './scenes/trebuchet.ts';
 import { drum } from './scenes/drum.ts';
@@ -41,7 +42,7 @@ export const SCENES: readonly SceneDef[] = [
   letters, contraption, siege, mangle, walker, suspension, domino,
   wall, clothrain, cards, pile, chainmail, pendulum, piles, flag, stack, friction, chains, springs,
   demolition, arch, jenga, bridge,
-  rover, crane, trebuchet, ragdolls, drum, tensegrity,
+  rover, loader, crane, trebuchet, ragdolls, drum, tensegrity,
   curtain, jelly, trampoline,
   avalanche, stress,
   blank,
