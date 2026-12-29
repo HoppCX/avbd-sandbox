@@ -3,6 +3,9 @@
 // Flat rings on a square grid are linked by upright rings between neighbours. With ring radius R, wire radius r and grid
 // spacing s, the upright ring crosses the flat one at s/2 - R from its centre, which must lie between r and R - 2r so that
 // the two interlock without touching.
+//
+// All of it hangs from four rings. The more slack, the farther it falls before they catch it, down to the floor or so hard that rings
+// go through each other. With this spacing 20 rings a side still hold, and none of them reaches the floor.
 
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef } from '../types.ts';
@@ -10,10 +13,10 @@ import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import { floor, integerOption, paint, paints, read } from './common.ts';
 
-const SIDE = integerOption('side', 'Rings per side', 7, 27, 13);
+const SIDE = integerOption('side', 'Rings per side', 7, 19, 13);
 const RING = 0.16;
 const WIRE = 0.035;
-const SPACING = 0.45;
+const SPACING = 0.48;
 const HEIGHT = 3.2;
 
 export const chainmail: SceneDef = {
