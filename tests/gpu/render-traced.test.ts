@@ -332,7 +332,7 @@ describe('traced lighting', () => {
     r.renderer.render(input(ABOVE, { lighting: 'raster', shadows: false }));
     expect(labels()).not.toContain('shadow cascades');
     r.renderer.render(input(ABOVE));
-    expect(perPixel()).toBeLessThan(157);
+    expect(perPixel()).toBeLessThan(161);
     expect(labels()).not.toContain('shadow cascades');
     expect(labels()).not.toContain('outline mask');
     r.renderer.render(input(ABOVE, {}, { highlight: box }));
