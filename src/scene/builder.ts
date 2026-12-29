@@ -28,6 +28,7 @@ import type {
 import * as v3 from '../math/vec.ts';
 import * as quat from '../math/quat.ts';
 import * as mat3 from '../math/mat3.ts';
+import { hullMass, hullOf, placedHull } from '../math/hull.ts';
 
 export type SolidShape = Exclude<Shape, { type: 'plane' }>;
 
@@ -243,6 +244,16 @@ export function solidProperties(shape: SolidShape): { volume: number; moments: V
       const across = cylinder * ((r * r) / 4 + (h * h) / 12) + ends * (0.4 * r * r + (h * h) / 4 + (3 * h * r) / 8);
       return { volume: cylinder + ends, moments: [across, axial, across] };
     }
+    case 'cylinder': {
+      const { radius: r, halfLength: h } = shape;
+      const volume = 2 * Math.PI * r * r * h;
+      const across = volume * ((r * r) / 4 + (h * h) / 3);
+      return { volume, moments: [across, (volume * r * r) / 2, across] };
+    }
+    case 'hull': {
+      const { volume, tensor } = hullMass(hullOf(shape.points));
+      return { volume, moments: [tensor[0], tensor[4], tensor[8]] };
+    }
   }
 }
 
@@ -407,6 +418,16 @@ export class SceneBuilder {
   /** Axis along the author Y axis. */
   capsule(radius: number, halfLength: number, options: ShapeOptions): number {
     return this.compound([{ shape: { type: 'capsule', radius, halfLength } }], options);
+  }
+
+  /** Axis along the author Y axis, flat caps. */
+  cylinder(radius: number, halfLength: number, options: ShapeOptions): number {
+    return this.compound([{ shape: { type: 'cylinder', radius, halfLength } }], options);
+  }
+
+  /** The convex hull of points in the author frame, at most 32 corners. */
+  hull(points: readonly Vec3[], options: ShapeOptions): number {
+    return this.compound([placedHull(points)], options);
   }
 
   /** A point mass with three degrees of freedom and a spherical collider (none when radius is 0). */

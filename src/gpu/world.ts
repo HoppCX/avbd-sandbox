@@ -7,7 +7,7 @@ import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import type { FieldEvent, GpuPhase, Held, Impact, ImpactSide, LinkKind, Mark, Part, Past, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld, Snapshot } from '../sim/types.ts';
-import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
+import { growCapacities, hullBase, nextPow4, planCapacities, type Capacities } from './buffers.ts';
 import { areCompiled, compileNow } from './compile.ts';
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
@@ -17,6 +17,7 @@ import {
   BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING, SPRING_WORDS, VELOCITY_WORDS, Words,
   adoptParams, bodyFlags, boundingRadius, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
 } from './layout.ts';
+import type { HullTable } from './hulls.ts';
 import { HoldProbe } from './passes/hold.ts';
 import { IMPACT_CAPACITY, ImpactPass, type RawImpact } from './passes/impacts.ts';
 import { PhaseTimer } from './passes/phase-timer.ts';
@@ -108,6 +109,9 @@ export class GpuWorld implements SimWorld {
   /** What every body is made of, here and, as words of wgsl/impact.wgsl, on the GPU. */
   private readonly matters: BodyMatter[];
   private readonly matterWords: GPUBuffer;
+  /** Every hull there has been so far, and what the renderer sees of them. */
+  private readonly hullTable: HullTable;
+  private readonly hulls: GPUBuffer;
   /** Radius of a sphere around every body. */
   private readonly sizes: number[];
   private watching = { picture: false, report: false };
@@ -183,7 +187,10 @@ export class GpuWorld implements SimWorld {
 
     const visualCount = scene.visuals.length;
     const visuals = new Words(Math.max(1, visualCount) * VISUAL_WORDS);
-    scene.visuals.forEach((v, i) => packVisual(visuals, i * VISUAL_WORDS, v));
+    this.hullTable = packed.hulls;
+    this.hulls = make('hulls', caps.hulls * 4);
+    if (packed.hulls.size > 0) device.queue.writeBuffer(this.hulls, 0, packed.hulls.data());
+    scene.visuals.forEach((v, i) => packVisual(visuals, i * VISUAL_WORDS, v, v.shape.type === 'hull' ? packed.hulls.add(v.shape.points) : 0));
     this.visuals = make('visuals', (visualCount + spare) * VISUAL_WORDS);
     if (visualCount > 0) device.queue.writeBuffer(this.visuals, 0, visuals.f);
 
@@ -764,13 +771,23 @@ export class GpuWorld implements SimWorld {
       pack(w);
       this.device.queue.writeBuffer(target, index * words * 4, w.f);
     };
-    const { buffers } = engine, { body, shape } = solid;
+    const { buffers } = engine, { body, shape } = solid, hull = shape.type === 'hull' ? this.keepHull(engine, shape.points) : 0;
     this.matters[body] = { matter, material };
     this.sizes[body] = boundingRadius(solid);
     this.device.queue.writeBuffer(this.matterWords, body * 4, new Uint32Array([matterWord(this.matters[body])]));
     write(buffers.bodies, body, BODY_WORDS, (w) => packBody(w, 0, desc, boundingRadius(solid)));
-    write(buffers.colliders, buffers.packed.colliderCount + slot, COLLIDER_WORDS, (w) => packCollider(w, 0, solid));
-    write(this.visuals, this.scene.visuals.length + slot, VISUAL_WORDS, (w) => packVisual(w, 0, { body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], material }));
+    write(buffers.colliders, buffers.packed.colliderCount + slot, COLLIDER_WORDS, (w) => packCollider(w, 0, solid, hullBase(buffers.caps) + hull));
+    write(this.visuals, this.scene.visuals.length + slot, VISUAL_WORDS, (w) => packVisual(w, 0, { body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], material }, hull));
+  }
+
+  /** Where a hull lies in the table, for a body made at run time. */
+  private keepHull(engine: Engine, points: readonly Vec3[]): number {
+    const { hullTable: table } = this, before = table.size, at = table.add(points);
+    if (table.size > before && table.size <= engine.buffers.caps.hulls) {
+      this.device.queue.writeBuffer(engine.buffers.colliders, (hullBase(engine.buffers.caps) + before) * 16, table.data(before));
+      this.device.queue.writeBuffer(this.hulls, before * 16, table.data(before));
+    }
+    return at;
   }
 
   addMaterial(material: MaterialDesc): number {
@@ -967,7 +984,7 @@ export class GpuWorld implements SimWorld {
     this.timer?.destroy();
     this.span?.destroy();
     this.surfaces.forEach(destroySurface);
-    for (const b of [this.posesPrev, this.posesCurr, this.visuals, this.materials, this.matterWords]) b.destroy();
+    for (const b of [this.posesPrev, this.posesCurr, this.visuals, this.materials, this.matterWords, this.hulls]) b.destroy();
   }
 
   private flushParams(): void {
@@ -1016,6 +1033,7 @@ export class GpuWorld implements SimWorld {
       bodyCapacity: this.engine.buffers.caps.bodies,
       get bodies() { return world.engine.buffers.bodies; },
       visuals: this.visuals,
+      hulls: this.hulls,
       get visualCount() { return world.roster.visualCount; },
       materials: this.materials,
       get materialCount() { return world.materialCount; },

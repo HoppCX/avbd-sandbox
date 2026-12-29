@@ -1,6 +1,7 @@
 // The reference solver behind the interface that the tools see, so that an exercise can be played in Node exactly as in the browser: with the tools,
 // the camera and the referee of the application. Only the graphics card is replaced.
 import * as quat from '../../src/math/quat.ts';
+import { hullOf } from '../../src/math/hull.ts';
 import * as v3 from '../../src/math/vec.ts';
 import { CpuWorld } from '../../src/cpu/world.ts';
 import { solidProperties } from '../../src/scene/builder.ts';
@@ -187,6 +188,13 @@ export class CpuSim {
   }
 }
 
+/** The planes around a hull, or around a prism that is close enough to a cylinder for a pointer. */
+function sidesOf(shape: Extract<ColliderDesc['shape'], { type: 'hull' | 'cylinder' }>): readonly { normal: Vec3; offset: number }[] {
+  if (shape.type === 'hull') return hullOf(shape.points).faces;
+  const { radius, halfLength } = shape, around = Array.from({ length: 48 }, (_, i) => { const a = (i * Math.PI) / 24; return { normal: [Math.cos(a), 0, Math.sin(a)] as Vec3, offset: radius }; });
+  return [...around, { normal: [0, 1, 0], offset: halfLength }, { normal: [0, -1, 0], offset: halfLength }];
+}
+
 /** Distance along a ray in the frame of a collider, and the normal there. */
 function cast({ shape }: ColliderDesc, o: Vec3, d: Vec3): { t: number; normal: Vec3 } | null {
   if (shape.type === 'plane') return d[1] < 0 && o[1] > 0 ? { t: -o[1] / d[1], normal: [0, 1, 0] } : null;
@@ -201,6 +209,16 @@ function cast({ shape }: ColliderDesc, o: Vec3, d: Vec3): { t: number; normal: V
     const normal: Vec3 = [0, 0, 0];
     normal[axis] = d[axis]! > 0 ? -1 : 1;
     return { t: near, normal };
+  }
+  if (shape.type === 'hull' || shape.type === 'cylinder') {
+    let enter = -Infinity, leave = Infinity, normal: Vec3 = [0, 0, 0];
+    for (const side of sidesOf(shape)) {
+      const gap = side.offset - v3.dot(side.normal, o), speed = v3.dot(side.normal, d);
+      if (Math.abs(speed) < 1e-12) { if (gap < 0) return null; continue; }
+      if (speed > 0) leave = Math.min(leave, gap / speed);
+      else if (gap / speed > enter) { enter = gap / speed; normal = side.normal; }
+    }
+    return enter < 0 || enter > leave ? null : { t: enter, normal };
   }
   // A capsule is met where the nearest point of its axis is a radius away: spheres along it are close enough for a pointer.
   const r = shape.radius, half = shape.type === 'capsule' ? shape.halfLength : 0, steps = half > 0 ? 1 + 2 * Math.ceil((4 * half) / r) : 1;

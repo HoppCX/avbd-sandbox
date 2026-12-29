@@ -6,17 +6,21 @@ export type Vec3 = [number, number, number];
 /** x, y, z, w */
 export type Quat = [number, number, number, number];
 
-/** Collision primitives. Capsules run along local Y. A plane is y <= 0 in its local frame (normal +Y), static only. */
+/**
+ * Collision primitives. Capsules and cylinders run along local Y; the half length of a capsule is that of its core. A hull is the convex hull of its
+ * points, at most 32 and every one of them a corner, with the centre of mass at the origin and the principal axes along x, y, z: make it with
+ * placedHull (src/math/hull.ts), and never change it. A plane is y <= 0 in its local frame (normal +Y), static only. */
 export type Shape =
   | { type: 'box'; half: Vec3 }
   | { type: 'sphere'; radius: number }
   | { type: 'capsule'; radius: number; halfLength: number }
+  | { type: 'cylinder'; radius: number; halfLength: number }
+  | { type: 'hull'; points: Vec3[] }
   | { type: 'plane' };
 
 /** Render-only shapes, used when what you see is not what collides (a torus over a ring of capsules). */
 export type VisualShape =
   | Shape
-  | { type: 'cylinder'; radius: number; halfLength: number }
   /** Torus in the local XZ plane, axis +Y. */
   | { type: 'torus'; radius: number; tube: number };
 

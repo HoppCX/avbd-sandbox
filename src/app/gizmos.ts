@@ -1,4 +1,5 @@
 // What the tools draw into the scene: lines, rings and outlines, collected anew for every frame.
+import { hullOf } from '../math/hull.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import type { GizmoLine, GizmoSphere } from '../render/types.ts';
@@ -54,6 +55,20 @@ export class Gizmos {
           const at = v3.addScaled(v3.addScaled(pos, axes[i]!, corner & 1 ? shape.half[i]! : -shape.half[i]!), axes[j]!, corner & 2 ? shape.half[j]! : -shape.half[j]!);
           this.line(v3.addScaled(at, axes[axis]!, -shape.half[axis]!), v3.addScaled(at, axes[axis]!, shape.half[axis]!), color, width, style);
         }
+      }
+      return;
+    }
+    if (shape.type === 'hull') {
+      const { vertices, edges } = hullOf(shape.points), at = vertices.map((p) => v3.add(pos, quat.rotate(rot, p)));
+      for (const { a, b } of edges) this.line(at[a]!, at[b]!, color, width, style);
+      return;
+    }
+    if (shape.type === 'cylinder') {
+      const { radius, halfLength } = shape;
+      for (const end of [-halfLength, halfLength]) this.arc(v3.addScaled(pos, y, end), x, z, radius, 2 * Math.PI, color, width, style);
+      for (const side of [x, z, v3.neg(x), v3.neg(z)]) {
+        const at = v3.addScaled(pos, side, radius);
+        this.line(v3.addScaled(at, y, -halfLength), v3.addScaled(at, y, halfLength), color, width, style);
       }
       return;
     }
