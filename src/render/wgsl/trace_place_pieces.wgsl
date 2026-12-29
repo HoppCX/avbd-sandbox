@@ -8,6 +8,9 @@
 @group(0) @binding(5) var<storage, read> positions: array<vec4f>;
 @group(0) @binding(6) var<storage, read> normals: array<vec4i>;
 
+/// Triangles are no hulls.
+fn hullExtent(d: Drawn) -> Extent { return Extent(d.a, d.a); }
+
 #import "render/piece"
 struct Sheet { firstTriangle: u32, triangleCount: u32, kind: u32, _p: u32 }
 @group(1) @binding(0) var<uniform> sheet: Sheet;

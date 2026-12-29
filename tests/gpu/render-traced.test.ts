@@ -176,6 +176,9 @@ describe('traced lighting', () => {
     await show(r, w, 'cylinder');
     // Shapes that collide as they are drawn all hang in the tree of the physics. The count takes a frame or two to come back.
     await settle(r, input(ABOVE), 2);
+    // What draws hulls is compiled when the first of them is there, and the picture goes without them until then.
+    await expect.poll(() => r.renderer.missing, { timeout: 60_000 }).toBe(0);
+    await settle(r, input(ABOVE), 2);
     await expect.poll(() => r.renderer.debug.traced!.debug.scene.debug.loose, { timeout: 10_000 }).toBe(0);
     await settle(r, input(ABOVE), 260);
     const at = await visibility(r, ABOVE);
