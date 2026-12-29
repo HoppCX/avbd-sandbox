@@ -210,11 +210,13 @@ const SF_SPRING: u32 = 0u;
 const SF_ROPE: u32 = 1u;
 const SF_ROD: u32 = 2u;
 const SF_BROKEN: u32 = 256u;
+const SF_THREAD: u32 = 512u;     // of cloth
+const SF_DIAGONAL: u32 = 1024u;
 
 struct Spring {
   bodyA: u32,
   bodyB: u32,
-  flags: u32,              // low byte SF_* mode
+  flags: u32,              // SF_*, the mode in the low byte
   material: u32,
   rA: vec3f,
   rest: f32,
@@ -228,6 +230,10 @@ struct Spring {
   k: f32,
   c0: f32,
   load: f32,               // latest signed force, for display
+  pairA: u32,              // of cloth: the next threads in the line, or those that a diagonal ends with (scene/mesh.ts), or NONE
+  pairB: u32,
+  over: f32,               // of a thread: load relative to its strength, at least 1 after the last iteration; 0 if it broke before
+  _p: u32,
 }
 
 struct Tet {

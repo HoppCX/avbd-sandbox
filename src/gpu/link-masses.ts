@@ -12,6 +12,8 @@ export class LinkMasses {
   /** The count at the last answer, or -1 if links were made or freed since, which changes the count too. */
   private brokenCount = 0;
   private asking = false;
+  /** ms. The torn threads of a large cloth take a while to weigh again, so that a tear that runs on is followed in steps, for a twentieth of the time. */
+  private restUntil = 0;
   /** Counts the changes made from here, which an answer that is still on its way does not know about. */
   private edits = 0;
 
@@ -54,8 +56,8 @@ export class LinkMasses {
 
   /** `brokenCount` is the number of broken links the GPU counted lately. */
   async follow(brokenCount: number, links: LinkEditor): Promise<void> {
-    if (brokenCount === this.brokenCount || this.asking) return;
-    // A torn cloth changes nothing: its springs are not links that carry a mass.
+    if (brokenCount === this.brokenCount || this.asking || performance.now() < this.restUntil) return;
+    // A torn cloth of springs changes nothing: they are not links that carry a mass.
     const springCount = this.springs.some((s) => s.mode !== 'spring') ? this.springs.length : 0;
     if (this.joints.length + springCount === 0) return;
     this.asking = true;
@@ -66,7 +68,9 @@ export class LinkMasses {
     this.brokenCount = brokenCount;
     broken.joints.forEach((i) => this.gone.joints.add(i));
     broken.springs.forEach((i) => this.gone.springs.add(i));
+    const start = performance.now();
     links.weigh(this.find());
+    this.restUntil = performance.now() + 20 * (performance.now() - start);
   }
 
   private edited(): void {

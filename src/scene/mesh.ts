@@ -55,6 +55,69 @@ export function solidTriangles(scene: Pick<SceneDesc, 'surfaces'>): SolidTriangl
   return out;
 }
 
+/** What the springs of cloth know about each other: two springs for each, or NONE. */
+export interface ClothLinks {
+  /**
+   * Of a thread: the next ones in the same line, both ways. When a whole line has more to hold than it can, it parts in one place only.
+   * Of a diagonal: its guards, the threads that meet at one of its ends, one along u and one along v. It ends with the first of them. Both diagonals of a cell
+   * would otherwise hang on across a tear, which runs between them, and hold up what is below by nothing that can be seen. The threads at the other end
+   * guard the other diagonal, so at the tip of a tear a cell keeps one of the two.
+   */
+  pairs: Uint32Array;
+  /** 1 for threads, 2 for diagonals, 0 for springs that belong to no cloth. */
+  kind: Uint8Array;
+}
+
+/** Found from the triangles alone, so that saved and torn worlds have it too. Null without cloth. */
+export function clothLinks(scene: Pick<SceneDesc, 'surfaces' | 'springs'>): ClothLinks | null {
+  const sheets = scene.surfaces.filter((s) => s.tearSprings && s.uvs);
+  if (sheets.length === 0) return null;
+  const pairs = new Uint32Array(2 * scene.springs.length).fill(NONE), kind = new Uint8Array(scene.springs.length);
+  const key = (a: number, b: number): number => Math.min(a, b) * 0x4000000 + Math.max(a, b);
+  /** By the diagonal that its two triangles share: the threads at the ends of it, those at its lower body first, and the two other corners. */
+  const cells = new Map<number, { threads: [number, number, number, number]; others: [number, number] }>();
+  /** The threads at a vertex, by twice its body and 1 for those along v. */
+  const ends = new Map<number, number>();
+  for (const { triangles, tearSprings, uvs } of sheets) {
+    for (let t = 0; t < triangles.length; t += 3) {
+      const differs = (k: number, axis: number): boolean => uvs![2 * (t + k) + axis] !== uvs![2 * (t + ((k + 1) % 3)) + axis];
+      const long = [0, 1, 2].find((k) => differs(k, 0) && differs(k, 1));
+      if (long === undefined) continue;
+      const a = t + long, b = t + ((long + 1) % 3), c = t + ((long + 2) % 3);   // the diagonal leads from a to b
+      const id = key(triangles[a]!, triangles[b]!), first = triangles[a]! < triangles[b]! ? 0 : 2;
+      const cell = cells.get(id) ?? { threads: [NONE, NONE, NONE, NONE], others: [NONE, NONE] };
+      const side = cell.others[0] === NONE ? 0 : 1;
+      cell.others[side] = triangles[c]!;
+      cell.threads[first + side] = tearSprings![c]!;
+      cell.threads[2 - first + side] = tearSprings![b]!;
+      cells.set(id, cell);
+      for (const k of [b, c]) {
+        const thread = tearSprings![k]!, along = differs(k - t, 1) ? 1 : 0;
+        if (thread === NONE || kind[thread] === 1) continue;
+        kind[thread] = 1;
+        for (const body of [scene.springs[thread]!.bodyA, scene.springs[thread]!.bodyB]) {
+          const end = 2 * body + along, other = ends.get(end);
+          if (other === undefined) ends.set(end, thread);
+          else for (const [p, q] of [[thread, other], [other, thread]] as const) pairs[pairs[2 * p] === NONE ? 2 * p : 2 * p + 1] = q;
+        }
+      }
+    }
+  }
+  const across = new Map<number, number[]>();
+  for (const { threads, others } of cells.values()) if (others[1] !== NONE) across.set(key(...others), threads);
+  scene.springs.forEach((s, i) => {
+    if (kind[i] === 1) return;
+    const id = key(s.bodyA, s.bodyB), own = cells.get(id)?.threads.slice(2) ?? across.get(id)?.slice(0, 2);
+    if (!own) return;
+    kind[i] = 2;
+    pairs.set(own, 2 * i);
+  });
+  return { pairs, kind };
+}
+
+/** How many threads on either side of an overloaded one are asked whether they have still more to hold. */
+export const LINE = 12;
+
 /**
  * Share of the stiffness of the threads in the unit of stiffness of a contact with a surface. With the masses alone a ball of 14 kg at 10 m/s goes through a
  * sheet of 0.6 kg before the contacts are stiff enough to pull at its threads. With all of it light things bounce too much. docs/NUMERICS.md.

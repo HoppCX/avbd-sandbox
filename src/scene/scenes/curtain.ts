@@ -1,13 +1,14 @@
 // A hanging curtain that can be torn or cut, with a few things to roll into it.
 
 import { SceneBuilder } from '../builder.ts';
+import { FABRICS } from '../fabrics.ts';
 import type { SceneDef } from '../types.ts';
 import { floor, integerOption, onAction, paint, paints, read, rollingSpin, PIGMENT } from './common.ts';
 
-const DETAIL = integerOption('columns', 'Vertices across', 20, 140, 72);
+const DETAIL = integerOption('columns', 'Vertices across', 20, 140, 96);
 const WIDTH = 4.4;
 /** How much wider the cloth is than the rail it hangs from: the surplus falls into folds. */
-const FULLNESS = 1.3;
+const FULLNESS = 1.6;
 const DROP = 3.4;
 const TOP = 3.7;
 
@@ -51,13 +52,13 @@ export const curtain: SceneDef = {
     const columns = read(options, DETAIL);
     const b = new SceneBuilder();
     floor(b);
-    const cloth = paint(b, 'oxblood', { roughness: 0.75, pattern: 5 });
+    const cloth = paint(b, 'oxblood', FABRICS.wool.look);
     const brass = paint(b, 'ochre', { roughness: 0.3, metalness: 0.9 });
     const toys = paints(b, ['verdigris', 'bone', 'prussian'], { roughness: 0.5, pattern: 5 });
 
     const step = (WIDTH * FULLNESS) / (columns - 1);
     const rows = Math.round(DROP / step) + 1;
-    const rings = Math.max(4, Math.round(columns / 6));
+    const rings = Math.max(4, Math.round(columns / 8));
     const hooks = new Set(Array.from({ length: rings }, (_, i) => Math.round((i * (columns - 1)) / (rings - 1))));
     const fold = pleats(rings - 1);
     b.cloth({
@@ -66,13 +67,12 @@ export const curtain: SceneDef = {
       v: [0, step, 0],
       nx: columns,
       ny: rows,
-      mass: 3.5,
-      radius: 0.45 * step,
-      stretch: 4000,
-      shear: 1200,
-      bend: 40,
-      damping: 0.08,
-      tear: 90,
+      fabric: 'wool',
+      // The heading is sewn double, so that the cloth rips before it comes off the rings.
+      hem: 6,
+      solid: true,
+      self: true,
+      air: true,
       material: cloth,
       pin: (i, j) => j === rows - 1 && hooks.has(i),
       drape: (flat, i) => {

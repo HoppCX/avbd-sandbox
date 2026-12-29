@@ -27,6 +27,7 @@ import type {
   VisualShape,
 } from './types.ts';
 import * as v3 from '../math/vec.ts';
+import { FABRICS, type Fabric, type FabricName } from './fabrics.ts';
 import { MOST_WIND, PARAM_LIMITS } from '../sim/defaults.ts';
 import * as quat from '../math/quat.ts';
 import * as mat3 from '../math/mat3.ts';
@@ -101,13 +102,17 @@ export interface ClothOptions {
   v: Vec3;
   nx: number;
   ny: number;
-  /** Total mass of the sheet, shared equally by the vertices. */
-  mass: number;
+  /** What it is made of. Gives everything from here to `tear`, and whatever is said besides wins. Without it mass, radius, stretch and shear are needed. */
+  fabric?: FabricName | Fabric;
+  /** Total mass of the sheet, shared equally by the vertices. That of a fabric follows the area, so vertices at a hem weigh half. */
+  mass?: number;
   /** Collision radius of each vertex. */
-  radius: number;
+  radius?: number;
+  /** Whether the threads along u and v are springs of the stiffness `stretch` (default), keep their length ('rod') or only resist tension ('rope'). */
+  threads?: SpringMode;
   /** Spring stiffnesses in N/m. Zero omits that family. */
-  stretch: number;
-  shear: number;
+  stretch?: number;
+  shear?: number;
   /** Springs from every vertex to the next but one: cheap, but they also resist stretching, and folds sharper than their rest length buckle. */
   bend?: number;
   /**
@@ -120,6 +125,7 @@ export interface ClothOptions {
   twist?: number;
   /** s. Times the stiffness it is what acts against the rate of bending and twisting. */
   bendDamping?: number;
+  /** N s/m of the springs. */
   damping?: number;
   material: number;
   friction?: number;
@@ -128,6 +134,8 @@ export interface ClothOptions {
   drape?: (flat: Vec3, i: number, j: number) => Vec3;
   /** Spring force in N at which the cloth rips. */
   tear?: number;
+  /** How many times as strong the threads along the edges and at pinned vertices are, where cloth is sewn double. Default 1. */
+  hem?: number;
   /** Colliders in one family ignore each other. Default: a fresh family, so no self-collision. 0 keeps self-collision. */
   family?: number;
   /** Collides between its vertices, too. Then `radius` is half the thickness and can be as small as that of real cloth. */
@@ -154,6 +162,24 @@ export interface Cloth {
  */
 export function clothBending(rigidity: number, du: number, dv = du): Required<Pick<ClothOptions, 'twist'>> & { bending: [number, number] } {
   return { bending: [(rigidity * dv) / du ** 3, (rigidity * du) / dv ** 3], twist: (2 * rigidity) / (du * dv) };
+}
+
+/**
+ * Metres that the vertices of a fabric are thicker than it is. Contacts leave a penetration of `contactSlop`, 2 mm, and between two vertices a thread is a chord
+ * of what it lies on, so without it a ball would show through the silk on it.
+ */
+const CUSHION = 0.003;
+
+/** What a fabric means for cloth({ fabric }) whose vertices are `du` and `dv` metres apart. `mass` is that of an inner vertex here. */
+function weave(fabric: FabricName | Fabric | undefined, du: number, dv: number): Partial<ClothOptions> {
+  if (!fabric) return {};
+  const f: Fabric = typeof fabric === 'string' ? FABRICS[fabric] : fabric;
+  // A cell sheared by the angle g has one diagonal longer and the other shorter by g du dv / L. Both together hold the energy G/2 g^2 du dv.
+  const shear = (f.shear * (du * du + dv * dv)) / (2 * du * dv);
+  return {
+    mass: f.density * du * dv, radius: f.thickness / 2 + CUSHION, threads: f.threads, stretch: f.stretch, shear, ...clothBending(f.rigidity, du, dv), bendDamping: f.damping,
+    damping: f.damping * shear, friction: f.friction, tear: f.tear * Math.min(du, dv),
+  };
 }
 
 export interface SoftOptions {
@@ -600,20 +626,32 @@ export class SceneBuilder {
   // ---------------------------------------------------------------------------------------------------------- assemblies
 
   /** A sheet of particles joined by structural and shear springs and bend elements, with a renderable surface. */
-  cloth(o: ClothOptions): Cloth {
-    const { nx, ny } = o;
-    const family = o.family ?? this.newFamily();
-    const mass = o.mass / (nx * ny);
+  cloth(options: ClothOptions): Cloth {
+    const { nx, ny } = options;
+    const family = options.family ?? this.newFamily();
     const ids = new Int32Array(nx * ny);
     const at = (i: number, j: number): number => ids[j * nx + i]!;
-    const point = (i: number, j: number): Vec3 => {
-      const flat = v3.addScaled(v3.addScaled(o.origin, o.u, i), o.v, j);
-      return o.drape ? o.drape(flat, i, j) : flat;
+    const points = Array.from({ length: nx * ny }, (_, c): Vec3 => {
+      const i = c % nx, j = Math.floor(c / nx);
+      const flat = v3.addScaled(v3.addScaled(options.origin, options.u, i), options.v, j);
+      return options.drape ? options.drape(flat, i, j) : flat;
+    });
+    /** Mean distance between neighbours. `drape` may have changed that of the grid. */
+    const pace = (from: number, step: number): number => {
+      let sum = 0;
+      for (let c = 0; c < nx * ny; c++) if (step === nx ? c >= nx : c % nx > 0) sum += v3.distance(points[c]!, points[c - step]!);
+      return sum / from;
     };
+    const du = pace((nx - 1) * ny, 1), dv = pace(nx * (ny - 1), nx);
+    const o = { ...weave(options.fabric, du, dv), ...options };
+    const { mass: total, radius, stretch, shear } = o;
+    if (total === undefined || radius === undefined || stretch === undefined || shear === undefined) throw new Error('cloth needs a fabric, or a mass, radius, stretch and shear');
+    const share = (k: number, n: number): number => (k === 0 || k === n - 1 ? 0.5 : 1);
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
-        ids[j * nx + i] = this.particle(o.radius, mass, {
-          at: point(i, j),
+        const mass = options.mass === undefined ? total * share(i, nx) * share(j, ny) : total / (nx * ny);
+        ids[j * nx + i] = this.particle(radius, mass, {
+          at: points[j * nx + i]!,
           motion: o.pin?.(i, j) ? 'static' : 'dynamic',
           family,
           visible: false,
@@ -621,14 +659,16 @@ export class SceneBuilder {
         });
       }
     }
-    const extras: SpringOptions = { damping: o.damping ?? 0, breakForce: o.tear ?? Infinity };
-    const tie = (i0: number, j0: number, i1: number, j1: number, stiffness: number): number => {
+    const extras: SpringOptions = { damping: o.damping ?? 0 }, strength = o.tear ?? Infinity;
+    const tie = (i0: number, j0: number, i1: number, j1: number, stiffness: number, mode?: SpringMode): number => {
       if (stiffness <= 0 || i1 < 0 || i1 >= nx || j1 >= ny) return NO_TEAR;
       const a = at(i0, j0);
       const b = at(i1, j1);
       // A spring between two pinned vertices can never do anything.
       if (this.desc(a).motion !== 'dynamic' && this.desc(b).motion !== 'dynamic') return NO_TEAR;
-      return this.spring(a, this.position(a), b, this.position(b), { ...extras, stiffness });
+      const along = (k0: number, k1: number, n: number): boolean => k0 === k1 && (k0 === 0 || k0 === n - 1);
+      const sewn = along(i0, i1, nx) || along(j0, j1, ny) || this.desc(a).motion !== 'dynamic' || this.desc(b).motion !== 'dynamic';
+      return this.link(mode ?? 'spring', a, this.position(a), b, this.position(b), { ...extras, stiffness, breakForce: strength * (sewn ? (o.hem ?? 1) : 1) });
     };
     const right = new Uint32Array(nx * ny).fill(NO_TEAR);
     const up = right.slice();
@@ -638,10 +678,10 @@ export class SceneBuilder {
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const c = j * nx + i;
-        right[c] = tie(i, j, i + 1, j, o.stretch);
-        up[c] = tie(i, j, i, j + 1, o.stretch);
-        diagonal[c] = tie(i, j, i + 1, j + 1, o.shear);
-        if (i > 0) across[c - 1] = tie(i, j, i - 1, j + 1, o.shear);
+        right[c] = tie(i, j, i + 1, j, stretch, o.threads);
+        up[c] = tie(i, j, i, j + 1, stretch, o.threads);
+        diagonal[c] = tie(i, j, i + 1, j + 1, shear);
+        if (i > 0) across[c - 1] = tie(i, j, i - 1, j + 1, shear);
         tie(i, j, i + 2, j, o.bend ?? 0);
         tie(i, j, i, j + 2, o.bend ?? 0);
       }
@@ -680,9 +720,9 @@ export class SceneBuilder {
     }
     // Given for unbreakable cloth too: the knife cuts springs of any strength.
     const surface: SurfaceDesc = {
-      triangles, tearSprings, uvs, material: o.material, doubleSided: true, size: [(nx - 1) * v3.length(o.u), (ny - 1) * v3.length(o.v)],
+      triangles, tearSprings, uvs, material: o.material, doubleSided: true, size: [(nx - 1) * du, (ny - 1) * dv],
     };
-    if (o.solid) surface.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: o.self ?? false, stiffness: o.stretch };
+    if (o.solid) surface.solid = { radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: o.self ?? false, stiffness: stretch };
     if (o.air) surface.air = true;
     this.surfaces.push(surface);
     return { nx, ny, family, at };

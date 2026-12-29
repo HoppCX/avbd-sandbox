@@ -144,3 +144,46 @@ test('a bend element ends with its springs, and with its bodies', async () => {
   expect(await drop((rig) => rig.device.queue.writeBuffer(rig.buffers.springs, SPRING.flags * 4, new Uint32Array([SF.BROKEN])))).toBeGreaterThan(0.95 * free);
   expect(await drop((rig) => rig.device.queue.writeBuffer(rig.buffers.bodies, (BODY_WORDS + BODY.flags) * 4, new Uint32Array([BF.DEAD])))).toBeGreaterThan(0.95 * free);
 });
+
+/** A sheet of threads that hangs by its upper edge, with weights at the lower one that every thread along v feels alike and none can hold. */
+function overloaded(): { scene: SceneDesc; torn: (isBroken: (spring: number) => boolean) => { lines: number[]; hanging: number } } {
+  const b = new SceneBuilder(), nx = 6, ny = 9, d = 0.1;
+  const cloth = b.cloth({ origin: [0, 0, 0], u: [d, 0, 0], v: [0, d, 0], nx, ny, fabric: 'linen', tear: 6, hem: 3, material: b.material({ color: [1, 1, 1] }), pin: (_, j) => j === ny - 1 });
+  const scene = { ...b.build(), colliders: [] };
+  for (let i = 0; i < nx; i++) scene.bodies[cloth.at(i, 0)]!.mass = i === 0 || i === nx - 1 ? 3 : 1;
+  const column = (body: number): number => Math.round(scene.bodies[body]!.pos[0] / d);
+  return {
+    scene,
+    torn: (isBroken) => {
+      const lines = Array.from({ length: nx }, () => 0), whole = new Set([cloth.at(0, ny - 1)]);
+      scene.springs.forEach((s, i) => { if (isBroken(i) && column(s.bodyA) === column(s.bodyB)) lines[column(s.bodyA)]!++; });
+      for (let grew = true; grew;) {
+        const before = whole.size;
+        scene.springs.forEach((s, i) => { if (!isBroken(i) && (whole.has(s.bodyA) || whole.has(s.bodyB))) whole.add(s.bodyA).add(s.bodyB); });
+        grew = whole.size > before;
+      }
+      return { lines, hanging: Array.from({ length: nx }, (_, i) => cloth.at(i, 0)).filter((v) => whole.has(v)).length };
+    },
+  };
+}
+
+test('a sheet with too much to hold rips once along a line, and nothing goes on hanging by the diagonals', async () => {
+  const { scene, torn } = overloaded();
+  const rig = await Rig.create(scene), world = new CpuWorld(scene, { angularDamping: 0 }, { order: 'color', precision: 'f32' });
+  rig.step(12);
+  for (let t = 0; t < 12; t++) world.step();
+  const s = await rig.read(), gpu = torn((i) => (s.springFlags(i) & SF.BROKEN) !== 0);
+  expect(gpu).toEqual({ lines: [1, 1, 1, 1, 1, 1], hanging: 0 });
+  expect(torn((i) => world.isSpringBroken(i))).toEqual(gpu);
+  rig.destroy();
+});
+
+test('threads that keep their length hold a sheet as they do in the reference', async () => {
+  const { scene } = sheet({ threads: 'rod' }), world = new CpuWorld(scene, { angularDamping: 0 }, { order: 'color', precision: 'f32' });
+  const rig = await Rig.create(scene);
+  rig.step(25);
+  for (let t = 0; t < 25; t++) world.step();
+  const s = await rig.read();
+  scene.bodies.forEach((_, i) => s.pos(i).forEach((x, k) => expect(Math.abs(x - world.bodies.position(i)[k]!)).toBeLessThan(2e-3)));
+  rig.destroy();
+});

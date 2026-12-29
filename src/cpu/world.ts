@@ -1,6 +1,7 @@
 import type { AngularMode, BendDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { determinant, fromColumns, inverse } from '../math/mat3.ts';
 import { length, sub } from '../math/vec.ts';
+import { clothLinks, LINE, type ClothLinks } from '../scene/mesh.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { DEFAULT_PARAMS, NUMERICS } from '../sim/defaults.ts';
 import { Air } from './air.ts';
@@ -87,7 +88,8 @@ interface SpringState {
   k: number;
   c0: number;
   err: number;
-  overloaded: boolean;
+  /** Load relative to its strength at the end of the step, but at least 1. */
+  over: number;
 }
 
 interface TetState {
@@ -177,6 +179,7 @@ export class CpuWorld {
   private readonly joints: JointState[];
   private readonly springs: SpringState[];
   private readonly tets: TetState[];
+  private readonly cloth: ClothLinks | null;
   private readonly bends: readonly BendDesc[];
   private readonly air: Air | null;
   /** Bodies the solver moves, in visiting order. */
@@ -263,8 +266,9 @@ export class CpuWorld {
       return new JointState(j, this.bodies, precision);
     });
     this.springs = scene.springs.map((desc) => ({
-      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0, overloaded: false,
+      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0, over: 0,
     }));
+    this.cloth = clothLinks(scene);
     this.tets = [];
     for (const t of scene.tets) {
       const state = makeTet(t, scene, precision);
@@ -628,6 +632,10 @@ export class CpuWorld {
       }
     }
 
+    if (this.cloth) {
+      const { kind, pairs } = this.cloth;
+      this.springs.forEach((s, i) => { if (kind[i] === 2 && (this.springs[pairs[2 * i]]?.broken || this.springs[pairs[2 * i + 1]]?.broken)) s.broken = true; });
+    }
     for (const s of this.springs) {
       if (s.broken) continue;
       s.massScale = 1 / ((invMass[s.a] + invMass[s.b]) * h * h);
@@ -1328,7 +1336,7 @@ export class CpuWorld {
       s.err = this.springLength - s.desc.rest;
       if (avbd && !update) continue;
       s.lambda = pull.force;
-      s.overloaded = pull.over > 1;
+      s.over = pull.over;
       if (avbd && pull.force === pull.raw) s.k = this.ramp(s.k, this.stiffnessUnit ?? s.massScale, pull.C, s.desc.mode === 'spring' ? s.desc.stiffness : Infinity);
     }
 
@@ -1373,13 +1381,30 @@ export class CpuWorld {
       j.err.fill(0);
       if (!desc.collide && !this.joints.some((o) => !o.broken && !o.desc.collide && samePair(o, j))) this.contacts.allowPair(j.a, j.b);
     }
-    for (const s of this.springs) {
-      if (s.broken || !s.overloaded) continue;
+    const parting = this.springs.filter((s, i) => !s.broken && s.over > 1 && this.givesWay(i));
+    for (const s of parting) {
       s.broken = broke = true;
       s.lambda = 0;
       s.err = 0;
     }
     if (broke) this.weigh();
+  }
+
+  /** Whether an overloaded spring breaks. A thread of cloth waits as long as another in the same line has still more to hold; its force is limited meanwhile. */
+  private givesWay(i: number): boolean {
+    const { cloth, springs } = this;
+    if (cloth?.kind[i] !== 1) return true;
+    const { over } = springs[i];
+    for (const side of [0, 1]) {
+      let from = i, at = cloth.pairs[2 * i + side];
+      for (let n = 0; n < LINE && at < springs.length && !springs[at].broken; n++) {
+        if (springs[at].over > over || (springs[at].over === over && at < i)) return false;
+        const next = cloth.pairs[2 * at] === from ? cloth.pairs[2 * at + 1] : cloth.pairs[2 * at];
+        from = at;
+        at = next;
+      }
+    }
+    return true;
   }
 
   // -------------------------------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 // Every offset is in 32-bit words. tests/gpu/layout.test.ts compares them with what WGSL reports.
 
 import type { BendDesc, BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
-import { solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
+import { clothLinks, solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { NUMERICS } from '../sim/defaults.ts';
 
@@ -21,7 +21,7 @@ export const JF = {
   HINGE_LIMIT: 64, MOTOR: 128, LIN_HARD: 256, ANG_HARD: 512, BROKEN: 1024, COLLIDE: 2048,
 } as const;
 export const ANG_MODE = { free: 0, fixed: 1, hinge: 2, cone: 3 } as const;
-export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256 } as const;
+export const SF = { SPRING: 0, ROPE: 1, ROD: 2, BROKEN: 256, THREAD: 512, DIAGONAL: 1024 } as const;
 export const ADJ = { TAG_SHIFT: 30, INDEX_MASK: 0x3fffffff, JOINT: 0, SPRING: 1, TET: 2, BEND: 3 } as const;
 export const CNT = {
   PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
@@ -39,7 +39,7 @@ export const AABB_WORDS = 8;
 export const CONTACT_WORDS = 16;
 export const MANIFOLD_WORDS = 76;
 export const JOINT_WORDS = 56;
-export const SPRING_WORDS = 20;
+export const SPRING_WORDS = 24;
 export const TET_WORDS = 20;
 /** A triangle of a solid surface, see wgsl/mesh.wgsl. */
 export const TRIANGLE_WORDS = 20;
@@ -65,6 +65,7 @@ export const JOINT = {
 export const SPRING = {
   bodyA: 0, bodyB: 1, flags: 2, material: 3, rA: 4, rest: 7, rB: 8, stiffness: 11,
   damping: 12, breakForce: 13, radius: 14, massScale: 15, lambda: 16, k: 17, c0: 18, load: 19,
+  pairA: 20, pairB: 21, over: 22,
 } as const;
 export const TET = { v: 0, dm0: 4, volume: 7, dm1: 8, mu: 11, dm2: 12, lambda: 15, damping: 16, lam: 17, k: 18, c0: 19 } as const;
 
@@ -209,6 +210,7 @@ export function packSpring(w: Words, at: number, s: SpringDesc, bodies: readonly
   w.f[at + SPRING.breakForce] = big(s.breakForce);
   w.f[at + SPRING.radius] = s.radius;
   w.f[at + SPRING.massScale] = effectiveMass(bodies[s.bodyA]!, bodies[s.bodyB]!) / (h * h);
+  w.u[at + SPRING.pairA] = w.u[at + SPRING.pairB] = NONE;
 }
 
 /** Returns false for a degenerate (zero-volume) element, which is skipped. Orientation is fixed by swapping two vertices. */
@@ -319,6 +321,8 @@ export interface PackedScene {
   planeCount: number;
   joints: Words;
   springs: Words;
+  /** There is cloth whose threads can break. */
+  tears: boolean;
   /** The bend elements lie behind the tetrahedra. */
   tets: Words;
   /** Degenerate tets are dropped, so this can be lower than scene.tets.length. */
@@ -363,13 +367,20 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h, mass[i]!));
   const springs = new Words(scene.springs.length * SPRING_WORDS);
   scene.springs.forEach((s, i) => packSpring(springs, i * SPRING_WORDS, s, scene.bodies, h, mass[scene.joints.length + i]!));
+  const cloth = clothLinks(scene);
+  if (cloth) {
+    scene.springs.forEach((_, i) => {
+      springs.u.set(cloth.pairs.subarray(2 * i, 2 * i + 2), i * SPRING_WORDS + SPRING.pairA);
+      springs.u[i * SPRING_WORDS + SPRING.flags]! |= [0, SF.THREAD, SF.DIAGONAL][cloth.kind[i]!]!;
+    });
+  }
   const bends = scene.bends ?? [], tets = new Words((scene.tets.length + bends.length) * TET_WORDS);
   const liveTets: TetDesc[] = [];
   for (const t of scene.tets) if (packTet(tets, liveTets.length * TET_WORDS, t, scene.bodies)) liveTets.push(t);
   bends.forEach((b, i) => packBend(tets, (liveTets.length + i) * TET_WORDS, b));
   return {
     poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
-    joints, springs, tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh),
+    joints, springs, tears: scene.springs.some((s, i) => cloth?.kind[i] === 1 && s.breakForce < Infinity), tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh),
   };
 }
 

@@ -86,7 +86,8 @@ fn dualSprings(@builtin(global_invocation_id) gid: vec3u) {
   }
   if (LAST) {
     s.load = s.lambda;
-    if (f.strain > 1.0) {
+    s.over = max(f.strain, 1.0);
+    if (f.strain > 1.0 && (s.flags & SF_THREAD) == 0u) {   // threads: tear.wgsl
       s.flags |= SF_BROKEN;
       s.load = 0.0;
       logBreak(LOG_SPRING | gid.x);

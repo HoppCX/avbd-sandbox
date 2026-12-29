@@ -1,3 +1,4 @@
+import { LINE } from '../../scene/mesh.ts';
 import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { IA, JACOBI_COLOR, MAX_COLORS, PARAMS, PF } from '../layout.ts';
@@ -41,12 +42,15 @@ export class Solver {
     private readonly copy: Kernel,
     private readonly dual: DualKernels,
     private readonly dualLast: DualKernels,
+    /** Breaks the threads of cloth. Null in scenes without any that can break. */
+    private readonly tear: Kernel | null,
     private readonly groups: {
       primal: readonly [GPUBindGroup, GPUBindGroup];
       slots: GPUBindGroup;
       copy: GPUBindGroup;
       contacts: readonly [GPUBindGroup, GPUBindGroup];
       links: GPUBindGroup;
+      tear: GPUBindGroup;
     },
     private readonly slots: GPUBuffer,
   ) {}
@@ -57,6 +61,7 @@ export class Solver {
     const copyLayout = computeLayout(device, 'primal.copy', ['rw', 'read']);
     const contactLayout = computeLayout(device, 'dual.contacts', ['uniform', 'read', 'rw', 'read', 'read', 'read']);
     const linkLayout = computeLayout(device, 'dual.links', ['uniform', 'read', 'read', 'rw', 'rw', 'rw', 'rw', 'rw']);
+    const tearLayout = computeLayout(device, 'tear', ['uniform', 'rw', 'rw']);
 
     const dualKernels = (last: boolean): DualKernels => {
       const constants = { LAST: last ? 1 : 0 };
@@ -85,7 +90,8 @@ export class Solver {
       buffers, scan, AdjacencyPass.create(device, buffers, scan), ColoringPass.create(device, buffers), InitPass.create(device, buffers), FinishPass.create(device, buffers),
       kernel(device, { label: 'primal', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines: { ...defines, ...buffers.meshDefines } }),
       kernel(device, { label: 'primal.copy', code: wgsl('primal_copy'), layouts: [copyLayout] }),
-      dualKernels(false), dualKernels(true), {
+      dualKernels(false), dualKernels(true),
+      buffers.packed.tears ? kernel(device, { label: 'tear', code: wgsl('tear'), layouts: [tearLayout], defines: { LINE } }) : null, {
       primal: [primalGroup(0), primalGroup(1)],
       slots: bind(device, slotLayout, [{ buffer: slots, size: 16 }], 'primal.slot'),
       copy: bind(device, copyLayout, [buffers.poses, buffers.order], 'primal.copy'),
@@ -94,6 +100,7 @@ export class Solver {
         buffers.params, buffers.poses, buffers.bodies, buffers.joints, buffers.springs, buffers.tets, buffers.adjacency,
         buffers.breaks,
       ], 'dual.links'),
+      tear: bind(device, tearLayout, [buffers.params, buffers.springs, buffers.breaks], 'tear'),
     }, slots);
   }
 
@@ -101,7 +108,7 @@ export class Solver {
   needs(): Kernel[] {
     const { buffers, scan, adjacency, coloring, init, finish, primal, copy, dual, dualLast } = this;
     const closing = [dual, dualLast].flatMap((kernels) => [kernels.contacts, ...present(buffers, kernels).map(([links]) => links)]);
-    return [...scan.needs(), ...adjacency.needs(), ...coloring.needs(), ...init.needs(), primal, copy, ...closing, ...finish.needs()];
+    return [...scan.needs(), ...adjacency.needs(), ...coloring.needs(), ...init.needs(), primal, copy, ...closing, ...(this.tear ? [this.tear] : []), ...finish.needs()];
   }
 
   /** What the first joint or spring of a scene adds to needs(). */
@@ -159,6 +166,11 @@ export class Solver {
     for (const [links, count] of present(this.buffers, kernels)) {
       pass.setPipeline(links.pipeline);
       pass.dispatchWorkgroups(Math.ceil(count / 64));
+    }
+    if (last && this.tear) {
+      pass.setPipeline(this.tear.pipeline);
+      pass.setBindGroup(0, this.groups.tear);
+      pass.dispatchWorkgroups(Math.ceil(u[PARAMS.springCount]! / 64));
     }
   }
 

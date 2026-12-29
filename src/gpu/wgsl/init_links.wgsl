@@ -88,11 +88,22 @@ fn initJoints(@builtin(global_invocation_id) gid: vec3u) {
   joints[gid.x] = j;
 }
 
+/// Asks threads, whose flags nothing here changes.
+fn gone(thread: u32) -> bool { return thread != NONE && (springs[thread].flags & SF_BROKEN) != 0u; }
+
 @compute @workgroup_size(64)
 fn initSprings(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= params.springCount) { return; }
   var s = springs[gid.x];
-  if ((s.flags & SF_BROKEN) != 0u) { return; }
+  if ((s.flags & SF_BROKEN) != 0u) {
+    springs[gid.x].over = 0.0;
+    return;
+  }
+  if ((s.flags & SF_DIAGONAL) != 0u && (gone(s.pairA) || gone(s.pairB))) {
+    springs[gid.x].flags = s.flags | SF_BROKEN;
+    springs[gid.x].load = 0.0;
+    return;
+  }
   s.massScale = unitOf(inverseMass(s.bodyA) + inverseMass(s.bodyB));
   let a = bodies[s.bodyA].x0p.xyz - bodies[s.bodyB].x0p.xyz;
   let d = a + (qrot(bodies[s.bodyA].x0q, s.rA) - qrot(bodies[s.bodyB].x0q, s.rB));

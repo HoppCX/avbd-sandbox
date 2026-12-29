@@ -13,7 +13,7 @@ async function check(struct: string, words: number, fields: Fields, aliases: Rec
     return `probe(&seen, ${offset}u); out[1].${path} = ${kind(path)}(${offset + 1});`;
   });
   function kind(path: string): string {
-    const u = ['flags', 'bodyA', 'bodyB', 'colliderA', 'colliderB', 'count', 'material', 'body', 'shape', 'groupMask', 'family', 'feature', 'c[0].feature'];
+    const u = ['flags', 'pairA', 'pairB', 'bodyA', 'bodyB', 'colliderA', 'colliderB', 'count', 'material', 'body', 'shape', 'groupMask', 'family', 'feature', 'c[0].feature'];
     const uParams = /Count$|Capacity$|^adj|hashMask|tick|colorLimit|grabBody|meshPairs/;
     return u.includes(path) || (struct === 'Params' && uParams.test(path)) || path === 'v.x' ? 'u32' : 'f32';
   }
