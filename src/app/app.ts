@@ -657,7 +657,7 @@ export class App {
     if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
     this.camera.setInsets(this.insets());
     // While paused, or in a figure with captions, nothing should move by itself.
-    this.camera.sways = state.playing.value && !this.lab && !stillness.matches;
+    this.camera.sways = state.playing.value && !this.lab && !this.director && !stillness.matches;
     this.camera.update(dt);
     this.tools.update(dt);
     if (this.sketch) this.drawSketch(this.sketch);

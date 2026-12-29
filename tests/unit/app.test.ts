@@ -165,6 +165,25 @@ describe('the moves the camera makes by itself', () => {
     expect(camera.strayed).toBe(false);
   });
 
+  it('can wait for the scene, and are not begun when somebody has turned the view meanwhile', () => {
+    const camera = make(), home = eye(camera);
+    camera.open(1, true);
+    const start = eye(camera);
+    run(camera, 5);
+    expect(eye(camera)).toEqual(start);
+    camera.go();
+    run(camera, 4);
+    expect(eye(camera)).toEqual(home);
+
+    camera.open(1, true);
+    camera.orbit(40, 0);
+    run(camera, 1);
+    const chosen = eye(camera);
+    camera.go();
+    run(camera, 4);
+    expect(eye(camera)).toEqual(chosen);
+  });
+
   it('are given up without a jump when somebody takes over', () => {
     const camera = make();
     camera.open(1);
