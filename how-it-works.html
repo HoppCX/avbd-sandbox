@@ -138,7 +138,7 @@
       <p>With the multiplier, <math><mrow><mi>k</mi></mrow></math> no longer decides how far a link gives in the end, only how fast it learns. If <math><mrow><mi>k</mi></mrow></math> is small, learning takes many passes. If it is large, the neighbours go deaf again. AVBD lets every link find out for itself: as long as an error <math><mrow><mi>C</mi></mrow></math> is left, its stiffness grows in proportion.</p>
       <div class="equation"><math display="block" aria-label="k becomes k plus beta times the size of C"><mrow><mi>k</mi><mo>←</mo><mi>k</mi><mo>+</mo><mi>β</mi><mrow><mo fence="true" stretchy="false">|</mo><mi>C</mi><mo fence="true" stretchy="false">|</mo></mrow></mrow></math><span class="ref">Eq. 12</span></div>
       <p>A link that holds stays as it is. The number <math><mrow><mi>β</mi></mrow></math> sets the pace, and it is forgiving: the authors use 10 and report similar results for anything from 1 to 1000.</p>
-      <p>The same idea repairs the three blocks. Their stiff spring is not infinitely stiff, so it needs no multiplier. But it may start soft and grow, at most up to its true stiffness&nbsp;<math><mrow><msup><mi>k</mi><mo>∗</mo></msup></mrow></math>:</p>
+      <p>The same idea repairs the three blocks. Their stiff spring is not infinitely stiff, so it needs no multiplier. But it may start soft and grow, at most up to its true <span class="together">stiffness <math><mrow><msup><mi>k</mi><mo>∗</mo></msup></mrow></math>:</span></p>
       <div class="equation"><math display="block" aria-label="k becomes the smaller of k star and k plus beta times the size of C"><mrow><mi>k</mi><mo>←</mo><mrow><mo lspace="0" rspace="0">min</mo><mrow><mo stretchy="false">(</mo><msup><mi>k</mi><mo>∗</mo></msup><mo>,</mo><mi>k</mi><mo>+</mo><mi>β</mi><mrow><mo fence="true" stretchy="false">|</mo><mi>C</mi><mo fence="true" stretchy="false">|</mo></mrow><mo stretchy="false">)</mo></mrow></mrow></mrow></math><span class="ref">Eq. 16</span></div>
       <p>In the first passes both springs are now heard equally well, and news gets through.</p>
 
@@ -150,10 +150,10 @@
           <button type="button" name="again">Let go again</button>
         </div>
         <dl class="facts" aria-label="Measured in figure 6"><div><dt>Stiffness used by AVBD</dt><dd><output name="used">–</output></dd></div><div><dt>True stiffness</dt><dd><output name="true">–</output></dd></div></dl>
-        <figcaption><b>Figure 6.</b> <i>The three blocks again.</i> VBD, AVBD and the exact solution, with the same number of passes for the first two. The curve shows how stiff AVBD makes the stiff spring as time goes on.</figcaption>
+        <figcaption><b>Figure 6.</b> <i>The three blocks again.</i> VBD, AVBD and the exact solution, with the same number of passes for the first two.<span class="with-chart"> The curve shows how stiff AVBD makes the stiff spring as time goes on.</span></figcaption>
       </figure>
 
-      <p>The curve holds a small surprise. The stiff spring never gets near its true stiffness, because it does not have to: long before, it is stiff enough that nobody could see it stretch.</p>
+      <p>There is a small surprise in this. The stiff spring never gets near its true stiffness, because it does not have to: long before, it is stiff enough that nobody could see it stretch.</p>
       <p class="see">In the sandbox: <a href="./#scene=flag">Flag on a bending pole</a>, <a href="./#scene=lab-fig15-beta">Parameter test: β</a></p>
 
       <h2 id="warm-start">Nothing is forgotten overnight</h2>

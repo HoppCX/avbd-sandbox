@@ -140,7 +140,7 @@ export function springs(s: Stage, repaired: boolean): Figure {
     },
     spots: () => columns.map((c, i) => [centre(i) + c.low.q[0], c.low.q[1]] as const),
     draw(p) {
-      const chart = p.width > 620;
+      const chart = p.width > 560;
       p.frame(VIEW, 0, chart ? p.width * (repaired ? 0.58 : 0.46) : p.width);
       p.line([[p.x(0.12), p.y(-UPPER)], [p.x(centre(columns.length - 1) + 0.3), p.y(-UPPER)]], p.inks.faint, 1, [2, 4]);
       columns.forEach((c, i) => drawColumn(p, c, i));
