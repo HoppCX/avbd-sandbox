@@ -71,7 +71,7 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
   });
 
   await step('everything is on the screen, upright and on its side', async () => {
-    for (const [width, height] of [[360, 640], [667, 375], [844, 390], [390, 844]]) {
+    for (const [width, height] of [[320, 568], [360, 640], [430, 932], [640, 360], [667, 375], [844, 390], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await pause(300);
       const outside = await page.evaluate(() => [...document.querySelectorAll('.plate button, .plate h1, .plate p')].filter((e) => {
@@ -82,3 +82,27 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
     }
   });
 });
+
+// Tablets and windows of every width, down to where the layout of a phone begins: the panels make room for each other.
+for (const touch of [true, false]) {
+  await withPaperGpu({ width: 1280, height: 800, touch }, async (open) => {
+    const page = await open('scene=cards&o.levels=4');
+    for (const turned of [false, true]) {
+      // There is one more button once the view has been turned.
+      if (turned) await page.evaluate(() => window.__avbd.app.camera.orbit(300, 50));
+      for (let width = 740; width <= 1520; width += 26) {
+        await page.setViewportSize({ width, height: 800 });
+        await pause(60);
+        const overlaps = await page.evaluate(() => {
+          const boxes = ['.transport', '.instruments', '.scale-bar', '.colophon .icon-button', '.masthead', '.tabs [role=tab]']
+            .flatMap((name) => [...document.querySelectorAll(name)].map((e) => ({ name, box: e.getBoundingClientRect() }))).filter(({ box }) => box.width > 0);
+          const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+          return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.name !== b.name && !apart(a.box, b.box)).map((b) => `${a.name} and ${b.name}`));
+        });
+        assert.deepEqual(overlaps, [], `${width} px wide, with ${touch ? 'fingers' : 'a mouse'}`);
+      }
+    }
+    assert.deepEqual(page.problems, []);
+    console.log(`ok  no panel lies on another one, with ${touch ? 'fingers' : 'a mouse'}`);
+  });
+}

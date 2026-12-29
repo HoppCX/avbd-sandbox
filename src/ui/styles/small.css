@@ -120,6 +120,14 @@
 @media (max-width: 429px), (max-width: 760px) and (max-height: 520px) {
   .running-bodies { display: none; }
 }
+@media (max-height: 520px) and (min-width: 640px) and (max-width: 780px) {
+  .running-head { display: none; }
+}
+
+/* Nine buttons in a row have to do with less. */
+@media (max-width: 359px) {
+  .transport .icon-button { min-width: 38px; }
+}
 
 /* On its side: the dock is one row again, the title stands in the left corner, and a panel takes the right side from top to bottom. */
 @media (max-height: 520px) and (min-width: 640px) {
@@ -128,7 +136,7 @@
   .transport-tools { order: 1; border-bottom: 0; }
   .transport-panels { border-left: 0; }
   .transport .icon-button { flex: 0 1 50px; min-width: min(44px, (100vw - 8px) / 16); }
-  .masthead { right: auto; width: calc(min(380px, 44vw) + var(--edge-left)); padding-right: 0; }
+  .masthead { right: auto; width: calc(clamp(316px, 44vw, 380px) + var(--edge-left)); padding-right: 0; }
   .masthead-below { right: 0; }
   .inspector, .inspector.is-algorithm, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
     left: auto !important; width: calc(min(400px, 50vw) + env(safe-area-inset-right)); max-height: calc(100dvh - var(--dock)); padding-right: env(safe-area-inset-right) !important; border-left: 1px solid var(--rule);
