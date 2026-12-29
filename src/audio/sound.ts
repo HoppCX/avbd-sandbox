@@ -1,7 +1,7 @@
 // Sound for the visitor who asks for it. Nothing is loaded and no audio device is opened before that.
 import type { Vec3 } from '../scene/types.ts';
 import type { Impact } from '../sim/types.ts';
-import { Listener, placeAt, type Ear } from './strikes.ts';
+import type { Ear, Listener } from './strikes.ts';
 import type { ToolSound } from './timbres.ts';
 import type { Message } from './worklet.ts';
 import workletUrl from './worklet.ts?worker&url';
@@ -17,7 +17,9 @@ export class Sound {
   private wanted = false;
   /** Once is enough, also if it failed. */
   private opened = false;
-  private readonly listener = new Listener();
+  /** What turns blows into sounds. Fetched with the synthesiser. */
+  private listener: Listener | null = null;
+  private placeAt: typeof import('./strikes.ts').placeAt | null = null;
   private quiet = 0;
 
   constructor() {
@@ -39,7 +41,7 @@ export class Sound {
 
   /** What happened in the world, as SimWorld.takeImpacts gives it. `tick` is the length of a tick in seconds. */
   hear(impacts: readonly Impact[], ear: Ear, tick: number): void {
-    if (!this.audible || impacts.length === 0) return;
+    if (!this.audible || !this.listener || impacts.length === 0) return;
     const { strikes, rumble } = this.listener.hear(impacts, ear, tick);
     if (strikes.length > 0 || rumble > 0) this.send({ strikes, rumble });
   }
@@ -47,12 +49,12 @@ export class Sound {
   /** What a tool did, there or, without a place, in the visitor's own hand. */
   tool(sound: ToolSound, ear: Ear, at?: Vec3): void {
     if (!this.audible) return;
-    const { pan, near } = at ? placeAt(at, ear) : { pan: 0, near: 1 };
+    const { pan, near } = at && this.placeAt ? this.placeAt(at, ear) : { pan: 0, near: 1 };
     this.send({ strikes: [{ timbre: sound, size: 1, gain: TOOL_LEVEL[sound] * near, pan, hardness: 0.8, rate: sound === 'blast' ? ear.rate : 1, delay: 0, seed: Math.random() }], rumble: 0 });
   }
 
   /** Another world is up. */
-  clear(): void { this.listener.clear(); }
+  clear(): void { this.listener?.clear(); }
 
   private send(message: Message): void { this.node?.port.postMessage(message); }
 
@@ -77,7 +79,9 @@ export class Sound {
     const context = new AudioContext({ latencyHint: 'interactive' });
     // Resumed before the first wait: Safari only allows it in the same turn as the gesture.
     void context.resume();
-    await context.audioWorklet.addModule(workletUrl);
+    const [{ Listener, placeAt }] = await Promise.all([import('./strikes.ts'), context.audioWorklet.addModule(workletUrl)]);
+    this.listener = new Listener();
+    this.placeAt = placeAt;
     this.node = new AudioWorkletNode(context, 'plate-synth', { numberOfInputs: 0, outputChannelCount: [2] });
     this.node.connect(context.destination);
     this.context = context;
