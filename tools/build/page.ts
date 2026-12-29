@@ -50,8 +50,9 @@ export function page(): Plugin {
         html = html.replace(sheets, (_, name: string) => {
           const sheet = bundle[name];
           if (sheet?.type !== 'asset') throw new Error(`${name} is missing.`);
-          // The addresses in it count from its own folder.
-          return `<style>${String(sheet.source).replace(/url\(\.\//g, 'url(./assets/')}</style>`;
+          // The addresses in it count from its own folder. The link is never followed: it tells the loader of later scripts that the sheet is here.
+          // Otherwise it would be fetched again with the renderer, fonts included, and all text would vanish until those are back.
+          return `<style>${String(sheet.source).replace(/url\(\.\//g, 'url(./assets/')}</style><link rel="stylesheet" href="./${name}" disabled>`;
         });
 
         const stills = await renderStills(root);

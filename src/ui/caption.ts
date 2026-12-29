@@ -10,6 +10,7 @@ export const readingTime = (text: string): number => Math.min(12_000, 2000 + 50 
 /** `brief` leaves out what to look at and keeps what to do. */
 export type CaptionRoom = 'all' | 'brief' | 'none';
 
+/** The page as it is built goes by this as well, see index.html. */
 const cramped = media('(max-width: 1240px) and (max-height: 700px)');
 const low = media('(max-height: 860px)');
 const slim = media('(max-width: 1400px)');

@@ -639,7 +639,8 @@ export class App {
     const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
     // In a quick series, of plates or of positions of a slider, only the last one is built.
     const series = state.loading.value !== null && !this.preparing;
-    state.coming.value = request.def === this.request?.def ? null : request.def;
+    // The first scene is on the page before there is a request that has been met.
+    state.coming.value = request.def === state.scene.value ? null : request.def;
     state.loading.value = { label: 'Setting up the scene', progress: null };
     if (series) await new Promise((r) => setTimeout(r, REST));
     else if (this.world) await nextPaint();
