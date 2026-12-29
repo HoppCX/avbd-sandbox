@@ -1,14 +1,16 @@
-// Contacts of a box, sphere or capsule with a triangle of a solid surface. The mirror of wgsl/narrow-mesh.wgsl.
+// Contacts of a box, sphere, capsule, cylinder or hull with a triangle of a solid surface. The mirror of wgsl/late/narrow-mesh*.wgsl.
 //
 // A is the shape, B the triangle, and the normal points from A to B as everywhere. A contact names its point on the triangle by the weights of the three
 // corners. A corner or an edge belongs to several triangles, of which one answers for it.
-import { SOLID_BOX, SOLID_CAPSULE, type Solid } from './collide.ts';
+import { SOLID_BOX, SOLID_CAPSULE, SOLID_CYLINDER, SOLID_HULL, type Solid } from './collide.ts';
 
 const MOST = 4;
 /** Contacts of a manifold share one normal. Candidates whose own differs by more than this cosine from that of the deepest are left out. */
 const AGREE = 0.94;
 /** What comes to an edge of a box at the height of the face beside it, give or take this share of its own radius, slides along that face and does not run into the edge. */
 const GRAZE = 0.3;
+/** How much further a cap may reach on one side than in its middle and still count as lying flat, metres. */
+const FLAT = 0.002;
 /** Steps towards the moment at which a gap closes. */
 const ADVANCES = 3;
 /** How far ahead, in steps. One is not enough for what is still gathering speed. */
@@ -105,6 +107,100 @@ function crossing(cx: number, cy: number, cz: number, ex: number, ey: number, ez
   along1 = (b * f - c * e) / denominator;
   along2 = (a * f - b * c) / denominator;
   return along1 > -1 && along1 < 1 && along2 > 0 && along2 < 1;
+}
+
+const way = new Float64Array(3), wayLow = new Float64Array(3), wayHigh = new Float64Array(3);
+
+/**
+ * How far a point is outside a cylinder or hull, along the normal of the face it is furthest beyond, which is left in `way`. Negative inside. It is a
+ * convex function of the point, which makes its lowest value along an edge easy to find.
+ */
+export function outside({ p, R, half, radius, hull }: Solid, x: number, y: number, z: number): number {
+  const dx = x - p[0], dy = y - p[1], dz = z - p[2];
+  const lx = R[0] * dx + R[3] * dy + R[6] * dz, ly = R[1] * dx + R[4] * dy + R[7] * dz, lz = R[2] * dx + R[5] * dy + R[8] * dz;
+  let far = -Infinity, nx = 0, ny = 0, nz = 0;
+  if (hull) {
+    for (const { normal: n, offset } of hull.faces) {
+      const d = n[0] * lx + n[1] * ly + n[2] * lz - offset;
+      if (d > far) { far = d; [nx, ny, nz] = n; }
+    }
+  } else {
+    const across = Math.sqrt(lx * lx + lz * lz);
+    far = Math.abs(ly) - half[1];
+    ny = ly < 0 ? -1 : 1;
+    if (across - radius > far && across > 1e-9) { far = across - radius; nx = lx / across; ny = 0; nz = lz / across; }
+  }
+  way[0] = R[0] * nx + R[1] * ny + R[2] * nz; way[1] = R[3] * nx + R[4] * ny + R[5] * nz; way[2] = R[6] * nx + R[7] * ny + R[8] * nz;
+  return far;
+}
+
+/** Rounds of the search for the lowest point of an edge. Two are enough for most hulls, as many as this for a cylinder that is cut at a slant. */
+const CUTS = 8;
+
+function convexTouch(a: Solid, t: Corners, radius: number, side: number, closed: boolean, margin: number, held: number, edges: number, owns: Owns): void {
+  const [nx, ny, nz] = normal, { p, R, half, hull } = a;
+  const inner = hull ? hull.faces.reduce((least, f) => Math.min(least, f.offset), Infinity) : Math.min(a.radius, half[1]);
+  const limit = Math.min(inner + radius + held, closed ? 3 * radius + margin : Infinity);
+  // How far the shape reaches through the sheet, and what of it lies over the face.
+  let lowest = Infinity;
+  const point = (lx: number, ly: number, lz: number, feature: number): void => {
+    const x = p[0] + R[0] * lx + R[1] * ly + R[2] * lz, y = p[1] + R[3] * lx + R[4] * ly + R[5] * lz, z = p[2] + R[6] * lx + R[7] * ly + R[8] * lz;
+    const d = side * (nx * (x - t[0]) + ny * (y - t[1]) + nz * (z - t[2]));
+    lowest = Math.min(lowest, d);
+    if (d - radius > margin || d < -limit) return;
+    closest(t, x - side * d * nx, y - side * d * ny, z - side * d * nz);
+    if (near.edge >= 0 || near.corner >= 0) return;
+    add(-side * nx, -side * ny, -side * nz, x, y, z, near.w0, near.w1, near.w2, radius - d, feature);
+  };
+  if (hull) hull.vertices.forEach((v, i) => point(v[0], v[1], v[2], 32 + i));
+  else {
+    // The lowest point of the rim and those a quarter turn on. On a cap that lies flat every one is the lowest, so they stay where they are on it.
+    let ux = -side * (R[0] * nx + R[3] * ny + R[6] * nz), uz = -side * (R[2] * nx + R[5] * ny + R[8] * nz);
+    const slant = Math.sqrt(ux * ux + uz * uz);
+    if (slant * a.radius < FLAT) { ux = 1; uz = 0; } else { ux /= slant; uz /= slant; }
+    for (let i = 0; i < 8; i++) {
+      const c = [1, 0, -1, 0][i >> 1]! * a.radius, s = [0, 1, 0, -1][i >> 1]! * a.radius;
+      point(c * ux - s * uz, i & 1 ? half[1] : -half[1], c * uz + s * ux, 32 + i);
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    const o = 3 * k, gap = outside(a, t[o], t[o + 1], t[o + 2]);
+    if (gap - radius > margin || !owns(k)) continue;
+    const [mx, my, mz] = way;
+    add(mx, my, mz, t[o] - gap * mx, t[o + 1] - gap * my, t[o + 2] - gap * mz, k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0, radius - gap, 9 + k);
+  }
+  for (let k = 0; k < 3; k++) {
+    if (!(edges & (1 << k))) continue;
+    const i = 3 * k, j = 3 * ((k + 1) % 3), dx = t[j] - t[i], dy = t[j + 1] - t[i + 1], dz = t[j + 2] - t[i + 2], flat = 1e-3 * Math.sqrt(dx * dx + dy * dy + dz * dz);
+    let low = 0, high = 1, atLow = outside(a, t[i], t[i + 1], t[i + 2]);
+    wayLow.set(way);
+    let down = way[0] * dx + way[1] * dy + way[2] * dz;
+    let atHigh = outside(a, t[j], t[j + 1], t[j + 2]);
+    wayHigh.set(way);
+    let up = way[0] * dx + way[1] * dy + way[2] * dz;
+    if (down > -flat || up < flat) continue;   // lowest at a corner
+    let s = 0, least = 0;
+    for (let n = 0; n < CUTS; n++) {
+      // Where the planes at the two ends meet the edge at the same height. Nothing between them is lower.
+      s = (atLow - atHigh + up * high - down * low) / (up - down);
+      least = atLow + down * (s - low);
+      const now = outside(a, t[i] + s * dx, t[i + 1] + s * dy, t[i + 2] + s * dz), slope = way[0] * dx + way[1] * dy + way[2] * dz;
+      if (now - least < 2e-6) break;
+      if (slope < 0) { low = s; atLow = now; down = slope; wayLow.set(way); }
+      else { high = s; atHigh = now; up = slope; wayHigh.set(way); }
+    }
+    // The direction between the two that is square to the edge.
+    const share = up / (up - down);
+    let mx = share * wayLow[0] + (1 - share) * wayHigh[0], my = share * wayLow[1] + (1 - share) * wayHigh[1], mz = share * wayLow[2] + (1 - share) * wayHigh[2];
+    const l = Math.sqrt(mx * mx + my * my + mz * mz);
+    if (l < 0.3) continue;   // through a thin plate from one face to the other
+    mx /= l; my /= l; mz /= l;
+    const gap = least / l;
+    // The way out is no longer than along the normal of the triangle, or this is not what touches.
+    if (gap - radius > margin || gap < -limit || gap < Math.min(lowest, radius) - 1e-3) continue;
+    add(mx, my, mz, t[i] + s * dx - gap * mx, t[i + 1] + s * dy - gap * my, t[i + 2] + s * dz - gap * mz, k === 0 ? 1 - s : k === 2 ? s : 0, k === 1 ? 1 - s : k === 0 ? s : 0,
+      k === 2 ? 1 - s : k === 1 ? s : 0, radius - gap, 16 + k);
+  }
 }
 
 /**
@@ -213,7 +309,8 @@ function touching(a: Solid, t: Corners, radius: number, side: number, closed: bo
       add(mx, my, mz, x + a.radius * mx, y + a.radius * my, z + a.radius * mz, k === 0 ? 1 - along2 : k === 2 ? along2 : 0, k === 1 ? 1 - along2 : k === 0 ? along2 : 0,
         k === 2 ? 1 - along2 : k === 1 ? along2 : 0, a.radius + radius - gap, 4 + k);
     }
-  } else roundPoint(t, p[0], p[1], p[2], a.radius, radius, side, margin, a.radius + radius + held, edges, owns, 1);
+  } else if (a.kind === SOLID_CYLINDER || a.kind === SOLID_HULL) convexTouch(a, t, radius, side, closed, margin, held, edges, owns);
+  else roundPoint(t, p[0], p[1], p[2], a.radius, radius, side, margin, a.radius + radius + held, edges, owns, 1);
   if (found === 0) return 0;
 
   let deepest = 0;

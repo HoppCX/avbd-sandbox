@@ -228,6 +228,10 @@ mu 0.1 to 0.8:
 
 The third is that static or dynamic friction is decided by the last iteration only.
 
+**Rolling.** A contact that sticks remembers how far its two anchors have been pulled apart, and what has rolled on gets the arms of where it touches now. The distance has to be counted as
+the solver counts, linear in the turn of the step. When the old arms were turned exactly, the anchor of a rolling ball fell behind by r t^3 / 6 for a turn t: 0.07 mm a step at
+2 m/s and r = 0.3 m. That added up and braked every ball, capsule and barrel on the graphics card, 19 mm over 3 m against the reference solver, which now differs by 0.1 mm.
+
 ## Results
 
 | Claim | Result |

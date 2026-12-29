@@ -43,14 +43,12 @@ fn bevel(face: vec3f, p: vec3f, extents: vec3f, radius: f32, px: f32) -> Bevel {
 @fragment fn lit(v: Varyings) -> @location(0) vec4f {
   let inst = insts[v.index];
   let px = max(length(dpdx(v.local)), length(dpdy(v.local)));
-  let depth = viewDepth(v.clip.z);
-  let depthSlope = fwidth(depth);
+  let depthSlope = fwidth(viewDepth(v.clip.z));
   let shape = inst.surf & 255u;
   let dims = inst.dims.xyz;
   // At a silhouette the pixel centre can lie outside the triangle. On an edge-on face, extrapolating to it lands metres away.
   var local = v.local;
   if (shape == MESH_BOX) { local = clamp(local, -dims, dims); }
-  let world = inst.p + qrot(inst.q, local);
 
   var n = v.normal;
   var edge = 0.0;
@@ -75,6 +73,13 @@ fn bevel(face: vec3f, p: vec3f, extents: vec3f, radius: f32, px: f32) -> Bevel {
     default: { n = normalize(v.normal); }
   }
 
+  return finished(inst, shape, dims, local, n, edge, px, v.clip, depthSlope);
+}
+
+/// Colour of a point at `local` on an instance, with normal `n` there; `edge` 0..1 is how far it lies on a rounded edge. `shape` and `dims` are for the patterns.
+fn finished(inst: Inst, shape: u32, dims: vec3f, local: vec3f, n: vec3f, edge: f32, px: f32, clip: vec4f, depthSlope: f32) -> vec4f {
+  let depth = viewDepth(clip.z);
+  let world = inst.p + qrot(inst.q, local);
   var s: Surface;
   let be = unpack2x16float(inst.be);
   s.albedo = vec3f(unpack2x16float(inst.rg), be.x);
@@ -90,7 +95,7 @@ fn bevel(face: vec3f, p: vec3f, extents: vec3f, radius: f32, px: f32) -> Bevel {
   s.albedo = mix(s.albedo, min(s.albedo * 1.35 + 0.035, vec3f(1.0)), edge * 0.55);
   s.pos = world;
   let smooth_ = qrot(inst.q, n);
-  let vis = visibilityAt(v.clip.xy, depth, depthSlope, smooth_);
+  let vis = visibilityAt(clip.xy, depth, depthSlope, smooth_);
   s.n = embossed(smooth_, world, relief);
   var color = haze(shade(s, vis), world);
   // A wire thinner than a pixel is drawn one pixel wide, and as much fainter against the sheet as it is too wide.

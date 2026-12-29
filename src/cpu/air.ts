@@ -2,7 +2,7 @@ import type { SceneDesc, SolverParams, Vec3 } from '../scene/types.ts';
 import { AIR, airTriangles, windAt, type AirTriangle } from '../sim/air.ts';
 import { DYNAMIC, type Bodies } from './bodies.ts';
 
-/** Drag and lift on the surfaces that feel the air, as a change of velocity before a substep. The same as src/gpu/wgsl/air.wgsl. */
+/** Drag and lift on the surfaces that feel the air, as a change of velocity before a substep. The same as src/gpu/wgsl/late/air.wgsl. */
 export class Air {
   private readonly triangles: readonly AirTriangle[];
   private readonly bodies: Bodies;

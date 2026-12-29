@@ -3,6 +3,8 @@
 // A box covers the shape where it is now and where it was in the previous frame. Its lo.w is the source of the record, its hi.w
 // how far the box moved, in metres. The tree keeps the maximum of hi.w above each node, so any ray can tell whether it came
 // near something that moves, and light that did not change is never recomputed or blurred over time.
+//
+// The importer provides hullExtent(d), the box around a hull.
 #import "bvh_stats"
 #import "bvh_tree"
 
@@ -19,6 +21,7 @@ fn extentOf(d: Drawn) -> Extent {
   let kind = kindOf(d);
   if (kind == KIND_NONE) { return Extent(vec3f(FAR), vec3f(-FAR)); }
   if (isTriangle(kind)) { return Extent(min(d.a, min(d.b, d.c)), max(d.a, max(d.b, d.c))); }
+  if (kind == MESH_HULL) { return hullExtent(d); }
   let r = qmat(rotationOf(d));
   // Radius of a disc with this axis, seen along each world axis.
   let disc = sqrt(max(vec3f(1.0) - r[1] * r[1], vec3f(0.0)));

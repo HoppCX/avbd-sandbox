@@ -6,6 +6,7 @@ import { add, cameraFrame, cross, dot, normalize, scale, sub, transformPoint } f
 import { Renderer } from '../../src/render/renderer.ts';
 import { THEMES } from '../../src/render/theme.ts';
 import { DEFAULT_VIEW, type CameraState, type FrameInput, type ViewSettings } from '../../src/render/types.ts';
+import { hullOf, placedHull } from '../../src/math/hull.ts';
 import type { Quat, Vec3 } from '../../src/scene/types.ts';
 import { SyntheticWorld, axisAngle, type SyntheticRenderWorld } from '../../tools/render-demo/synthetic.ts';
 import { deviceErrors, testCanvas, testDevice } from './helpers.ts';
@@ -73,9 +74,9 @@ async function visibility(r: Rig, camera: CameraState, label = 'visibility', cha
   };
 }
 
-async function show(r: Rig, source: SyntheticWorld): Promise<SyntheticRenderWorld> {
+async function show(r: Rig, source: SyntheticWorld, cylinders?: 'cylinder'): Promise<SyntheticRenderWorld> {
   const world = source.build(r.device);
-  await world.buildTree();
+  await world.buildTree(cylinders);
   r.renderer.setWorld(world);
   return world;
 }
@@ -88,7 +89,8 @@ async function settle(r: Rig, frame: FrameInput, frames = 80): Promise<void> {
 
 // ---------------------------------------------------------------------------------------------------------- brute-force reference
 
-type Solid = { type: 'box'; half: Vec3; pos: Vec3; rot: Quat } | { type: 'sphere'; radius: number; pos: Vec3 };
+type Solid = { type: 'box'; half: Vec3; pos: Vec3; rot: Quat } | { type: 'sphere'; radius: number; pos: Vec3; rot?: Quat }
+  | { type: 'hull'; points: Vec3[]; pos: Vec3; rot: Quat } | { type: 'cylinder'; radius: number; halfLength: number; pos: Vec3; rot: Quat };
 
 const turn = (q: Quat, v: Vec3): Vec3 => {
   const u: Vec3 = [q[0], q[1], q[2]], t = scale(cross(u, v), 2);
@@ -105,6 +107,20 @@ function enter(s: Solid, o: Vec3, d: Vec3): number {
   const back: Quat = [-s.rot[0], -s.rot[1], -s.rot[2], s.rot[3]];
   const lo = turn(back, sub(o, s.pos)), ld = turn(back, d);
   let near = -Infinity, far = Infinity;
+  if (s.type === 'hull') {
+    for (const { normal, offset } of hullOf(s.points).faces) {
+      const speed = dot(normal, ld), t = (offset - dot(normal, lo)) / speed;
+      if (speed < 0) near = Math.max(near, t); else far = Math.min(far, t);
+    }
+    return near >= 0 && near <= far ? near : Infinity;
+  }
+  if (s.type === 'cylinder') {
+    const a = ld[0] ** 2 + ld[2] ** 2, b = lo[0] * ld[0] + lo[2] * ld[2], disc = b * b - a * (lo[0] ** 2 + lo[2] ** 2 - s.radius ** 2);
+    if (disc < 0) return Infinity;
+    const caps = [(-s.halfLength - lo[1]) / ld[1], (s.halfLength - lo[1]) / ld[1]];
+    near = Math.max(Math.min(...caps), (-b - Math.sqrt(disc)) / a); far = Math.min(Math.max(...caps), (-b + Math.sqrt(disc)) / a);
+    return near >= 0 && near <= far ? near : Infinity;
+  }
   for (let k = 0; k < 3; k++) {
     const a = (-s.half[k]! - lo[k]!) / ld[k]!, b = (s.half[k]! - lo[k]!) / ld[k]!;
     near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b));
@@ -133,17 +149,37 @@ function reference(solids: readonly Solid[], p: Vec3, pixel: number, reach: numb
 /** The renderer brightens near-black cracks a little, as light bouncing around in them would. */
 const brighten = (open: number): number => open + 0.2 * (1 - open) ** 3;
 
+/** A crooked block with a slanted top, as a hull in its own frame. */
+const BLOCK = placedHull([[-0.3, 0, -0.2], [0.3, 0, -0.25], [0.25, 0, 0.25], [-0.3, 0, 0.2], [-0.2, 0.5, -0.15], [0.2, 0.3, -0.2], [0.15, 0.25, 0.15], [-0.25, 0.45, 0.1]]);
+const TENT = placedHull([[-0.35, 0, -0.25], [0.35, 0, -0.25], [0.35, 0, 0.25], [-0.35, 0, 0.25], [0, 0.2, 0]]);
+
+const SETS: Record<string, Solid[]> = {
+  'boxes and balls': [
+    { type: 'box', half: [0.25, 0.25, 0.25], pos: [-0.9, 0.25, 0.5], rot: axisAngle([0, 1, 0], 0.4) },        // stands on the ground
+    { type: 'box', half: [0.4, 0.03, 0.2], pos: [0.2, 1.3, 0.2], rot: axisAngle([0.2, 1, 0], 0.7) },          // floats high above it
+    { type: 'sphere', radius: 0.2, pos: [-0.6, 0.2, -0.5] },
+  ],
+  'hulls and coins': [
+    { type: 'hull', points: BLOCK.shape.points, pos: add([-0.9, 0, 0.5], BLOCK.pos), rot: BLOCK.rot },
+    { type: 'hull', points: TENT.shape.points, pos: [0.2, 1.3, 0.2], rot: axisAngle([0.2, 1, 0], 0.7) },
+    { type: 'cylinder', radius: 0.3, halfLength: 0.02, pos: [-0.7, 0.5, -0.6], rot: axisAngle([1, 0, 0.3], 0.5) },
+    { type: 'cylinder', radius: 0.25, halfLength: 0.02, pos: [1, 0.02, -0.7], rot: [0, 0, 0, 1] },
+  ],
+};
+const populate = (w: SyntheticWorld, solids: readonly Solid[]): void => { const m = w.material('#dddddd'); for (const { pos, rot, ...shape } of solids) w.add(shape, m, pos, rot); };
+
 describe('traced lighting', () => {
-  test('soft shadows and ambient occlusion match exhaustive sampling, close to contacts and far from them', async () => {
+  test.each(Object.entries(SETS))('%s: soft shadows and ambient occlusion match exhaustive sampling, close to contacts and far from them', async (_, solids) => {
     const r = await rig();
-    const w = new SyntheticWorld(), m = w.material('#dddddd');
-    const solids: Solid[] = [
-      { type: 'box', half: [0.25, 0.25, 0.25], pos: [-0.9, 0.25, 0.5], rot: axisAngle([0, 1, 0], 0.4) },        // stands on the ground
-      { type: 'box', half: [0.4, 0.03, 0.2], pos: [0.2, 1.3, 0.2], rot: axisAngle([0.2, 1, 0], 0.7) },          // floats high above it
-      { type: 'sphere', radius: 0.2, pos: [-0.6, 0.2, -0.5] },
-    ];
-    for (const s of solids) w.add(s.type === 'box' ? { type: 'box', half: s.half } : { type: 'sphere', radius: s.radius }, m, s.pos, s.type === 'box' ? s.rot : undefined);
-    await show(r, w);
+    const w = new SyntheticWorld();
+    populate(w, solids);
+    await show(r, w, 'cylinder');
+    // Shapes that collide as they are drawn all hang in the tree of the physics. The count takes a frame or two to come back.
+    await settle(r, input(ABOVE), 2);
+    // What draws hulls is compiled when the first of them is there, and the picture goes without them until then.
+    await expect.poll(() => r.renderer.missing, { timeout: 60_000 }).toBe(0);
+    await settle(r, input(ABOVE), 2);
+    await expect.poll(() => r.renderer.debug.traced!.debug.scene.debug.loose, { timeout: 10_000 }).toBe(0);
     await settle(r, input(ABOVE), 260);
     const at = await visibility(r, ABOVE);
     const pixel = (2 * 5 * Math.tan(0.3)) / H, reach = 5 * 0.3;
@@ -153,8 +189,8 @@ describe('traced lighting', () => {
         // Centre of the pixel this point falls into.
         const q: Vec3 = [(Math.floor(x / pixel) + 0.5) * pixel, 0, (Math.floor(z / pixel) + 0.5) * pixel];
         const eye = sub(ABOVE.eye, q), far = Math.hypot(...eye);
-        // Skip whatever a solid hides from the camera, with a margin for pixels it only touches.
-        if (solids.some((s) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([i, j]) => enter(s, add(q, [i! * pixel, 0, j! * pixel]), scale(eye, 1 / far)) < Infinity))) continue;
+        // Skip whatever a solid hides from the camera, with a margin for pixels it only touches. From just below, so that what stands on it counts.
+        if (solids.some((s) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([i, j]) => enter(s, add(q, [i! * pixel, -1e-3, j! * pixel]), scale(eye, 1 / far)) < Infinity))) continue;
         const want = reference(solids, q, pixel, reach), got = at(q);
         compared++;
         if (want.sun > 0.1 && want.sun < 0.9) soft++;
@@ -165,6 +201,51 @@ describe('traced lighting', () => {
     expect(soft).toBeGreaterThan(20);
     expect(worst.sun).toBeLessThan(0.08);
     expect(worst.sky).toBeLessThan(0.06);
+  });
+
+  test('hulls are drawn exactly where their planes are, and their shadows agree with those of rays', async () => {
+    const r = await rig();
+    const w = new SyntheticWorld(), solids = SETS['hulls and coins']!;
+    populate(w, solids);
+    await show(r, w, 'cylinder');
+    const camera: CameraState = { eye: [1.2, 2.2, 2.6], target: [-0.2, 0.4, 0], up: [0, 1, 0], fov: 0.7 }, frame = input(camera, { lighting: 'raster', antialias: false });
+    // The first frame asks for the pipelines of hulls and goes without them.
+    r.renderer.render(frame);
+    await expect.poll(() => r.renderer.missing, { timeout: 60_000 }).toBe(0);
+    r.renderer.render(frame);
+    const cam = cameraFrame(camera, W / H), texture = await visibility(r, camera, 'visibility', 1);
+    let seen = 0, wrong = 0;
+    const depthAt = (x: number, y: number): number => {
+      const nx = (x / W) * 2 - 1, ny = 1 - (y / H) * 2;
+      const d = [0, 1, 2].map((i) => cam.forward[i]! + nx * cam.tanX * cam.right[i]! + ny * cam.tanY * cam.up[i]!) as Vec3, long = Math.hypot(...d);
+      return Math.min(...solids.map((s) => enter(s, camera.eye, scale(d, 1 / long)) / long), d[1] < 0 ? -camera.eye[1] / d[1] : Infinity);
+    };
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      // Not where the outline goes through the pixel: there the 80 sides of a coin and rounding may decide otherwise.
+      const near = [[0.5, 0.5], [0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]].map(([i, j]) => depthAt(x + i!, y + j!)), want = near[0]!;
+      if (!Number.isFinite(want) || Math.max(...near) - Math.min(...near) > 0.008 * want) continue;
+      const nx = ((x + 0.5) / W) * 2 - 1, ny = 1 - ((y + 0.5) / H) * 2;
+      const p = add(camera.eye, scale([0, 1, 2].map((i) => cam.forward[i]! + nx * cam.tanX * cam.right[i]! + ny * cam.tanY * cam.up[i]!) as Vec3, want));
+      if (p[1] > 1e-3) seen++;
+      if (Math.abs(texture(p).sky - want) > 2e-3 * want) wrong++;
+    }
+    expect(seen).toBeGreaterThan(1000);
+    expect(wrong).toBe(0);
+
+    r.renderer.render(input(ABOVE, { lighting: 'raster' }));
+    const mapped = await visibility(r, ABOVE), pixel = (2 * 5 * Math.tan(0.3)) / H;
+    let dark = 0, off = 0;
+    for (let z = -1.2; z <= 1.2; z += 0.08) for (let x = -1.8; x <= 1.8; x += 0.06) {
+      const q: Vec3 = [x, 0, z], eye = sub(ABOVE.eye, q), far = Math.hypot(...eye);
+      const around = [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([i, j]) => add(q, [i! * pixel, -1e-3, j! * pixel]));
+      if (solids.some((s) => around.some((o) => enter(s, o, scale(eye, 1 / far)) < Infinity))) continue;
+      const want = reference(solids, q, 3 * pixel, 1.5).sun;
+      if (want > 0 && want < 1) continue;
+      if (want === 0) dark++;
+      if (Math.abs(mapped(q).sun - want) > 0.05) off++;
+    }
+    expect(dark).toBeGreaterThan(20);
+    expect(off).toBe(0);
   });
 
   test('things that move leave neither shadow nor history behind, and things that rest keep theirs', async () => {

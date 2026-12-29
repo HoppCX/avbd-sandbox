@@ -23,8 +23,8 @@ import { CASCADES, type CameraFrame, cameraFrame, fitCascades, internalSize } fr
 import { OverlayStage } from './overlay.ts';
 import type { Call, ParticleStage } from './particles.ts';
 import {
-  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, piecePipelines, scenePipelines, sceneSources, shadowPipelines,
-  type PassPipelines, type PiecePipelines, type SceneLayouts, type ScenePipelines,
+  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, hullPipelines, piecePipelines, scenePipelines, sceneSources, shadowPipelines,
+  type HullPipelines, type PassPipelines, type PiecePipelines, type SceneLayouts, type ScenePipelines,
 } from './pipelines.ts';
 import { PostStage } from './post.ts';
 import { SplitStage, splitParts, type Part, type Split, type Strip } from './split.ts';
@@ -60,12 +60,18 @@ interface Stages {
 
 /** What a frame consists of, apart from the bodies: what was asked for, less what is still being compiled. */
 /** `gathers`: the light between neighbours, which traced lighting takes from the raster path. */
-interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; gathers: boolean; bloom: boolean; springs: boolean; surfaces: boolean; pieces: boolean }
+interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; gathers: boolean; bloom: boolean; springs: boolean; surfaces: boolean; pieces: boolean; hulls: boolean }
+
+/** What only some worlds have, and is drawn with pipelines of its own: torn cloth and hulls. */
+interface Extras { pieces: Drawing | null; hull: Drawing | null }
 
 /** What a scene has besides solid bodies. */
-export interface Contents { springs: boolean; surfaces: boolean }
+export interface Contents { springs: boolean; surfaces: boolean; hulls?: boolean }
 const contentsOf = (world: RenderWorld | null): Contents =>
-  ({ springs: world !== null && world.springs !== null && world.springCount > 0, surfaces: world !== null && world.surfaces.length > 0 });
+  ({
+    springs: world !== null && world.springs !== null && world.springCount > 0, surfaces: world !== null && world.surfaces.length > 0,
+    hulls: Boolean(world?.hulls),
+  });
 
 interface Targets {
   width: number;
@@ -136,6 +142,8 @@ export class Renderer {
   private withSurfaces = false;
   /** For torn cloth. Made for the first world with cloth. */
   private pieces: PiecePipelines | null = null;
+  /** For hulls, from the first world on that has some. */
+  private hulls: HullPipelines | null = null;
   /** Compiling the traced lighting has failed. */
   private untraceable = false;
   private destroyed = false;
@@ -178,7 +186,7 @@ export class Renderer {
     const instances = InstanceStage.create(device, frameBuffer, palette), surfaces = SurfaceStage.create(device, frameBuffer, palette);
     const visibility = VisibilityStage.create(device, frameBuffer), source = RasterSource.create(device, frameBuffer);
     const layouts = {
-      frame: frameLayout, instances: instances.drawLayout, slot: instances.slotLayout, visibility: visibility.sampleLayout,
+      frame: frameLayout, instances: instances.drawLayout, hulls: instances.hullLayout, slot: instances.slotLayout, visibility: visibility.sampleLayout,
       surface: surfaces.drawLayout, sheet: surfaces.sheetLayout, pieces: surfaces.pieceLayout,
     };
     const wgsl = sceneSources(device);
@@ -194,6 +202,7 @@ export class Renderer {
     return compileNow([
       ...this.basics(samples), ...(view.shadows ? this.shadowNeeds() : []), ...(view.ambientOcclusion ? this.occlusionNeeds() : []),
       ...(contents.surfaces ? this.surfaceNeeds(samples) : []), ...(contents.springs ? this.stages.instances.springNeeds() : []),
+      ...(contents.hulls ? [...this.hullNeeds(samples, view.shadows), ...(view.lighting === 'traced' && this.traced ? this.traced.hullNeeds(samples) : [])] : []),
       ...(view.bloom ? this.stages.post.bloomNeeds() : []),
     ]);
   }
@@ -291,7 +300,7 @@ export class Renderer {
     this.last = asked;
     const divided = this.split && this.rival && asked.split && this.has(this.split.needs()) ? { stage: this.split, rival: this.rival, at: asked.split } : null;
     const traced = divided ? null : this.tracing(asked);
-    const plan = this.plan(asked, traced !== null);
+    const plan = this.plan(asked, traced);
     if (!plan) return false;
     const { shadows, ambientOcclusion, gathers, bloom } = plan;
     const input: FrameInput = { ...asked, view: { ...asked.view, antialias: plan.samples > 1, shadows, ambientOcclusion, bloom } };
@@ -325,7 +334,7 @@ export class Renderer {
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
       world: this.world!, insts: instances.insts!, skin: plan.surfaces ? surfaces.skin : null, targets: targets.visibility, samples: targets.samples,
-      camera, sun, ground: counts.ground, shadows, ambientOcclusion, still: input.still ?? false,
+      camera, sun, ground: counts.ground, shadows, ambientOcclusion, hulls: plan.hulls, still: input.still ?? false,
     });
     this.keepShadows(shadows && !traced ? shadowRes : 0);
     particles?.prepare(moment, input.quality?.particles ?? 1, THEMES[view.theme].lighting.dust);
@@ -370,14 +379,17 @@ export class Renderer {
     instances.encodeCulling(enc, counts.visuals, counts.springs, counts.particles, side === 0 ? this.timer?.begin() : undefined);
     if (this.withSurfaces) surfaces.encodeSkin(enc);
     traced?.encodeScene(enc);
-    const pieces = plan.pieces ? this.pieces : null, cut = pieces?.scene[targets.samples] ?? null;
-    this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, cut && traced ? traced.piecePrepass(targets.samples) : cut?.depth ?? null, counts.ground, area?.work, traced?.keys);
-    this.encodeShadows(enc, pieces?.shadow ?? null);
-    visibility.encode(enc, traced, source, targets.samples, plan);
-    this.encodeLit(enc, targets, scene, cut?.lit ?? null, counts.ground, area);
+    const { samples } = targets, pieces = plan.pieces ? this.pieces : null, cut = pieces?.scene[samples] ?? null;
+    const hulls = plan.hulls ? this.hulls : null, stones = hulls?.scene[samples] ?? null;
+    const early = traced ? { pieces: cut && traced.piecePrepass(samples), hull: stones && traced.hullPrepass(samples) } : { pieces: cut?.depth ?? null, hull: stones?.depth ?? null };
+    this.encodeDepth(enc, targets, traced ? traced.prepass[samples] : scene.depth, early, counts.ground, area?.work, traced?.keys);
+    this.encodeShadows(enc, { pieces: pieces?.shadow ?? null, hull: hulls?.shadow ?? null });
+    visibility.encode(enc, traced, source, samples, plan);
+    this.encodeLit(enc, targets, scene, { pieces: cut?.lit ?? null, hull: stones?.lit ?? null }, counts.ground, area);
     counts.particles?.encodePlaces(enc, this.shadows?.all ?? null);
     counts.particles?.draw(enc, targets.scene, targets.width, targets.height, visibility.sample);
-    if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets, targets.mask, scene, area);
+    const outline = [...Object.values(scene.mask), ...(stones ? [stones.mask] : [])];
+    if (input.highlight >= 0 && targets.mask && this.has(outline)) this.encodeMask(enc, targets, targets.mask, scene, stones?.mask ?? null, area);
   }
 
   /** The marks of both worlds, each on its side, and the line between them. */
@@ -446,6 +458,13 @@ export class Renderer {
     return [...surfaces.needs(), scene[samples].depth.surface, scene[samples].lit.surface, shadow.surface];
   }
 
+  /** What draws hulls. Nothing of it exists until there are some. */
+  private hullNeeds(samples: 1 | 4, shadows: boolean): Pending[] {
+    this.hulls ??= hullPipelines(this.gpu.device, this.layouts);
+    const { depth, lit } = this.hulls.scene[samples];
+    return [depth, lit, ...(shadows ? [this.hulls.shadow] : [])];
+  }
+
   /** Whether these can be used in this frame. If not, they are compiled next, and the frame does without. */
   private has(list: readonly Pending[]): boolean {
     if (areCompiled(list)) return true;
@@ -465,7 +484,7 @@ export class Renderer {
     return false;
   }
 
-  private plan({ view, ...input }: FrameInput, traced: boolean): Plan | null {
+  private plan({ view, ...input }: FrameInput, traced: TracedLighting | null): Plan | null {
     this.awaited = [];
     const wanted = view.antialias ? 4 : 1, other = view.antialias ? 1 : 4;
     const samples = this.has(this.basics(wanted)) ? wanted : areCompiled(this.basics(other)) ? other : null;
@@ -477,9 +496,10 @@ export class Renderer {
     return {
       samples, gathers, bloom: view.bloom && this.has(this.stages.post.bloomNeeds()),
       // Rays need nothing of the raster path, which is asked for once they are gone.
-      shadows: view.shadows && (traced || this.has(this.shadowNeeds())), ambientOcclusion: view.ambientOcclusion && (traced || gathers),
+      shadows: view.shadows && (traced !== null || this.has(this.shadowNeeds())), ambientOcclusion: view.ambientOcclusion && (traced !== null || gathers),
       springs: contents.springs && this.has(this.stages.instances.springNeeds()), surfaces,
-      pieces: surfaces && this.world!.surfaces.some((s) => s.tearSprings) && this.hasPieces(samples, traced),
+      pieces: surfaces && this.world!.surfaces.some((s) => s.tearSprings) && this.hasPieces(samples, traced !== null),
+      hulls: contents.hulls === true && this.has([...this.hullNeeds(samples, view.shadows && !traced), ...(traced?.hullNeeds(samples) ?? [])]),
     };
   }
 
@@ -488,7 +508,7 @@ export class Renderer {
     if (!this.world) return;
     const worlds = this.rival ? [this.world, this.rival] : [this.world];
     const generation = worlds.reduce((sum, w) => sum + w.generation, 0);
-    const buffers = worlds.flatMap((w) => [w.posesPrev, w.posesCurr, w.bodies, w.visuals, w.materials, w.bodyInfo, w.springs, w.bvh?.nodes, w.joints?.buffer, w.surfaces]);
+    const buffers = worlds.flatMap((w) => [w.posesPrev, w.posesCurr, w.bodies, w.visuals, w.materials, w.bodyInfo, w.springs, w.bvh?.nodes, w.joints?.buffer, w.surfaces, w.hulls]);
     if (this.bound?.generation === generation && this.bound.buffers.length === buffers.length && this.bound.buffers.every((b, i) => b === buffers[i])) return;
     for (const stage of [this.stages.instances, this.stages.surfaces, this.stages.overlay]) stage.setWorld(...worlds);
     this.bound = { generation, buffers };
@@ -612,29 +632,29 @@ export class Renderer {
     this.stages.source.setShadowMap(this.shadows?.map ?? null);
   }
 
-  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], pieces: Drawing | null, ground: boolean, strip?: Strip, keys?: GPUTextureView): void {
+  private encodeDepth(enc: GPUCommandEncoder, targets: Targets, pipelines: ScenePipelines['depth'], extras: Extras, ground: boolean, strip?: Strip, keys?: GPUTextureView): void {
     const pass = enc.beginRenderPass({
       label: 'depth', colorAttachments: keys ? [{ view: keys, loadOp: 'clear', storeOp: 'store' }] : [],
       depthStencilAttachment: { view: targets.depth, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
     if (strip) pass.setScissorRect(strip.x, 0, strip.width, targets.height);
-    this.drawScene(pass, VIEW_CAMERA, pipelines, pieces);
+    this.drawScene(pass, VIEW_CAMERA, pipelines, extras);
     if (ground) this.drawFlat(pass, pipelines.ground, GROUND_VERTICES);
     pass.end();
   }
 
-  private encodeShadows(enc: GPUCommandEncoder, pieces: Drawing | null): void {
+  private encodeShadows(enc: GPUCommandEncoder, extras: Extras): void {
     this.shadows?.cascades.forEach((view, i) => {
       const pass = enc.beginRenderPass({
         label: `cascade ${i}`, colorAttachments: [],
         depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
       });
-      this.drawScene(pass, VIEW_CASCADE0 + i, this.stages.shadow, pieces);
+      this.drawScene(pass, VIEW_CASCADE0 + i, this.stages.shadow, extras);
       pass.end();
     });
   }
 
-  private encodeLit(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, pieces: Drawing | null, ground: boolean, area: Area | null): void {
+  private encodeLit(enc: GPUCommandEncoder, targets: Targets, scene: ScenePipelines, extras: Extras, ground: boolean, area: Area | null): void {
     const pass = enc.beginRenderPass({
       label: 'lit',
       colorAttachments: [attachment(targets.color, targets.scene, area, true)],
@@ -644,20 +664,20 @@ export class Renderer {
     pass.setBindGroup(2, this.stages.visibility.sample);
     this.drawFlat(pass, scene.lit.backdrop, 3);
     if (ground) this.drawFlat(pass, scene.lit.ground, GROUND_VERTICES);
-    this.drawScene(pass, VIEW_CAMERA, scene.lit, pieces);
+    this.drawScene(pass, VIEW_CAMERA, scene.lit, extras);
     pass.end();
   }
 
-  private encodeMask(enc: GPUCommandEncoder, { height }: Targets, { resolved, ms }: NonNullable<Targets['mask']>, scene: ScenePipelines, area: Area | null): void {
+  private encodeMask(enc: GPUCommandEncoder, { height }: Targets, { resolved, ms }: NonNullable<Targets['mask']>, scene: ScenePipelines, hull: Drawing | null, area: Area | null): void {
     const pass = enc.beginRenderPass({ label: 'outline mask', colorAttachments: [attachment(ms, resolved, area)] });
     if (area) pass.setScissorRect(area.own.x, 0, area.own.width, height);
-    this.stages.instances.draw(pass, VIEW_HIGHLIGHT, scene.mask);
+    this.stages.instances.draw(pass, VIEW_HIGHLIGHT, scene.mask, hull);
     pass.end();
   }
 
-  private drawScene(pass: GPURenderPassEncoder, view: number, pipelines: PassPipelines, pieces: Drawing | null): void {
+  private drawScene(pass: GPURenderPassEncoder, view: number, pipelines: PassPipelines, { pieces, hull }: Extras): void {
     const { instances, surfaces, visibility } = this.stages;
-    instances.draw(pass, view, pipelines);
+    instances.draw(pass, view, pipelines, hull);
     if (this.withSurfaces) surfaces.draw(pass, view, pipelines.surface, pieces, instances.slots, visibility.sample);
   }
 

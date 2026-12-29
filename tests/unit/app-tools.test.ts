@@ -235,6 +235,20 @@ describe('building while time stands still', () => {
     expect(tools.takeBack()).toBeUndefined();
   });
 
+  it('sets what was chosen when the button went down, although the next piece has been chosen by the time the graphics card answers', async () => {
+    const { tools, world, state, answer } = site('spawn', GROUND);
+    let tell: (hit: PickHit | null) => void = () => {};
+    world.pick.mockImplementation(() => new Promise((resolve) => void (tell = resolve)));
+    const choose = (shape: 'gem' | 'sphere'): void => { state.toolOptions.value = { ...state.toolOptions.value, spawn: { ...state.toolOptions.value.spawn, shape } }; };
+    choose('gem');
+    void tools.begin(500, 350);
+    tools.end();
+    choose('sphere');
+    tell(GROUND);
+    await answer();
+    expect(spawned(world).map((s) => (s.shape as { type: string }).type)).toEqual(['hull']);
+  });
+
   it('sets a row for a stroke', async () => {
     const { tools, world, at } = site('spawn', GROUND);
     await tools.begin(500, 350);

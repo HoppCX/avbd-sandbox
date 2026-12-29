@@ -111,20 +111,23 @@ const SHAPE_BOX: u32 = 0u;
 const SHAPE_SPHERE: u32 = 1u;
 const SHAPE_CAPSULE: u32 = 2u;     // along local Y
 const SHAPE_PLANE: u32 = 3u;
+const SHAPE_CYLINDER: u32 = 4u;    // along local Y, flat caps
+const SHAPE_HULL: u32 = 7u;        // 5 and 6 are only drawn
 
 /// Marks a vertex of a solid surface. Planes touch its collider; everything else meets the triangles instead (narrow-mesh.wgsl).
 const SURFACE_GROUP: u32 = 0x8000u;
 
 struct Collider {
-  lp: vec4f,               // body-local position; w = radius (sphere / capsule), 0 for boxes
+  lp: vec4f,               // body-local position; w = radius (sphere, capsule, cylinder), 0 for others
   lq: vec4f,               // body-local rotation
-  half: vec4f,             // box half extents; capsule: y = half length; w = bounding radius about lp
+  half: vec4f,             // box half extents; capsule, cylinder: y = half length; hull: largest coordinates; w = bounding radius about lp
   body: u32,
   shape: u32,              // SHAPE_* ; NONE = disabled
   groupMask: u32,          // low 16 group, high 16 mask; SURFACE_GROUP
   family: u32,
   friction: vec2f,         // static, dynamic
-  rest: vec2f,             // of a vertex of a solid surface: where it lies on the flat sheet, metres
+  hull: u32,               // its record (hull.wgsl), in vec4f from the start of the collider buffer; of a vertex of a solid surface these two are restOf()
+  sizes: u32,              // vertices, faces, edges, triangles of the hull, 8 bits each
 }
 
 struct Aabb {

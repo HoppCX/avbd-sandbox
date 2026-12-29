@@ -16,6 +16,7 @@ export const KEY_FORMAT: GPUTextureFormat = 'rg16uint';
 export interface SceneLayouts {
   frame: GPUBindGroupLayout;
   instances: GPUBindGroupLayout;
+  hulls: GPUBindGroupLayout;
   slot: GPUBindGroupLayout;
   visibility: GPUBindGroupLayout;
   surface: GPUBindGroupLayout;
@@ -29,6 +30,9 @@ export interface ScenePipelines {
   lit: PassPipelines & { ground: Drawing; backdrop: Drawing };
   mask: InstancePipelines;
 }
+
+/** Everything that draws hulls, made when a world first has some. */
+export interface HullPipelines { shadow: Drawing; scene: Record<1 | 4, Record<'depth' | 'lit' | 'mask', Drawing>> }
 
 export type SceneSources = Record<'instance' | 'surface' | 'ground', Source>;
 
@@ -45,20 +49,22 @@ function builder(device: GPUDevice, layouts: SceneLayouts) {
   return {
     instanceDepth: layout(layouts.instances, layouts.slot),
     instanceLit: layout(layouts.instances, layouts.slot, layouts.visibility),
+    hullDepth: layout(layouts.hulls, layouts.slot),
+    hullLit: layout(layouts.hulls, layouts.slot, layouts.visibility),
     surface: layout(layouts.surface, layouts.slot, layouts.visibility, layouts.sheet),
     pieces: layout(layouts.surface, layouts.slot, layouts.visibility, layouts.pieces),
     ground: layout(layouts.frame, layouts.slot, layouts.visibility),
   };
 }
 
-/** What the entry points of one source become. Boxes are generated in the vertex shader; `mesh` ones read the library. */
-interface Stage { entry: string; mesh?: boolean; fragment?: string; format?: GPUTextureFormat }
+/** What the entry points of one source become. Boxes and hulls are generated in the vertex shader; `mesh` ones read the library. */
+interface Stage { entry: string; mesh?: boolean; closed?: boolean; fragment?: string; format?: GPUTextureFormat }
 
-function stage(device: GPUDevice, source: Source, layout: GPUPipelineLayout, { entry, mesh, fragment, format }: Stage, rest: Pick<GPURenderPipelineDescriptor, 'depthStencil' | 'multisample'>, rank?: number): Drawing {
+function stage(device: GPUDevice, source: Source, layout: GPUPipelineLayout, { entry, mesh, closed = mesh, fragment, format }: Stage, rest: Pick<GPURenderPipelineDescriptor, 'depthStencil' | 'multisample'>, rank?: number): Drawing {
   return drawing(device, source, (module) => ({
     label: `${entry}${fragment ? ` ${fragment}` : ''}`, layout, ...rest,
     vertex: { module, entryPoint: entry, ...(mesh ? { buffers: MESH_BUFFERS } : {}) },
-    ...(mesh ? { primitive: { cullMode: 'back' } } : {}),
+    ...(closed ? { primitive: { cullMode: 'back' } } : {}),
     ...(fragment ? { fragment: { module, entryPoint: fragment, targets: [{ format: format ?? SCENE_FORMAT }] } } : {}),
   }), rank);
 }
@@ -67,13 +73,34 @@ const SHADOW = { depthStencil: { format: DEPTH_FORMAT, depthCompare: 'less', dep
 const prepass = (samples: number) => ({ multisample: { count: samples }, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater', depthWriteEnabled: true } }) as const;
 const shading = (samples: number) => ({ multisample: { count: samples }, depthStencil: { format: DEPTH_FORMAT, depthCompare: 'greater-equal', depthWriteEnabled: false } }) as const;
 
+const TAG = { fragment: 'tag', format: KEY_FORMAT };
+
+export function hullPipelines(device: GPUDevice, layouts: SceneLayouts): HullPipelines {
+  const b = builder(device, layouts), source = new Source(device, 'hull', renderWgsl('hull_lit'));
+  const scene = (samples: 1 | 4): HullPipelines['scene'][1] => {
+    const write = prepass(samples), equal = shading(samples), rank = samples > 1 ? 1 : 3;
+    return {
+      depth: stage(device, source, b.hullDepth, { entry: 'hullDepth', closed: true }, write, rank),
+      lit: stage(device, source, b.hullLit, { entry: 'hullLit', closed: true, fragment: 'litHull' }, equal, rank),
+      mask: stage(device, source, b.hullDepth, { entry: 'hullDepth', closed: true, fragment: 'mask', format: MASK_FORMAT }, { multisample: write.multisample }, rank),
+    };
+  };
+  return { shadow: stage(device, source, b.hullDepth, { entry: 'hullDepth', closed: true }, SHADOW), scene: { 4: scene(4), 1: scene(1) } };
+}
+
+/** The prepass of the traced lighting for hulls. */
+export function taggedHulls(device: GPUDevice, layouts: SceneLayouts, samples: 1 | 4): Drawing {
+  const source = new Source(device, 'tagged hull', renderWgsl('trace_prepass_hull'));
+  return stage(device, source, builder(device, layouts).hullDepth, { entry: 'hullTagged', closed: true, ...TAG }, prepass(samples));
+}
+
 /** Depth-only pipelines for the shadow cascades: ordinary depth, smaller is nearer to the light. */
 export function shadowPipelines(device: GPUDevice, layouts: SceneLayouts, m: SceneSources): PassPipelines {
-  const b = builder(device, layouts), rest = SHADOW;
+  const b = builder(device, layouts);
   return {
-    box: stage(device, m.instance, b.instanceDepth, { entry: 'boxDepth' }, rest),
-    mesh: stage(device, m.instance, b.instanceDepth, { entry: 'meshDepth', mesh: true }, rest),
-    surface: stage(device, m.surface, b.surface, { entry: 'surfaceDepth' }, rest),
+    box: stage(device, m.instance, b.instanceDepth, { entry: 'boxDepth' }, SHADOW),
+    mesh: stage(device, m.instance, b.instanceDepth, { entry: 'meshDepth', mesh: true }, SHADOW),
+    surface: stage(device, m.surface, b.surface, { entry: 'surfaceDepth' }, SHADOW),
   };
 }
 
@@ -96,13 +123,12 @@ export async function taggedPipelines(device: GPUDevice, layouts: SceneLayouts, 
   const instance = new Source(device, 'tagged instance', renderWgsl('trace_prepass'));
   const surface = new Source(device, 'tagged surface', renderWgsl('trace_prepass_surface'));
   const ground = new Source(device, 'tagged ground', renderWgsl('trace_prepass_ground'));
-  const tag = { fragment: 'tag', format: KEY_FORMAT };
   const rest = prepass(samples);
   const made = {
-    box: stage(device, instance, b.instanceDepth, { entry: 'boxTagged', ...tag }, rest),
-    mesh: stage(device, instance, b.instanceDepth, { entry: 'meshTagged', mesh: true, ...tag }, rest),
-    surface: stage(device, surface, b.surface, { entry: 'surfaceTagged', ...tag }, rest),
-    ground: stage(device, ground, b.ground, { entry: 'ground', ...tag }, rest),
+    box: stage(device, instance, b.instanceDepth, { entry: 'boxTagged', ...TAG }, rest),
+    mesh: stage(device, instance, b.instanceDepth, { entry: 'meshTagged', mesh: true, ...TAG }, rest),
+    surface: stage(device, surface, b.surface, { entry: 'surfaceTagged', ...TAG }, rest),
+    ground: stage(device, ground, b.ground, { entry: 'ground', ...TAG }, rest),
   };
   await compileNow(Object.values(made));
   return made;
@@ -111,7 +137,7 @@ export async function taggedPipelines(device: GPUDevice, layouts: SceneLayouts, 
 /** The same for the pieces of torn cloth, by sample count. */
 export function taggedPieces(device: GPUDevice, layouts: SceneLayouts): Record<1 | 4, Drawing> {
   const source = new Source(device, 'tagged pieces', renderWgsl('trace_prepass_pieces')), { pieces } = builder(device, layouts);
-  const made = (samples: number, rank: number): Drawing => stage(device, source, pieces, { entry: 'pieceTagged', fragment: 'tag', format: KEY_FORMAT }, prepass(samples), rank);
+  const made = (samples: number, rank: number): Drawing => stage(device, source, pieces, { entry: 'pieceTagged', ...TAG }, prepass(samples), rank);
   return { 1: made(1, 3), 4: made(4, 1) };
 }
 

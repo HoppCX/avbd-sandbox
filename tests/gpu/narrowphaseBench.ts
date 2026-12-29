@@ -4,6 +4,7 @@ import { WorldBuffers, nextPow2, planCapacities } from '../../src/gpu/buffers.ts
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { BODY_WORDS, CNT, CONTACT, CONTACT_WORDS, IA, MANIFOLD, MANIFOLD_WORDS, NONE, PARAMS, PLANE_BIT, POSE_WORDS } from '../../src/gpu/layout.ts';
 import { Narrowphase } from '../../src/gpu/passes/narrowphase.ts';
+import { hullOf } from '../../src/math/hull.ts';
 import * as quat from '../../src/math/quat.ts';
 import * as v3 from '../../src/math/vec.ts';
 import type { ColliderDesc, JointDesc, Motion, Quat, SceneDesc, Shape, SolverParams, Vec3 } from '../../src/scene/types.ts';
@@ -229,6 +230,12 @@ export function surfaceDistance(s: Solid, p: Vec3): number {
   const q = quat.rotateInv(rot, v3.sub(p, pos));
   switch (s.shape.type) {
     case 'plane': return q[1];
+    case 'cylinder': {
+      const e = [Math.hypot(q[0], q[2]) - s.shape.radius, Math.abs(q[1]) - s.shape.halfLength];
+      return Math.hypot(...e.map((x) => Math.max(x, 0))) + Math.min(0, Math.max(...e));
+    }
+    // Exact inside, and outside of everything but edges and corners.
+    case 'hull': return Math.max(...hullOf(s.shape.points).faces.map((f) => v3.dot(f.normal, q) - f.offset));
     case 'sphere': return v3.length(q) - s.shape.radius;
     case 'capsule': {
       const y = Math.min(s.shape.halfLength, Math.max(-s.shape.halfLength, q[1]));

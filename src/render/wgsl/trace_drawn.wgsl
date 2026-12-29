@@ -11,8 +11,8 @@
 
 /// Besides the MESH_* codes. A sheet stops light from both sides. A facet belongs to a closed skin wound counter-clockwise seen
 /// from outside, and only stops rays that enter: just like the solids, a skin never shades itself through its own inside.
-const KIND_SHEET: u32 = 7u;
-const KIND_FACET: u32 = 8u;
+const KIND_SHEET: u32 = 8u;
+const KIND_FACET: u32 = 9u;
 const KIND_NONE: u32 = 15u;
 
 struct Drawn {

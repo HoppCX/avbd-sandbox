@@ -1,6 +1,7 @@
 #import "contact-emit"
 #import "mesh"
 // Contacts of a box, sphere or capsule with a triangle of a solid surface. The mirror of src/cpu/triangle.ts and pairTriangle in src/cpu/contacts.ts.
+// The kernel is narrow-mesh-plain, or narrow-mesh-convex with cylinders and hulls as well; either has a convexTouch().
 //
 // A is the shape, B the triangle, and the normal points from A to B as everywhere. A contact names its point on the triangle by the weights of the three
 // corners. A corner or an edge belongs to several triangles, of which one answers for it. Positions are relative to the centre of mass of A.
@@ -15,8 +16,8 @@ const ADVANCES: u32 = 3u;
 /// How far ahead, in steps. One is not enough for what is still gathering speed.
 const HORIZON: f32 = 2.0;
 
-/// 8 corners of a box, 3 of the triangle, and 3 edges of the one with each of 3 of the other.
-const MOST: u32 = 20u;
+/// 8 corners of a box, 3 of the triangle, and 3 edges of the one with each of 3 of the other; or 32 corners of a hull and 3 + 3 of the triangle.
+const MOST: u32 = $CANDIDATES;
 struct Candidate { n: vec3f, depth: f32, at: vec3f, feature: u32, w: vec3f }
 var<private> candidates: array<Candidate, MOST>;
 var<private> found: u32;
@@ -322,6 +323,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       capsuleTouch(center, turned[1] * colliders[collider].half.y, size);
     } else if (shape == SHAPE_SPHERE) {
       roundPoint(center, size, 1u);
+    } else {
+      convexTouch(collider, center, turned, size, closed);
     }
     if (found == 0u) { return; }
     leading = 0u;
@@ -371,11 +374,11 @@ fn emit(collider: u32, t: u32, body: u32, v: vec3u, old: u32, at: u32, own: bool
   let basis = basisOf(n);
   var oldCount = 0u;
   var oldBasis = basis;
-  var turn = vec4f(0.0, 0.0, 0.0, 1.0);
+  var turn = vec3f(0.0);
   if (old != NONE) {
     oldCount = min(previous[old].count, 4u);
     oldBasis = basisOf(previous[old].n);
-    turn = qmul(poses[body].q, qconj(bodies[body].x0q));
+    turn = turnSince(bodies[body].x0q, poses[body].q);
   }
   // An old contact goes on in the one with its feature, or else in the nearest, within a fair part of the triangle.
   var source = array<u32, 4>(NONE, NONE, NONE, NONE);
@@ -420,8 +423,9 @@ fn emit(collider: u32, t: u32, body: u32, v: vec3u, old: u32, at: u32, own: bool
       k = vec3f(was.kN, was.kT, was.kT);
       if (was.lambdaN > 0.0) { stick = was.feature & CONTACT_STICK; }
       if (was.lambdaN > 0.0 && stick != 0u) {
-        // How far static friction has let the two anchors be pulled apart. The arm on A takes it over, as the weights cannot (contact-emit.wgsl).
-        let apart = qrot(turn, was.rA) - pointAt(was.rB);
+        // How far static friction has let the two anchors be pulled apart. The arm on A takes it over, as the weights cannot. Linear in the turn,
+        // see contact-emit.wgsl.
+        let apart = was.rA + cross(turn, was.rA) - pointAt(was.rB);
         slip = vec2f(dot(apart, basis.t), dot(apart, basis.b));
         if (dot(slip, slip) <= drift * drift) {
           arm += slip.x * basis.t + slip.y * basis.b;

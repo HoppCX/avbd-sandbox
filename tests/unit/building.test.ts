@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LONGEST_ROW, extentOfSolid, placeOn, reach, rowTowards, solidOf, type Solid } from '../../src/app/building.ts';
+import { LONGEST_ROW, extentOfSolid, placeOn, reach, restOf, rowTowards, solidOf, type Solid } from '../../src/app/building.ts';
 import { DEFAULT_TOOL_OPTIONS } from '../../src/app/state.ts';
+import { hullOf } from '../../src/math/hull.ts';
 import * as quat from '../../src/math/quat.ts';
 import * as v3 from '../../src/math/vec.ts';
 import type { ColliderDesc, Quat, Vec3 } from '../../src/scene/types.ts';
@@ -57,6 +58,56 @@ describe('a new piece', () => {
     for (const shape of ['box', 'brick', 'plank', 'plate', 'sphere', 'capsule'] as const) expect(extentOfSolid(solidOf({ ...o, shape, size: 0.8 }))).toBeCloseTo(0.8);
     const copy = { shape: { type: 'box', half: [0.1, 0.2, 0.4] } as Solid, size: 0.8, density: 1, friction: 1, look: { color: [1, 1, 1] as Vec3 } };
     expect(solidOf({ ...o, copy, size: 1.6 })).toEqual({ type: 'box', half: [0.2, 0.4, 0.8] });
+  });
+});
+
+describe('wedges, drums and stones', () => {
+  const o = DEFAULT_TOOL_OPTIONS.spawn, shapes = ['wedge', 'pyramid', 'drum', 'coin', 'gem', 'rock'] as const;
+  const extent = (s: Solid, rot: Quat, axis: Vec3): number => reach(s, rot, axis) + reach(s, rot, v3.neg(axis));
+  const lowest = (s: Solid, { pos, rot }: { pos: Vec3; rot: Quat }): number => pos[1] - reach(s, rot, [0, -1, 0]);
+
+  it('are as large as asked and lie on a flat face', () => {
+    for (const shape of shapes) {
+      const tool = { ...o, shape, size: 0.8 }, solid = solidOf(tool), rest = restOf(tool);
+      const widest = Math.max(...[0, 1, 2].map((k) => extent(solid, rest, [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0])));
+      if (shape === 'gem' || shape === 'rock') expect(widest, shape).toBeGreaterThan(0.7);
+      else expect(widest, shape).toBeCloseTo(0.8, 6);
+      expect(widest, shape).toBeLessThan(0.81);
+      // The outline asks for it in every frame.
+      expect(solidOf(tool)).toEqual(solid);
+      if (solid.type !== 'hull') continue;
+      expect(solidOf(tool)).toBe(solid);
+      const down = Math.min(...hullOf(solid.points).faces.map((f) => quat.rotate(rest, f.normal)[1]));
+      expect(down, shape).toBeCloseTo(-1, 5);
+      // And do not fall over: the centre of mass is above that face.
+      const face = hullOf(solid.points).faces.find((f) => quat.rotate(rest, f.normal)[1] < -0.9999)!, corners = face.loop.map((i) => quat.rotate(rest, hullOf(solid.points).vertices[i]!));
+      corners.forEach((p, i) => { const q = corners[(i + 1) % corners.length]!; expect(p[0] * q[2] - p[2] * q[0], shape).toBeGreaterThan(0); });
+      const { pos, rot } = placeOn(hit([0.1, 0, 0.1], [0, 1, 0], null), null, solid, rest);
+      expect(lowest(solid, { pos, rot })).toBeCloseTo(0, 6);
+      expect(solidOf({ ...tool, copy: { shape: solid, size: extentOfSolid(solid), density: 1, friction: 1, look: { color: [1, 1, 1] } }, size: 2 * extentOfSolid(solid) })).toEqual(solidOf({ ...tool, size: 1.6 }));
+    }
+  });
+
+  it('line up by their ends, and lie straight on a slope', () => {
+    const tool = { ...o, shape: 'wedge', size: 0.5 } as const, solid = solidOf(tool), rest = restOf(tool);
+    const first = placeOn(hit([0, 0, 0], [0, 1, 0], null), null, solid, rest);
+    // By its corners, not by its centre of mass, which is nearer to the high end.
+    expect(first.pos[0] + reach(solid, first.rot, [1, 0, 0])).toBeCloseTo(0.25, 6);
+    expect(first.pos[0]).toBeCloseTo(-1 / 12, 6);
+    const n = v3.normalize([1, 2, 0]), below = hit([0, 0.125, 0], n, first);
+    const second = placeOn(below, collider(solid), solid, rest);
+    // It lies on the slope, straight, and in the middle.
+    expect(v3.dot(v3.sub(second.pos, [0, 0.125, 0]), n)).toBeCloseTo(reach(solid, second.rot, v3.neg(n)), 6);
+    expect(second.pos[2]).toBeCloseTo(0, 6);
+    expect(Math.abs(quat.rotate(quat.mul(second.rot, quat.conj(rest)), [0, 1, 0])[0])).toBeCloseTo(n[0], 5);
+  });
+
+  it('carry others: a drum on a drum, a cube on the end of a coin, nothing straight against a round side', () => {
+    const drum = solidOf({ ...o, shape: 'drum', size: 1 }), below = { pos: [2, 0.5, 0] as Vec3, rot: none };
+    close(placeOn(hit([2.05, 1, 0.06], [0, 1, 0], below), collider(drum), drum, none).pos, [2, 1.5, 0]);
+    close(placeOn(hit([2.3, 1, 0], [0, 1, 0], below), collider(drum), { type: 'box', half: [0.1, 0.1, 0.1] }, none).pos, [2.34 - 0.04, 1.1, 0]);
+    // The pointer decides where it touches the round side.
+    close(placeOn(hit([2.34, 0.61, 0.013], [1, 0, 0], below), collider(drum), cube, none).pos, [2.59, 0.61, 0.013]);
   });
 });
 

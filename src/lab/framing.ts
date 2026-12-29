@@ -2,6 +2,7 @@
 import { cameraFrame, transformPoint } from '../render/math.ts';
 import type { CameraState } from '../render/types.ts';
 import type { CameraDesc, SceneDesc, Vec3, VisualShape } from '../scene/types.ts';
+import { hullReach } from '../math/hull.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 
@@ -45,6 +46,7 @@ function halfExtents(s: VisualShape): Vec3 | null {
     case 'sphere': return [s.radius, s.radius, s.radius];
     case 'capsule': return [s.radius, s.radius + s.halfLength, s.radius];
     case 'cylinder': return [s.radius, s.halfLength, s.radius];
+    case 'hull': return hullReach(s.points);
     case 'torus': return [s.radius + s.tube, s.tube, s.radius + s.tube];
     case 'plane': return null;
   }

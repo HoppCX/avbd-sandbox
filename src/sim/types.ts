@@ -30,6 +30,8 @@ export interface RenderWorld {
   readonly joints?: { readonly buffer: GPUBuffer; readonly count: number } | null;
   /** Broadphase tree, for the ray-traced lighting mode and the BVH overlay. */
   readonly bvh: { nodes: GPUBuffer; leaves: GPUBuffer; colliders: GPUBuffer; leafCount: number; colliderCount: number } | null;
+  /** The records of all hulls (packHull in src/math/hull.ts), as array<vec4f>; an instance says where its own begins. Null as long as the world has none. */
+  readonly hulls?: GPUBuffer | null;
   /** Height of the visible ground plane, or null for none. */
   readonly groundY: number | null;
   /** Ticks simulated so far, the length of one, and gravity downwards in m/s^2. Absent where nothing is thrown up. */

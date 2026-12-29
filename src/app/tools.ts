@@ -11,7 +11,7 @@ import type { ColliderDesc, Quat, SpawnSpec, Vec3 } from '../scene/types.ts';
 import type { Mark, PickHit, SimWorld } from '../sim/types.ts';
 import { ACCENTS } from '../ui/palette.ts';
 import { aim, evenly, flight } from './ballistics.ts';
-import { bodyAt, extentOfSolid, placeOn, rowTowards, solidOf, type Place, type Solid } from './building.ts';
+import { bodyAt, extentOfSolid, placeOn, restOf, rowTowards, solidOf, type Place, type Solid } from './building.ts';
 import type { OrbitCamera, Ray } from './camera.ts';
 import { Gizmos } from './gizmos.ts';
 import { DEFAULT_TOOL_OPTIONS, SPAWN_MATERIALS, type AppState, type ConfigurableTool, type ToolId, type ToolOptions } from './state.ts';
@@ -70,6 +70,8 @@ interface Stroke extends Point {
   nextPour: number;
   /** The first pick of the stroke. */
   start: PickHit | null;
+  /** What the spawn tool was set to when it began. Somebody quicker than the graphics card may have chosen the next piece by the time it answers. */
+  spawn: ToolOptions['spawn'];
   /** Latest hit under the pointer, for tools that follow it, and the ray that found it. */
   hit: PickHit | null;
   hitRay: Ray | null;
@@ -215,7 +217,7 @@ export class Tools {
     }
     const ray = this.camera.ray(x, y), { seen } = this;
     const stroke: Stroke = {
-      tool, x, y, finger: finger ? { x, y } : null, ray, from: { x, y, ray }, held: 0, nextPour: POUR_AFTER, start: null, hit: seen?.hit ?? null, hitRay: null, picking: false, ended: false, cancelled: false,
+      tool, x, y, finger: finger ? { x, y } : null, ray, from: { x, y, ray }, held: 0, nextPour: POUR_AFTER, start: null, spawn: this.state.toolOptions.value.spawn, hit: seen?.hit ?? null, hitRay: null, picking: false, ended: false, cancelled: false,
     };
     this.stroke = stroke;
     if (tool === 'cut' || tool === 'throw') return true;
@@ -252,7 +254,7 @@ export class Tools {
         this.follow(world);
         break;
       }
-      case 'spawn': this.spawn(world, hit); break;
+      case 'spawn': this.spawn(world, hit, stroke.spawn); break;
       case 'blast': if (this.state.toolOptions.value.blast.kind === 'blast') this.blast(world, hit.point); break;
       case 'remove': this.remove(world, hit); break;
       default: break;
@@ -372,7 +374,7 @@ export class Tools {
       if (stroke.tool === 'grab') this.follow(world); // the camera may have moved under a still pointer
       if (stroke.tool === 'spawn' && !this.still && stroke.hit && stroke.held >= stroke.nextPour) {
         stroke.nextPour = Math.max(stroke.held, stroke.nextPour) + POUR_EVERY;
-        this.spawn(world, this.slide(stroke.hit, stroke.ray));
+        this.spawn(world, this.slide(stroke.hit, stroke.ray), stroke.spawn);
       }
       if (stroke.tool === 'throw' || (stroke.start && !this.grabbed)) void this.track(world, stroke);
     }
@@ -523,41 +525,41 @@ export class Tools {
     this.setDown(world, { ...stroke, hit }, piece, piece.lies);
   }
 
-  /** What the spawn tool makes at the moment, wherever it goes. */
-  private get piece(): Omit<SpawnSpec, 'pos'> & { shape: SpawnSpec['shape'] } {
-    const o = this.state.toolOptions.value.spawn, { friction, look } = o.copy ?? SPAWN_MATERIALS[o.material];
+  /** What the spawn tool makes with these options, wherever it goes. */
+  private pieceOf(o: ToolOptions['spawn']): Omit<SpawnSpec, 'pos'> & { shape: SpawnSpec['shape'] } {
+    const { friction, look } = o.copy ?? SPAWN_MATERIALS[o.material];
     return { shape: solidOf(o), density: o.density, friction, material: look, motion: o.fixed ? 'static' : 'dynamic' };
   }
 
   /** Where it would go on a surface. While time runs, a little off it and out of true. */
-  private place(world: SimWorld, hit: PickHit): Place {
-    const { shape } = this.piece;
-    if (this.still) return placeOn(hit, world.part?.(hit.collider)?.collider ?? null, shape, this.turned, this.free);
+  private place(world: SimWorld, hit: PickHit, options: ToolOptions['spawn']): Place {
+    const shape = solidOf(options), rest = restOf(options);
+    if (this.still) return placeOn(hit, world.part?.(hit.collider)?.collider ?? null, shape, quat.mul(this.turned, rest), this.free);
     const { turn, aside } = this.lay, size = extentOfSolid(shape), upright = this.turned[3] === 1;
-    const { pos, rot } = placeOn(hit, null, shape, upright ? [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] : this.turned, true);
+    const { pos, rot } = placeOn(hit, null, shape, quat.mul(upright ? [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] : this.turned, rest), true);
     return { pos: v3.add(v3.addScaled(pos, hit.normal, 0.05 * size), [aside[0] * size, 0.25 * size, aside[1] * size]), rot };
   }
 
-  private spawn(world: SimWorld, hit: PickHit): void {
-    world.spawn({ ...this.piece, ...this.place(world, hit) });
-    this.did('spawn', hit.point, hit.normal, 0.8 * extentOfSolid(this.piece.shape));
+  private spawn(world: SimWorld, hit: PickHit, options: ToolOptions['spawn']): void {
+    world.spawn({ ...this.pieceOf(options), ...this.place(world, hit, options) });
+    this.did('spawn', hit.point, hit.normal, 0.8 * extentOfSolid(solidOf(options)));
     this.lay = this.throwDice();
     this.built();
   }
 
   /** The pieces that a stroke with standing time sets: one for a click, a row for more. */
   private row(world: SimWorld, stroke: Stroke): Place[] {
-    const start = stroke.start!, first = this.place(world, start);
+    const start = stroke.start!, first = this.place(world, start, stroke.spawn);
     if (Math.hypot(stroke.x - stroke.from.x, stroke.y - stroke.from.y) < SHORTEST_CUT) return [first];
-    return rowTowards(first, this.piece.shape, start, world.part?.(start.collider)?.collider ?? null, stroke.ray);
+    return rowTowards(first, solidOf(stroke.spawn), start, world.part?.(start.collider)?.collider ?? null, stroke.ray);
   }
 
   private setRow(world: SimWorld, stroke: Stroke): void {
     this.remember(world);
-    for (const place of this.row(world, stroke)) world.spawn({ ...this.piece, ...place });
+    for (const place of this.row(world, stroke)) world.spawn({ ...this.pieceOf(stroke.spawn), ...place });
     this.built();
     const { point, normal } = stroke.start!;
-    this.did('spawn', point, normal, 0.8 * extentOfSolid(this.piece.shape));
+    this.did('spawn', point, normal, 0.8 * extentOfSolid(solidOf(stroke.spawn)));
   }
 
   /** Turns the next piece about the vertical, or tips it over onto its next side. */
@@ -733,10 +735,10 @@ export class Tools {
   }
 
   private drawPiece(world: SimWorld, ray: Ray, hit: PickHit | null, stroke: Stroke | null): string {
-    const { gizmos, accent, piece: { shape } } = this;
+    const { gizmos, accent } = this, options = stroke?.spawn ?? this.state.toolOptions.value.spawn, shape = solidOf(options);
     if (!stroke) {
       if (!hit) return '';
-      const { pos, rot } = this.place(world, this.slide(hit, ray));
+      const { pos, rot } = this.place(world, this.slide(hit, ray), options);
       gizmos.outline(shape, pos, rot, accent, 1.6, 0.85);
       return '';
     }

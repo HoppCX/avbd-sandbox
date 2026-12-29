@@ -12,6 +12,8 @@ import { cameraFrame, cross, dot, fitCascades, length, sub, transformPoint } fro
 import { Renderer } from '../../src/render/renderer.ts';
 import { THEMES } from '../../src/render/theme.ts';
 import { DEFAULT_VIEW, type FrameInput, type ViewSettings } from '../../src/render/types.ts';
+import { HULL_CLASSES } from '../../src/gpu/render-data.ts';
+import { hullOf, hullRadius } from '../../src/math/hull.ts';
 import type { MaterialDesc, Quat, Vec3, VisualShape } from '../../src/scene/types.ts';
 import type { RenderWorld } from '../../src/sim/types.ts';
 import { SyntheticWorld, axisAngle, random } from '../../tools/render-demo/synthetic.ts';
@@ -125,6 +127,41 @@ describe('resolve and cull', () => {
     const r = await cull(w, input({}, { camera: { eye: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 0.8 } }));
     const got = drawn(r, 0), buckets = [0, 1, 2, 3, 4].map((i) => got.get(i)!);
     for (let i = 1; i < 5; i++) expect(buckets[i]!).toBeLessThan(buckets[i - 1]!);
+  });
+
+  test('hulls are drawn with as many triangles as their class needs, and arrive without losing their records', async () => {
+    const w = new SyntheticWorld(), m = w.material('#888888');
+    const prism = (sides: number): Vec3[] => Array.from({ length: 2 * sides }, (_, i) => [Math.cos((i / sides) * 2 * Math.PI), i < sides ? -0.5 : 0.5, Math.sin((i / sides) * 2 * Math.PI)]);
+    const sides = [3, 4, 5, 8, 16, 4];
+    sides.forEach((n, i) => w.hull(prism(n), m, [i * 2.5 - 6, 1, -4]));
+    w.box([1, 1, 1], m, [0, 1, -8]);
+    const r = await cull(w, input()), got = drawn(r, 0);
+    // 4 n - 4 triangles.
+    expect(sides.map((_, i) => HULL_CLASSES[got.get(i)! - FIRST_BUCKET.hull])).toEqual([12, 12, 28, 28, 60, 12]);
+    expect(got.get(6)).toBe(FIRST_BUCKET.box);
+    expect(r.draws.slice((got.get(4)! * 8), got.get(4)! * 8 + 5)).toEqual(new Uint32Array([180, 1, 0, 0, 0]));
+    const world = w.build(await testDevice()), records = new Float32Array(await readBuffer(await testDevice(), world.hulls!));
+    const middle = await cull(w, input({}, { reveal: 0.7 * REVEAL_SECONDS }));
+    sides.forEach((n, i) => {
+      const at = Math.floor(r.f[i * 16 + 8]! / 4);
+      expect(records.slice(4 * at, 4 * at + 4)).toEqual(new Float32Array([2 * n, n + 2, 3 * n, 4 * n - 4]));
+      expect(middle.f[i * 16 + 8]).toBe(r.f[i * 16 + 8]);
+      const size = middle.f[i * 16 + 10]!, points = (w.visuals[i]!.shape as { points: Vec3[] }).points;
+      expect(middle.f[i * 16 + 3]).toBeCloseTo(size * hullRadius(points), 5);
+      // Every side of a triangle knows the face beyond it, or that there is none.
+      const { faces } = hullOf(points), triangles = at + 1 + 2 * n + 2 * (n + 2) + 3 * n;
+      for (let t = 0; t < 4 * n - 4; t++) {
+        const [a, b, c, w_] = records.slice(4 * (triangles + t)), own = faces[Math.floor(w_!)]!.loop;
+        [[a, b], [b, c], [c, a]].forEach(([p, q], k) => {
+          const beyond = Math.floor(w_! * 64 ** (k + 1)) % 64, k0 = own.indexOf(p!);
+          if (own[(k0 + 1) % own.length] !== q) { expect(beyond).toBe(63); return; }
+          const other = faces[beyond]!.loop;
+          expect(other[(other.indexOf(q!) + 1) % other.length]).toBe(p);
+        });
+      }
+    });
+    expect(sides.some((_, i) => { const size = middle.f[i * 16 + 10]!; return size > 0 && size < 1; })).toBe(true);
+    world.destroy();
   });
 
   test('poses are interpolated along the short arc and visual offsets applied', async () => {
@@ -447,9 +484,31 @@ describe('pictures', () => {
     w.contacts.push({ a, b, n: [0, 1, 0], points: [{ rA: [0.4, 0.4, 0.4], force: 20 }, { rA: [-0.4, 0.4, 0.4], force: 0 }] });
     w.joints.push({ a, b, rA: [0, 0.4, 0], rB: [0, -0.4, 0], peak: 0.5, hinge: true });
     w.spring(a, b, 0.05, m); w.sheet(4, 4, m, (u, v) => [u + 1, v + 1, 0], false, false);
+    const gem = w.hull([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((p) => p.map((x) => 0.4 * x) as Vec3), m, [-1.5, 0.5, 1]);
+    w.infos[gem] = [40, 400, 3, 1e-2];
     const world = w.build(device);
     renderer.setWorld(world);
-    for (const colorMode of ['material', 'solver-color', 'speed', 'load', 'error'] as const) renderer.render(input({ colorMode }));
+    // Hulls are compiled when the first of them is seen, and nothing else waits for them.
+    expect(renderer.render(input())).toBe(true);
+    expect(renderer.missing).toBeGreaterThan(0);
+    await expect.poll(() => renderer.missing, { timeout: 60_000 }).toBe(0);
+    const [gx, gy] = pixelOf([-1.5, 0.6, 1.2]), looks = new Set<string>();
+    for (const colorMode of ['material', 'solver-color', 'speed', 'load', 'error'] as const) {
+      renderer.render(input({ colorMode }));
+      looks.add((await read())(gx, gy).join());
+    }
+    expect(looks.size).toBe(5);
+    renderer.render(input({ bloom: false }, { highlight: gem }));
+    await expect.poll(() => renderer.missing, { timeout: 60_000 }).toBe(0);
+    renderer.render(input({ bloom: false }));
+    const without = await read();
+    renderer.render(input({ bloom: false }, { highlight: gem }));
+    const outlined = await read();
+    let changed = 0;
+    for (let x = gx - 30; x < gx + 30; x++) if (luma(without(x, gy)) !== luma(outlined(x, gy))) changed++;
+    expect(changed).toBeGreaterThan(2);
+    renderer.render(input({ antialias: false }));
+    await expect.poll(() => renderer.missing, { timeout: 60_000 }).toBe(0);
     renderer.render(input({ renderScale: 0.5, ambientOcclusion: false, shadows: false, bloom: false, antialias: false }));
     renderer.render(input({ renderScale: 2 }));
     renderer.render(input({ bloom: false }));

@@ -9,6 +9,11 @@ import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
 import type { ColliderDesc, MaterialDesc, Quat, SceneDesc, Shape, SpringMode, Vec3, VisualShape } from '../../src/scene/types.ts';
 import { DEFAULT_SHEER } from '../../src/gpu/render-data.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
+import { HullTable } from '../../src/gpu/hulls.ts';
+import { visualDims } from '../../src/gpu/render-data.ts';
+import { placedHull } from '../../src/math/hull.ts';
+import * as quat from '../../src/math/quat.ts';
+import * as v3 from '../../src/math/vec.ts';
 import { srgbToLinear } from '../../src/render/color.ts';
 import type { RenderSurface, RenderWorld } from '../../src/sim/types.ts';
 
@@ -66,6 +71,12 @@ export class SyntheticWorld {
     return this.add({ type: 'box', half }, material, pos, rot, flags);
   }
 
+  /** The convex hull of these points, placed so that they lie where they would if they were given in the frame `pos`, `rot`. */
+  hull(points: readonly Vec3[], material: number, pos: Vec3, rot: Quat = IDENTITY): number {
+    const own = placedHull(points);
+    return this.add(own.shape, material, v3.add(pos, quat.rotate(rot, own.pos)), quat.mul(rot, own.rot));
+  }
+
   spring(a: number, b: number, radius: number, material: number, mode: SpringMode = 'rope', rest = 0): number {
     return this.springs.push({ a, b, rA: [0, 0, 0], rB: [0, 0, 0], rest, radius, material, mode, broken: false }) - 1;
   }
@@ -115,17 +126,7 @@ function packPoses(world: SyntheticWorld, previous: boolean): Float32Array<Array
   return out;
 }
 
-const SHAPE_CODE = { box: 0, sphere: 1, capsule: 2, plane: 3, cylinder: 4, torus: 5 } as const;
-const dimsOf = (s: VisualShape): number[] => {
-  switch (s.type) {
-    case 'box': return s.half;
-    case 'sphere': return [s.radius];
-    case 'capsule': case 'cylinder': return [s.radius, s.halfLength];
-    case 'torus': return [s.radius, s.tube];
-    case 'plane': return [];
-  }
-};
-
+const SHAPE_CODE = { box: 0, sphere: 1, capsule: 2, plane: 3, cylinder: 4, torus: 5, hull: 7 } as const;
 export class SyntheticRenderWorld implements RenderWorld {
   generation = 1;
   posesPrev: GPUBuffer;
@@ -133,6 +134,7 @@ export class SyntheticRenderWorld implements RenderWorld {
   readonly bodyCapacity: number;
   readonly bodies: GPUBuffer;
   readonly visuals: GPUBuffer;
+  readonly hulls: GPUBuffer | null;
   visualCount: number;
   readonly materials: GPUBuffer;
   readonly materialCount: number;
@@ -158,15 +160,17 @@ export class SyntheticRenderWorld implements RenderWorld {
     this.bodies = this.upload('bodies', bodies.f);
     this.bodyInfo = this.upload('bodyInfo', new Float32Array(w.infos.flat()));
 
+    const hulls = new HullTable();
     const visuals = new Words(Math.max(1, w.visuals.length) * 16);
     w.visuals.forEach((v, i) => {
       visuals.f.set(v.pos, i * 16);
       visuals.f.set(v.rot, i * 16 + 4);
-      visuals.f.set(dimsOf(v.shape), i * 16 + 8);
+      visuals.f.set(visualDims(v.shape, v.shape.type === 'hull' ? hulls.add(v.shape.points) : 0), i * 16 + 8);
       visuals.u.set([v.body, SHAPE_CODE[v.shape.type], v.material, 0], i * 16 + 12);
     });
     this.visuals = this.upload('visuals', visuals.f);
     this.visualCount = w.visuals.length;
+    this.hulls = hulls.size > 0 ? this.upload('hulls', hulls.data()) : null;
 
     const materials = new Words(Math.max(1, w.materials.length) * 8);
     w.materials.forEach((m, i) => {
@@ -230,11 +234,11 @@ export class SyntheticRenderWorld implements RenderWorld {
   }
 
   /**
-   * Replaces the crude tree with one that the engine's broadphase builds, over colliders as a real scene would have them: the same boxes,
-   * spheres and capsules that are drawn, but boxes for cylinders, a ring of capsules for a torus, and small balls for the particles of
+   * Replaces the crude tree with one that the engine's broadphase builds, over colliders as a real scene would have them: the same shapes
+   * that are drawn, but, unless `cylinders` says otherwise, boxes for cylinders, a ring of capsules for a torus, and small balls for the particles of
    * surfaces, whose triangles never collide.
    */
-  async buildTree(): Promise<void> {
+  async buildTree(cylinders: 'box' | 'cylinder' = 'box'): Promise<void> {
     const w = this.source, { device } = this;
     const colliders: ColliderDesc[] = [];
     const put = (body: number, shape: Shape, pos: Vec3, rot: Quat): void => {
@@ -242,7 +246,7 @@ export class SyntheticRenderWorld implements RenderWorld {
     };
     for (const v of w.visuals) {
       const { shape } = v;
-      if (shape.type === 'cylinder') put(v.body, { type: 'box', half: [shape.radius, shape.halfLength, shape.radius] }, v.pos, v.rot);
+      if (shape.type === 'cylinder' && cylinders === 'box') put(v.body, { type: 'box', half: [shape.radius, shape.halfLength, shape.radius] }, v.pos, v.rot);
       else if (shape.type === 'torus') {
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * 2 * Math.PI, at: Vec3 = [Math.cos(a) * shape.radius, 0, Math.sin(a) * shape.radius];
@@ -282,7 +286,7 @@ export class SyntheticRenderWorld implements RenderWorld {
   /** Bounding spheres in an implicit 4-ary tree over an x-z-y sweep: crude, but it has the layout of the real one. */
   private buildBvh(): RenderWorld['bvh'] {
     const w = this.source;
-    const items = w.visuals.filter((v) => v.shape.type !== 'plane').map((v) => ({ p: w.positions[v.body]!, r: Math.hypot(...dimsOf(v.shape)) * 0.8 }));
+    const items = w.visuals.filter((v) => v.shape.type !== 'plane').map((v) => ({ p: w.positions[v.body]!, r: v.shape.type === 'hull' ? visualDims(v.shape)[1]! : Math.hypot(...visualDims(v.shape)) * 0.8 }));
     if (items.length === 0 || items.length > 5000) return null;
     const key = (p: Vec3): number => {
       let k = 0;

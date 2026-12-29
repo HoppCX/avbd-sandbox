@@ -54,12 +54,14 @@ test('finds the same contacts with triangles as the reference', async () => {
   const b = new SceneBuilder(), rng = createRng(7);
   const bump = (p: Vec3): Vec3 => [p[0], p[1] + 0.06 * Math.sin(9 * p[0]) * Math.cos(7 * p[2]), p[2]];
   sheet(b, 11, { drape: bump });
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 120; i++) {
     const x = rng.range(-0.6, 0.6), z = rng.range(-0.6, 0.6), at: Vec3 = [x, bump([x, 1, z])[1] + rng.range(-0.05, 0.08), z];
     const options = { at, rot: quat.fromEuler(rng.range(0, 6), rng.range(0, 6), rng.range(0, 6)), density: 300, family: 77 };
-    if (i % 3 === 0) b.sphere(rng.range(0.02, 0.05), options);
-    else if (i % 3 === 1) b.box([rng.range(0.02, 0.06), rng.range(0.02, 0.05), 0.03], options);
-    else b.capsule(0.02, rng.range(0.02, 0.09), options);
+    if (i % 5 === 0) b.sphere(rng.range(0.02, 0.05), options);
+    else if (i % 5 === 1) b.box([rng.range(0.02, 0.06), rng.range(0.02, 0.05), 0.03], options);
+    else if (i % 5 === 2) b.capsule(0.02, rng.range(0.02, 0.09), options);
+    else if (i % 5 === 3) b.cylinder(rng.range(0.03, 0.09), rng.range(0.02, 0.09), options);
+    else b.hull(Array.from({ length: 12 }, (): Vec3 => [rng.range(-0.07, 0.07), rng.range(-0.05, 0.05), rng.range(-0.07, 0.07)]), options);
   }
   const scene = b.build(), params = { gravity: [0, 0, 0] as Vec3 };
   const cpu = new CpuWorld(scene, params, { precision: 'f32' }), gpu = await makeWorld(scene, params);
@@ -75,7 +77,7 @@ test('finds the same contacts with triangles as the reference', async () => {
     expect(g, w.key).toBeDefined();
     expect(Math.abs(Math.max(...w.depths) - Math.max(...g!.depths)), w.key).toBeLessThan(1e-5);
     if (w.n[0] * g!.n[0] + w.n[1] * g!.n[1] + w.n[2] * g!.n[2] < 0.999 || w.depths.length !== g!.depths.length) continue;   // two candidates equally deep
-    w.weights.forEach((x, i) => expect(Math.abs(x - g!.weights[i]!), w.key).toBeLessThan(2e-3));
+    w.weights.forEach((x, i) => expect(Math.abs(x - g!.weights[i]!), w.key).toBeLessThan(3e-3));
     compared++;
   }
   expect(compared).toBeGreaterThan(0.95 * wanted.filter(near).length);

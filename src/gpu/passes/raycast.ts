@@ -46,20 +46,24 @@ export class Raycaster {
   private readonly slots: Slot[] = [];
   private readonly waiting: Waiting[] = [];
   private destroyed = false;
+  private withHulls: Kernel | null = null;
 
   private constructor(
     private readonly device: GPUDevice,
     private readonly buffers: WorldBuffers,
-    private readonly kernel: Kernel,
+    private readonly plain: Kernel,
     private readonly layout: GPUBindGroupLayout,
   ) {}
 
   static create(device: GPUDevice, buffers: WorldBuffers): Raycaster {
     const layout = computeLayout(device, 'raycast', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']);
-    return new Raycaster(device, buffers, kernel(device, { label: 'raycast', code: wgsl('raycast_query'), layouts: [layout] }), layout);
+    return new Raycaster(device, buffers, kernelOf(device, layout, false), layout);
   }
 
-  needs(): Kernel[] { return [this.kernel]; }
+  needs(): Kernel[] { return [this.wanted]; }
+
+  /** Hulls take a kernel of their own, compiled when there is the first. */
+  private get wanted(): Kernel { return this.buffers.holds.hulls ? (this.withHulls ??= kernelOf(this.device, this.layout, true)) : this.plain; }
 
   /** Records and submits its own command buffer, once needs() are compiled. The direction need not be normalised; a zero or non-finite ray hits nothing. */
   cast(origin: Vec3, direction: Vec3, options: CastOptions = {}): Promise<PickHit | null> {
@@ -101,7 +105,8 @@ export class Raycaster {
     this.device.queue.writeBuffer(slot.query, 0, request.words);
     const encoder = this.device.createCommandEncoder({ label: 'raycast' });
     const pass = encoder.beginComputePass({ label: 'raycast' });
-    pass.setPipeline(this.kernel.pipeline);
+    // A hull may have come since the caller made sure of needs(). This ray then passes through it.
+    pass.setPipeline((this.wanted.compiled ? this.wanted : this.plain).pipeline);
     pass.setBindGroup(0, slot.group);
     pass.dispatchWorkgroups(1);
     pass.end();
@@ -122,6 +127,9 @@ export class Raycaster {
     request.resolve(hit);
   }
 }
+
+const kernelOf = (device: GPUDevice, layout: GPUBindGroupLayout, hulls: boolean): Kernel =>
+  kernel(device, { label: hulls ? 'raycast.hulls' : 'raycast', code: `${wgsl('raycast_query')}\n#import "${hulls ? 'ray_hull' : 'ray_no_hull'}"\n`, late: hulls, layouts: [layout] });
 
 /** Mirrors struct Answer in raycast_query.wgsl. */
 function decode(bytes: ArrayBuffer): PickHit | null {

@@ -15,6 +15,8 @@
 @group(0) @binding(7) var<storage, read_write> mesh: array<u32>;
 @group(0) @binding(8) var<storage, read_write> counters: array<atomic<u32>, 16>;
 
+/// Where the vertex of a solid surface lies on the flat sheet, metres. It is a sphere, so the words for hulls are free (src/gpu/layout.ts).
+fn restOf(collider: u32) -> vec2f { return vec2f(bitcast<f32>(colliders[collider].hull), bitcast<f32>(colliders[collider].sizes)); }
 fn isBroken(spring: u32) -> bool { return spring != NONE && (springs[spring].flags & SF_BROKEN) != 0u; }
 /// Where a body goes in this step if nothing stops it, of which the pass for the margins has made a note.
 fn step_(body: u32) -> vec3f { return bodies[body].yp.xyz; }
@@ -78,7 +80,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (wanted && family != 0u && colliders[j].family == family) {
         wanted = touchesSelf && (bodies[body].flags & BF_PARTICLE) != 0u;
         if (wanted) {
-          let rest = colliders[j].rest;
+          let rest = restOf(j);
           let thickness = radius + colliders[j].lp.w;
           let away = min(distance(rest, restA), min(distance(rest, restB), distance(rest, restC)));
           let own = step_(body);

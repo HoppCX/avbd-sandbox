@@ -22,6 +22,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | --- | --- |
 | `src/scene/types.ts` | Scene contract, solver parameters |
 | `src/scene/builder.ts`, `src/scene/scenes/*`, `src/scene/catalog.ts` | Authoring helpers, scenes, registry |
+| `src/math/voronoi.ts`, `src/scene/fracture.ts` | Cutting solids and shells into Voronoi cells, and gluing the pieces together with welds that break |
 | `src/scene/serial*.ts`, `src/app/{worlds,shelf,building}.ts` | Saved worlds, the shelf of a visitor, placing pieces: docs/WORLDS.md |
 | `src/cpu/*` | f64 reference AVBD / VBD, plus XPBD and sequential-impulse baselines for the paper comparisons |
 | `src/gpu/{request,device,compile,kernel,shader,layout,buffers}.ts` | GPU plumbing |
@@ -255,7 +256,7 @@ A capsule over a box face gets a contact at both ends at any tilt, so that one t
 ### Surfaces
 
 Cloth and the skins of soft bodies are made of particles, whose spheres alone would let through whatever is smaller than a cell. A surface with
-`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/{mesh_pairs,narrow-mesh}.wgsl`). The particles
+`SurfaceDesc.solid` collides with its triangles (`src/scene/mesh.ts`, `src/cpu/triangle.ts`, `passes/mesh.ts`, `wgsl/late/{mesh_pairs,narrow-mesh*}.wgsl`). The particles
 are then as thick as the cloth, a few millimetres, and their own spheres only touch planes.
 
 - **A contact on a triangle** is an ordinary contact whose point on side B moves with three particles: pB - pB^t = sum_i w_i (x_i - x_i^t). Particle i takes the
@@ -264,12 +265,15 @@ are then as thick as the cloth, a few millimetres, and their own spheres only to
 - **Pairs.** The triangles are not in the tree. Each walks down the tree of the colliders with its box, one dispatch per substep.
 - **Contacts** are the corners of a box over the face, the corners of the triangle against the box, edges against edges, and the end points and axis of a round shape.
   An edge or corner belongs to several triangles; the first that is not torn answers for it.
+- **Cylinders and hulls** touch cloth through one function, how far a point is outside of them along the normal of the face it is furthest beyond. It is convex, so its lowest value
+  along an edge of a triangle, where the edge touches, takes a few cuts of the tangents at its two ends. The direction there is the one between their two normals
+  that is square to the edge. The kernel that knows them (`narrow-mesh-convex`) takes the place of `narrow-mesh-plain` in worlds that have both.
 - **Sides.** The skin of a soft body has an outside. A cloth keeps a body on the side on which it was in the last step, or else on that of its centre, and a contact that
   held a step ago is kept somewhat deeper than the body is thick. So a body that outruns the force building up against it is brought back.
 - **Unit of stiffness.** S from the masses alone is that of a vertex of a gram, while whoever pushes it pulls at threads of thousands of N/m. Contacts with other
   bodies therefore add 0.3 of the stiffness of the threads. Then 14 kg at 40 m/s do not go through a sheet of 0.6 kg with 10 iterations (docs/NUMERICS.md, "Cloth").
 - **Folds** stay apart, by a third of a cell at least (`ownGap`), through the contacts of the vertices of a cloth with its own triangles (`self`), except within 1.5 cells or thicknesses on the flat sheet, which is what
-  `Collider.rest` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
+  `restOf()` in `mesh_pairs.wgsl` is for. The parts of a cloth look ahead for each other only as far as they move relative to each other.
 
 Kernels that read contacts are compiled with MESH = false in worlds without such surfaces, and `MeshPass` does not exist there.
 
@@ -440,12 +444,41 @@ nodes are, and in four ticks few bodies get further than their own size.
 The table that finds last step's manifold of a pair is as large as the number of manifolds needs, not as large as its buffer: word 0 holds the mask,
 two to four slots per manifold follow (`manifold-hash.wgsl`).
 
-Planes are not in the tree. Every collider is tested against every plane in the narrowphase.
+Planes are not in the tree. Every collider is tested against every plane in the narrowphase. The box of a hull is that of the box around it in its own frame.
+
+### Hulls
+
+A collider has no room for a hull. Its `hull` and `sizes` lead to a record of corners, planes, edges and triangles (`packHull` in `src/math/hull.ts`, read
+through `hull.wgsl`). The records lie behind the colliders in their buffer, since kernels that read colliders have no binding left, and once more in
+`RenderWorld.hulls`. Every different hull has one (`HullTable`), those of the scene first. Behind them is half a megabyte for bodies made at run time. When it is used
+up, `GpuWorld.keepHull` moves the records of all spawned bodies that are there together and tells their colliders and visuals, so **the place of a hull may
+change between two frames**. If that does not suffice, the oldest bodies with hulls go, as they do when all slots are taken. The history keeps descriptions, not
+records: whoever comes back with an earlier moment gets a record anew (`enlist`).
+
+`raycast.wgsl` leaves `rayHull` to its importer: `ray_hull` with the records at hand, `ray_no_hull` without. Picking has a kernel of its own for worlds with hulls,
+compiled with the first of them (`WorldBuffers.holds`).
 
 Pairs (i, j), i < j, are emitted when the AABBs overlap, at least one body is dynamic, bodies differ, families differ or are zero, and
 group/mask agree both ways, and the bodies are not in each other's exclusion list (the exclusion CSR in the adjacency buffer: every joint
 without `collide`, as long as it holds). The CPU builds these lists from all joints and the GPU, which alone knows what is broken, strikes entries
 out (`exclusions.wgsl`). The narrowphase receives only pairs worth testing.
+
+## Cylinders and hulls
+
+`src/cpu/convex.ts` and, in the same order, `wgsl/late/convex.wgsl` with four kernels: `narrow-hull` (hull against hull and box), `narrow-cylinder` (against
+box, hull, cylinder), `narrow-round-convex` (ball and capsule against both) and `narrow-convex-plane`. They read the list of pairs that are not box against
+box, like `narrow-round`, and return at once from pairs of others. None of them is compiled or dispatched before the first collider that needs it is
+in the world (`WorldBuffers.holds`).
+
+- **Normal.** For every pair of features that can meet there is one candidate direction: a face, two edges whose arcs cross on the sphere of normals, the side
+  of a cylinder and an edge or corner, its rim and an edge, two rims. Every candidate is measured on the whole shapes and the one with the largest separation wins,
+  after a small handicap for all that are not faces, so that a direction that is a little off costs a little accuracy and never lets anything through.
+- **Points.** What supports the shapes along the normal is a polygon, a disc, a line or a point. Polygons are clipped as those of boxes are. A cylinder that lies
+  touches along a line, at its true radius, so it rolls like a capsule. A cap stands on four points that are fixed in it, a quarter turn apart; when it is tilted by more
+  than half a millimetre across, the lowest point of the rim replaces the nearest of them, so that a coin rolls around its rim and does not wobble like a square.
+- **Hulls** have up to 32 corners, in a frame at their centre of mass along their principal axes (`placedHull` in `src/math/hull.ts`). Corners, faces, edges and triangles are a
+  record of about 2 kB. The records lie behind the colliders in the same buffer, because the kernels have no binding left, and once more in a buffer for the
+  renderer. Equal hulls share one record.
 
 ## Pipelines
 
@@ -461,6 +494,8 @@ of the urgent line. The order in which things are asked for is therefore the ord
 Whoever encodes asks `areCompiled(needs())` first. What is missing is asked for and either left out for now (a mark, bloom, a measurement) or done later in
 the order of the calls (`GpuWorld.edit`, a pick, a field); time stands still while a kernel of the tick itself is missing. `create()` of both classes
 waits for everything, for tests and tools. The traced lighting is compiled, and its code fetched, only when it is turned on.
+The shaders in `src/gpu/wgsl/late`, for hulls, cylinders, cloth and wind, are a file of their own too. A kernel that is `late` fetches it before it is compiled, and
+every world does once it runs, so that they are there when somebody sets down a gem without a line.
 
 ## From click to scene
 
@@ -491,7 +526,14 @@ Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn
 ## Render data
 
 `VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
-Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube).
+Shapes 0-4 and 7 as SHAPE_*, 5 torus, NONE hidden (6 is a coil spring, which only the renderer knows). dims: box half extents; sphere (r); capsule and cylinder
+(r, halfLength); torus (R, tube); hull (4 times the place of its record in `RenderWorld.hulls`, in vec4f, + a class by its number of triangles; bounding radius; 1,
+which the arrival of a scene scales).
+
+Hulls have pipelines of their own (`wgsl/instance_hull.wgsl`, `hull_lit.wgsl`), whose vertex shader pulls triangles from the record: one indirect draw per view for
+each of three classes, up to 12, 28 and 60 triangles. The fragment shader rounds the edges a little, for which every triangle in the record names the faces
+beyond its sides. These pipelines, and the rays that know hulls, are made when `RenderWorld.hulls` is first there, and until they are compiled the
+picture does without hulls. Worlds that never have any pay for neither.
 
 `Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, `sheer: f32` (0.42 unless the scene says otherwise).
 
@@ -646,7 +688,7 @@ shows keys or sticks beside the dock, `src/ui/DrivePad.tsx` puts a round pad or 
 
 - Rays meet what is drawn, where it is drawn. Every visual, spring and surface triangle gets a 48 B record per frame at its interpolated pose.
   From the broadphase the renderer takes only the order of the leaves; it refits boxes of its own over the records. Whatever has no collider of
-  its shape (cylinders, tori, decoration, springs, cloth, skins) goes to a second, smaller tree, sorted every 40 frames and refitted every frame.
+  its shape (tori, decoration, springs, cloth, skins, a cylinder that collides as a ball) goes to a second, smaller tree, sorted every 40 frames and refitted every frame.
 - A pixel's sun ray points to a random place on the sun's disc. A sky ray is cosine-distributed with a uniformly random length up to `skyReach`,
   so the chance that an occluder at distance t counts falls linearly from 1 to 0. The ground plane is intersected analytically.
 - Averages follow the surface (record now, record then), not the screen, and are as long as the light allows: every box carries how far its content

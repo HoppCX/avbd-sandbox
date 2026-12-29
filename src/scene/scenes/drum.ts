@@ -5,6 +5,7 @@ import type { SceneDef, SceneOption, Vec3 } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
+import { placedHull } from '../../math/hull.ts';
 import { countOption, floor, paint, paints, present, read } from './common.ts';
 
 const COUNT = countOption('count', 'Bodies', 50, 4000, 320);
@@ -19,7 +20,7 @@ export const drum: SceneDef = {
   id: 'drum',
   title: 'Tumbling drum',
   category: 'machines',
-  caption: 'A turning drum with four paddles keeps a few hundred boxes, balls and capsules in constant motion.',
+  caption: 'A turning drum with four paddles keeps a few hundred boxes, balls, barrels, gems and rocks in constant motion.',
   hint: 'Turn it faster until the load sticks to the wall. That takes about 20 turns per minute.',
   options: [COUNT, SPEED],
   build(options) {
@@ -84,6 +85,18 @@ export const drum: SceneDef = {
     const cell = Math.min(0.3, Math.cbrt(9 / count));
     const columns = Math.floor((2 * limit) / cell);
     const layers = Math.floor((2 * DEPTH - 0.06) / cell);
+    const cut = (points: Vec3[]): Part['shape'] => placedHull(points.map((p) => v3.scale(p, cell * 0.44))).shape;
+    const around = (sides: number, radius: number, y: number, turn = 0): Vec3[] =>
+      Array.from({ length: sides }, (_, i) => { const a = ((i + turn) * 2 * Math.PI) / sides; return [radius * Math.cos(a), y, radius * Math.sin(a)]; });
+    const gem = cut([...around(6, 0.6, 0.62, 0.5), ...around(6, 1, 0.2), [0, -0.85, 0]]);
+    // Points all over a sphere that has been pressed flat a little, each kind of rock in its own way.
+    const rocks = Array.from({ length: 5 }, () => {
+      const flat: Vec3 = [1, rng.range(0.65, 0.85), rng.range(0.75, 1)];
+      return cut(Array.from({ length: 14 }, (_, i): Vec3 => {
+        const y = 1 - (2 * i + 1) / 14, level = Math.sqrt(1 - y * y), a = 2.4 * i + rng.range(-0.3, 0.3), far = rng.range(0.85, 1);
+        return [flat[0] * far * level * Math.cos(a), flat[1] * far * y, flat[2] * far * level * Math.sin(a)];
+      }));
+    });
     let placed = 0;
     for (let row = 0; row < columns && placed < count; row++) {
       for (let i = 0; i < columns && placed < count; i++) {
@@ -94,10 +107,12 @@ export const drum: SceneDef = {
           if (Math.hypot(Math.abs(x) + cell / 2, Math.abs(y) + cell / 2) > limit) continue;
           const size = cell * 0.44;
           const options = { at: [x, CENTRE + y, z] as [number, number, number], density: 500, friction: 0.6, material: rng.pick(mats) };
-          const kind = rng.int(3);
+          const kind = rng.int(6);
           if (kind === 0) b.box([size * 0.95, size * 0.8, size * 0.8], options);
           else if (kind === 1) b.sphere(size, options);
-          else b.capsule(size * 0.6, size * 0.4, options);
+          else if (kind === 2) b.capsule(size * 0.6, size * 0.4, options);
+          else if (kind === 3) b.cylinder(size * 0.75, size * 0.65, options);
+          else b.compound([{ shape: kind === 4 ? gem : rng.pick(rocks) }], options);
           placed++;
         }
       }

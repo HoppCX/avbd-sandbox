@@ -20,6 +20,7 @@ const reach = (s: VisualShape, axis: Vec3): number => {
     case 'box': return Math.abs(axis[0]) * s.half[0] + Math.abs(axis[1]) * s.half[1] + Math.abs(axis[2]) * s.half[2];
     case 'sphere': return s.radius;
     case 'capsule': case 'cylinder': return s.radius + Math.abs(axis[1]) * s.halfLength;
+    case 'hull': return s.points.reduce((most, p) => Math.max(most, v3.dot(p, axis)), 0);
     case 'torus': return s.radius + s.tube;
     case 'plane': return Infinity;
   }

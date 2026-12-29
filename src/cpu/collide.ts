@@ -1,4 +1,4 @@
-// Contact generation for boxes, spheres, capsules and planes.
+// Contact generation for boxes, spheres, capsules and planes. Cylinders and hulls: convex.ts.
 //
 // Convention (Eq. 15): the normal n points from A towards B and depth = n . (pA - pB), so depth > 0 means penetration.
 // pA and pB are world-space witness points on the two surfaces. Contacts are also reported for gaps up to `margin`
@@ -7,76 +7,16 @@
 // Feature ids name the geometric features that meet (vertex, clipped edge, edge pair). They stay the same while two
 // shapes rest on or slide over each other, so the solver can match contacts between steps for warm starting.
 
-export const SOLID_BOX = 0;
-export const SOLID_SPHERE = 1;
-export const SOLID_CAPSULE = 2;
-/** Half space y <= 0 of its own frame. */
-export const SOLID_PLANE = 3;
-export type SolidKind = typeof SOLID_BOX | typeof SOLID_SPHERE | typeof SOLID_CAPSULE | typeof SOLID_PLANE;
+import { collideConvex } from './convex.ts';
+import { ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_CYLINDER, SOLID_PLANE, type Solid } from './solid.ts';
 
-/** A collision shape placed in the world. */
-export interface Solid {
-  kind: SolidKind;
-  /** World position of the shape's centre. */
-  p: Float64Array;
-  /** World rotation, row-major; column i is local axis i. */
-  R: Float64Array;
-  /** Box half extents; for a capsule, half[1] is the half length of its core segment (local Y). */
-  half: Float64Array;
-  /** Sphere and capsule radius. */
-  radius: number;
-}
-
-export const MAX_CONTACTS = 4;
-
-export class ContactSet {
-  count = 0;
-  /** Gap between the shapes along n, negative if they overlap. Known even if no contact point is left after clipping; Infinity beyond the margin. */
-  gap = Infinity;
-  readonly n = new Float64Array(3);
-  readonly pA = new Float64Array(3 * MAX_CONTACTS);
-  readonly pB = new Float64Array(3 * MAX_CONTACTS);
-  readonly depth = new Float64Array(MAX_CONTACTS);
-  readonly feature = new Uint32Array(MAX_CONTACTS);
-
-  setNormal(x: number, y: number, z: number): void {
-    this.n[0] = x;
-    this.n[1] = y;
-    this.n[2] = z;
-  }
-
-  add(ax: number, ay: number, az: number, bx: number, by: number, bz: number, feature: number): void {
-    const i = this.count++;
-    const o = 3 * i;
-    const { n, pA, pB } = this;
-    pA[o] = ax;
-    pA[o + 1] = ay;
-    pA[o + 2] = az;
-    pB[o] = bx;
-    pB[o + 1] = by;
-    pB[o + 2] = bz;
-    this.depth[i] = n[0] * (ax - bx) + n[1] * (ay - by) + n[2] * (az - bz);
-    this.feature[i] = feature;
-  }
-
-  /** Exchanges the roles of A and B. */
-  flip(): void {
-    const { n, pA, pB } = this;
-    n[0] = -n[0];
-    n[1] = -n[1];
-    n[2] = -n[2];
-    for (let i = 0; i < 3 * this.count; i++) {
-      const t = pA[i];
-      pA[i] = pB[i];
-      pB[i] = t;
-    }
-  }
-}
+export * from './solid.ts';
 
 /** Fills `out` with up to four contacts between a and b. Returns the number of contacts. */
 export function collide(a: Solid, b: Solid, margin: number, out: ContactSet): number {
   out.count = 0;
   out.gap = Infinity;
+  if (a.kind >= SOLID_CYLINDER || b.kind >= SOLID_CYLINDER) return collideConvex(a, b, margin, out);
   // Each routine below handles one order of the pair; the other order is the same contact with A and B exchanged.
   if (a.kind === SOLID_PLANE) {
     if (b.kind !== SOLID_PLANE) {

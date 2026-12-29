@@ -80,7 +80,7 @@ export const ownGap = (thickness: number, cell: number): number => Math.max(thic
 
 /**
  * Of all the triangles around a corner that are not torn, the first one answers for contacts there. Walks around the corner both ways, from edge to edge,
- * through torn ones as well. The mirror of ownsCorner in wgsl/narrow-mesh.wgsl.
+ * through torn ones as well. The mirror of ownsCorner in wgsl/late/narrow-mesh.wgsl.
  */
 export function ownsCorner(m: SolidTriangles, torn: Uint8Array, t: number, k: number): boolean {
   const body = m.corners[3 * t + k]!;

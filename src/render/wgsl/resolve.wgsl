@@ -52,6 +52,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     case SHAPE_CAPSULE: { out.bound = dims.x + dims.y; }
     case MESH_CYLINDER: { out.bound = length(dims.xy); }
     case MESH_TORUS: { out.bound = dims.x + dims.y; }
+    // Where its record lies does not grow with it.
+    case SHAPE_HULL: { out.bound = dims.y; out.dims.x = v.dims.x; }
     default: {
       // A plane. The level ground is drawn by ground.wgsl; any other plane becomes a thin, wide slab just below its surface.
       let n = qrot(out.q, vec3f(0.0, 1.0, 0.0));
