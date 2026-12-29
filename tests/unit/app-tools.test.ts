@@ -83,10 +83,11 @@ describe('a stroke', () => {
     expect(v3.distance(start.point, end.point)).toBeLessThan(10);
   });
 
-  it('leaves the ground to the camera', async () => {
-    const { tools, world } = setup('grab', { ...HIT, dynamic: false });
+  it('leaves the ground to the camera, and the past alone while it does', async () => {
+    const { tools, world, act } = setup('grab', { ...HIT, dynamic: false });
     expect(await tools.begin(500, 350)).toBe(false);
     expect(world.grab).not.toHaveBeenCalled();
+    expect(act).not.toHaveBeenCalled();
     expect(tools.takeBack()).toBeUndefined();
   });
 
@@ -184,13 +185,14 @@ describe('the knife', () => {
   });
 
   it('does nothing on a click, or when it is called off', async () => {
-    const { tools, world } = setup('cut');
+    const { tools, world, act } = setup('cut');
     await tools.begin(300, 350);
     tools.end();
     await tools.begin(300, 350);
     tools.move(600, 350);
     tools.cancel();
     expect(world.cut).not.toHaveBeenCalled();
+    expect(act).not.toHaveBeenCalled();
     expect(tools.takeBack()).toBeUndefined();
   });
 });

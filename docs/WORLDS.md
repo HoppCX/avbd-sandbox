@@ -73,7 +73,8 @@ The kinds of joints and springs hold everything but the two bodies and, for spri
 ## Reading what strangers send
 
 Every number is checked for its range when it is read, NaN and infinity fail that check, every index has to exist, and a list may not claim more entries than
-there are bytes left. Unpacking stops at 128 MB and `MOST` limits the counts. Whatever is wrong becomes a `WorldFormatError` with a sentence for the reader.
+there are bytes left. Unpacking stops at 128 MB and `MOST` limits the counts, that of planes to what one uniform
+buffer holds. Whatever is wrong becomes a `WorldFormatError` with a sentence for the reader.
 The tests alter bytes at random: the result is either refused or passes `validateScene`.
 
 Writing and reading go in slices of a few milliseconds, so a running simulation keeps its frames.

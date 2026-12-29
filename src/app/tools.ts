@@ -171,7 +171,10 @@ export class Tools {
   /** Pieces go where the pointer is and not in steps. */
   private free = false;
 
-  /** `act` is called before every stroke: whoever acts on a moment of the past makes it the present. */
+  /**
+   * `act` is called before a tool changes the world: whoever acts on a moment of the past makes it the present. A stroke that finds nothing to work on
+   * only turns the camera, and must leave the past, or a replay that is being filmed, as it is.
+   */
   constructor(
     private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null, private readonly act: () => void = () => {},
     /** Something has been built: a body or a link was made or taken away. */
@@ -208,7 +211,6 @@ export class Tools {
       this.early.push({ x, y });
       return true;
     }
-    this.act();
     const ray = this.camera.ray(x, y), { seen } = this;
     const stroke: Stroke = {
       tool, x, y, finger: finger ? { x, y } : null, ray, from: { x, y, ray }, held: 0, nextPour: POUR_AFTER, start: null, hit: seen?.hit ?? null, hitRay: null, picking: false, ended: false, cancelled: false,
@@ -383,8 +385,9 @@ export class Tools {
     if (count > 0) this.state.notice.value = { text: count === 1 ? 'One link cut.' : `${count.toLocaleString('en')} links cut.`, tone: 'info' };
   }
 
-  /** Called whenever a tool takes effect. */
+  /** Called before every change to the world. */
   private remember(world: SimWorld): void {
+    this.act();
     const { used, tool } = this.state;
     if (!used.peek().has(tool.peek())) used.value = new Set([...used.peek(), tool.peek()]);
     if (!world.past) return;

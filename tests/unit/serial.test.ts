@@ -1,3 +1,4 @@
+import { COLLIDER_WORDS } from '../../src/gpu/layout.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCENES, defaultOptions } from '../../src/scene/catalog.ts';
 import { validateScene } from '../../src/scene/builder.ts';
@@ -167,6 +168,16 @@ describe('a file from a stranger', () => {
     wrapped.set(bomb, 5);
     expect(wrapped.length).toBeLessThan(200_000);
     expect(await message(wrapped)).toMatch(/too large/);
+  });
+
+  it('has no more planes than fit into a uniform buffer', () => {
+    const world = (planes: number): Uint8Array => {
+      const scene = build('stack'), ground = scene.colliders.find((c) => c.shape.type === 'plane')!, rest = scene.colliders.filter((c) => c !== ground);
+      return run(writeWorld(wrap({ ...scene, colliders: [...rest, ...Array.from({ length: planes }, () => ground)] })));
+    };
+    expect(run(readWorld(world(MOST.planes))).scene.colliders.length).toBeGreaterThan(MOST.planes);
+    expect(() => run(readWorld(world(MOST.planes + 1)))).toThrow(WorldFormatError);
+    expect(MOST.planes * COLLIDER_WORDS * 4).toBeLessThanOrEqual(65_536);
   });
 
   it('is either refused or sound, whatever its bytes are', () => {

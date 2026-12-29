@@ -212,7 +212,12 @@ export class Roster {
     });
   }
 
-  /** Which links are broken is not part of it: LinkMasses asks the GPU again. */
+  /** The world has gone back to an earlier moment. Which links are broken there is not part of a state: LinkMasses asks the GPU again. */
+  forgetBroken(): void {
+    const { joints, springs } = this.freed;
+    this.masses.forget(joints.map((f) => f.index), springs.map((f) => f.index));
+  }
+
   restore(state: RosterState): void {
     if (state === this.latest) return;
     const { scene } = this;
@@ -229,7 +234,7 @@ export class Roster {
     refill(this.made.springs, state.madeSprings);
     this.freed = { joints: [...state.freeJoints], springs: [...state.freeSprings] };
     this.torn_ = state.torn;
-    this.masses.forget(state.freeJoints.map((f) => f.index), state.freeSprings.map((f) => f.index));
+    this.forgetBroken();
     this.latest = state;
   }
 }

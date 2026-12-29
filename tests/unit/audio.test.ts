@@ -100,6 +100,15 @@ describe('the synthesiser', () => {
     expect(Math.sqrt(high / all)).toBeLessThan(0.02);
   });
 
+  it('outlives a number that is none', () => {
+    const { left } = play(1, once((s) => {
+      for (const odd of [{ size: NaN }, { pan: NaN }, { hardness: Infinity }, { rate: NaN }, { delay: NaN }, { seed: NaN }]) s.strike(strike('metal', 0.3, odd));
+      s.strike(strike('stone', 0.3));
+    }));
+    expect(left.every(Number.isFinite)).toBe(true);
+    expect(peak(left)).toBeGreaterThan(0.01);
+  });
+
   it('is silent when nothing happens, and when it is turned down', () => {
     expect(peak(play(0.5, () => {}).left)).toBe(0);
     const { left } = play(1, (s, t) => { if (t > 0.5) s.setVolume(0); s.strike(strike('stone', 0.3)); });

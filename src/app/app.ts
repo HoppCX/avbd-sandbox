@@ -678,7 +678,7 @@ export class App {
         // Asked for first, compiled first: the picture does not wait for the solver.
         const drawable = renderer.prepare(request.rival ? { ...state.view.value, lighting: 'raster' } : state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
         drawable.catch(() => {}); // heard below
-        const single = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
+        const single = await this.createWorld(gpu, scene, { ...plate, ...request.overrides }, stale);
         world = request.rival ? await this.sides.pair(gpu, this.engine!, renderer, single, request.rival) : single;
         if (world === single) request = { ...request, rival: null };
         await drawable;
@@ -689,6 +689,8 @@ export class App {
       console.error(e);
       state.loading.value = null;
       state.coming.value = null;
+      // A slider that asked for too much goes back to what is there.
+      if (this.request) state.options.value = this.request.options;
       state.notice.value = { text: e instanceof Error ? e.message : 'The scene could not be loaded.', tone: 'warning' };
       return;
     }
@@ -885,13 +887,13 @@ export class App {
     return this.suit(request);
   }
 
-  private async createWorld(gpu: GpuContext, scene: SceneDesc, params: SolverParams): Promise<GpuWorld> {
+  private async createWorld(gpu: GpuContext, scene: SceneDesc, params: SolverParams, stale: () => boolean): Promise<GpuWorld> {
     const { GpuWorld } = this.engine!;
     try {
       return await GpuWorld.open(gpu, scene, params);
     } catch (e) {
-      // Two large scenes may not fit side by side.
-      if (!this.world) throw e;
+      // Two large scenes may not fit side by side. Somebody who has been overtaken must not take away what is on show by now.
+      if (!this.world || stale()) throw e;
       this.tools.clear();
       this.renderer?.setWorld(null);
       this.world.destroy();
@@ -1175,8 +1177,8 @@ export class App {
     if (this.recorder.seconds !== null) return;
     const started = this.clock.replay(REPLAY, () => this.recorder.stop());
     if (!started) return say('Nothing has happened yet that could be filmed.');
-    if (this.film('replay', say)) return;
-    this.clock.settle();
+    // Without a film the world stays in the present.
+    if (!this.film('replay', say)) this.clock.finish();
   }
 
   /** Starts to record. Reports by itself what becomes of it. */
@@ -1280,6 +1282,7 @@ export class App {
         const { world } = this;
         this.finishReveal();
         if (this.solvable) {
+          this.clock.halt();
           this.tick();
           this.loop.rebase();
         }
@@ -1310,8 +1313,10 @@ export class App {
           this.plotted = 0;
           state.history.clear();
         } else {
+          const { loads } = this;
           void this.worlds.keep().then(() => {
-            if (!this.request) return;
+            // Another scene may have been chosen while this one was being kept.
+            if (!this.request || loads !== this.loads) return;
             if (this.request.def.still) this.setClock(this.request.def);
             void this.load(this.request);
           });
@@ -1361,9 +1366,10 @@ export class App {
           state.playing.value = true;
           // What somebody has built on a plate of their own must not be lost by starting again. The card has to do twice as much, so what was chosen to
           // suit it is chosen again.
+          const { loads } = this;
           void this.worlds.keep().then(() => {
             const { request: now } = this;
-            if (now) return this.load({ ...now, rival, size: now.size === 'card' ? 'open' : now.size });
+            if (now && loads === this.loads) return this.load({ ...now, rival, size: now.size === 'card' ? 'open' : now.size });
           });
           return;
         }

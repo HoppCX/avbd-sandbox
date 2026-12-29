@@ -14,6 +14,11 @@ export interface HashState {
 }
 
 const FLAGS = ['stiffnessRescaling', 'postStabilize'] as const satisfies readonly (keyof SolverParams)[];
+/** Metres: how far from the middle a link may look at, and from how far away. The wheel goes no further either. */
+const MOST_REMOTE = 10_000;
+const DISTANCES = [0.25, 2000] as const;
+
+const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
 const short = (x: number): string => String(Number(x.toPrecision(5)));
 
 /** Words are written out, w.word=HAPPY-2027: nobody would click on a number. Blanks and hearts need signs that survive in an address. */
@@ -47,7 +52,9 @@ export function decodeHash(hash: string): HashState {
     else if (key.startsWith('o.') && finite) out.options[key.slice(2)] = values[0]!;
     else if (key.startsWith('w.')) out.options[key.slice(2)] = linkToWord(text);
     else if (key === 'c' && finite && values.length === 6 && values[3]! > 0) {
-      out.camera = { target: values.slice(0, 3) as Vec3, distance: values[3]!, yaw: values[4]!, pitch: values[5]! };
+      out.camera = {
+        target: values.slice(0, 3).map((x) => clamp(x, -MOST_REMOTE, MOST_REMOTE)) as Vec3, distance: clamp(values[3]!, ...DISTANCES), yaw: values[4]! % (2 * Math.PI), pitch: clamp(values[5]!, -1.5, 1.54),
+      };
     } else if (key.startsWith('p.')) readParam(out.params, key.slice(2), text, finite ? values : []);
     else if (key === 'at' && finite) at = Math.min(1, Math.max(0, values[0]!));
     else if (key === 'vs') {
@@ -72,13 +79,13 @@ function readRival(text: string): Rival | null {
 
 function readParam(params: Partial<SolverParams>, name: string, text: string, values: number[]): void {
   if (name === 'method' && (text === 'avbd' || text === 'vbd')) params.method = text;
-  else if (name === 'gravity' && values.length === 3) params.gravity = values.map((g) => Math.min(MOST_GRAVITY, Math.max(-MOST_GRAVITY, g))) as Vec3;
+  else if (name === 'gravity' && values.length === 3) params.gravity = values.map((g) => clamp(g, -MOST_GRAVITY, MOST_GRAVITY)) as Vec3;
   else for (const key of FLAGS) if (key === name && (text === '0' || text === '1')) params[key] = text === '1';
   for (const key of Object.keys(PARAM_LIMITS) as (keyof typeof PARAM_LIMITS)[]) {
     if (key !== name || values.length !== 1) continue;
     const [lo, hi] = PARAM_LIMITS[key];
     if (values[0]! < 0) continue;
-    const x = Math.min(hi, Math.max(lo, values[0]!));
+    const x = clamp(values[0]!, lo, hi);
     params[key] = key === 'substeps' || key === 'iterations' ? Math.round(x) : x;
   }
 }

@@ -92,8 +92,8 @@ WebGPU is required; there is no fallback without it. The page *How it works* doe
 - Firefox 141 or later on Windows, 147 or later on Macs with Apple silicon (145 on macOS 26).
 - Linux: Chrome 144 or later with recent Intel graphics, 147 or later with NVIDIA under Wayland; otherwise `chrome://flags/#enable-unsafe-webgpu`.
 
-These are the versions in which the browsers ship WebGPU. The application has so far been run only in Chromium with a software renderer:
-real graphics cards, Firefox, Safari and touch devices are untested.
+These are the versions in which the browsers ship WebGPU. The application has so far been run only with software renderers, mostly in
+Chromium and briefly in Firefox on Linux: real graphics cards, Safari and touch devices are untested.
 
 ## Running it locally
 

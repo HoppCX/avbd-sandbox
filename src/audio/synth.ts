@@ -360,7 +360,8 @@ export class Synth {
 
   /** False if louder voices left no room for it. */
   strike(s: Strike): boolean {
-    if (!(s.gain > SILENCE)) return false;
+    // One number that is none would stay in the room for ever.
+    if (!(s.gain > SILENCE) || ![s.gain, s.size, s.pan, s.hardness, s.rate, s.delay, s.seed].every(Number.isFinite)) return false;
     let quietest: Voice | null = null, sounding = 0;
     for (const v of this.voices) {
       if (!v.alive) continue;

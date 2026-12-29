@@ -40,6 +40,12 @@ describe('links', () => {
     }
   });
 
+  it('look at nothing out of this world', () => {
+    const far = decodeHash('#c=1e300,-1e300,2,1e300,1e9,-7').camera!, near = decodeHash('#c=0,0,0,1e-300,0,0').camera!;
+    expect(Math.max(...far.target.map(Math.abs), far.distance, Math.abs(far.yaw))).toBeLessThanOrEqual(10_000);
+    expect([far.target[2], far.distance, near.distance]).toEqual([2, 2000, 0.25]);
+  });
+
   it('bring options to a value that their slider has', () => {
     const count = { id: 'n', label: '', min: 1, max: 40, step: 1, value: 5 }, size = { ...count, min: 0.5, max: 2, step: 0.1 };
     expect([20.5, -3, 1e9, 7].map((v) => snap(count, v))).toEqual([21, 1, 40, 7]);
