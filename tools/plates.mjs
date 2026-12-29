@@ -10,7 +10,7 @@ const DEFAULT_TICK = 90;
 const EXERCISE_TICK = 4;
 /** When to press the button, in ticks. */
 const MOMENTS = {
-  letters: 95, mangle: 250, suspension: 455, pile: 70, piles: 60, springs: 230, flag: 40, cards: 60, pendulum: 30, chains: 60, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 105,
+  letters: 95, mangle: 250, suspension: 455, pile: 70, piles: 60, springs: 230, flag: 210, table: 6, cards: 60, pendulum: 30, chains: 60, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 105,
   bridge: 60, jenga: 170, demolition: 100, siege: 178, amphora: 180, domino: 150, contraption: 1752, rover: 325, walker: 75, trebuchet: 185, drum: 150, tensegrity: 74, jelly: 80, trampoline: 70, curtain: 190,
   ragdolls: 85, avalanche: 150, stress: 60, 'lab-fig7': 245, 'lab-fig8': 300,
 };
