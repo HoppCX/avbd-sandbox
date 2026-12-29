@@ -32,6 +32,7 @@ import { suspension } from './scenes/suspension.ts';
 import { mangle } from './scenes/mangle.ts';
 import { trampoline } from './scenes/trampoline.ts';
 import { curtain } from './scenes/curtain.ts';
+import { table } from './scenes/table.ts';
 import { ragdolls } from './scenes/ragdolls.ts';
 import { avalanche } from './scenes/avalanche.ts';
 import { stress } from './scenes/stress.ts';
@@ -42,7 +43,7 @@ export const SCENES: readonly SceneDef[] = [
   wall, clothrain, cards, pile, chainmail, pendulum, piles, flag, stack, friction, chains, springs,
   demolition, arch, jenga, bridge,
   rover, crane, trebuchet, ragdolls, drum, tensegrity,
-  curtain, jelly, trampoline,
+  curtain, table, jelly, trampoline,
   avalanche, stress,
   blank,
 ];
