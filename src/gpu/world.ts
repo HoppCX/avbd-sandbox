@@ -274,7 +274,10 @@ export class GpuWorld implements SimWorld {
     if (wanted() && !engine.impacts) {
       const pass = await ImpactPass.create(this.device, engine.buffers, this.matterWords);
       if (!wanted() || engine.impacts) pass.destroy();
-      else engine.impacts = pass;
+      else {
+        engine.impacts = pass;
+        pass.forget();
+      }
     } else if (!wanted() && engine.impacts) {
       engine.impacts.destroy();
       engine.impacts = null;

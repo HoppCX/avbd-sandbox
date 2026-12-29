@@ -37,10 +37,10 @@ export class ImpactPass {
     private readonly groups: { shared: GPUBindGroup; contacts: readonly [GPUBindGroup, GPUBindGroup]; links: GPUBindGroup },
     /** Impact[] of wgsl/impact.wgsl. */
     readonly list: GPUBuffer, private readonly keys: GPUBuffer,
-  ) {
-    // What gave way before anybody listened is old news.
-    device.queue.writeBuffer(buffers.breaks, 0, new Uint32Array(1));
-  }
+  ) {}
+
+  /** What gave way before anybody listened is old news. Not when it is made: the world may be gone by the time the kernels are compiled. */
+  forget(): void { this.device.queue.writeBuffer(this.buffers.breaks, 0, new Uint32Array(1)); }
 
   /** `matters` has a word per body: see the matters field in wgsl/impact.wgsl. */
   static async create(device: GPUDevice, buffers: WorldBuffers, matters: GPUBuffer): Promise<ImpactPass> {
