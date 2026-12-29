@@ -147,6 +147,8 @@ describe('the tour', () => {
   };
 
   it('goes from stop to stop by itself, each prepared before its turn, and ends with the scene in the hands of the visitor', async () => {
+    const heard: string[] = [];
+    state.subscribe((s) => void heard.push(s?.text ?? ''));
     tour.begin();
     await run(200, () => state.value!.mode === 'over');
     expect(state.value!.mode).toBe('over');
@@ -158,6 +160,7 @@ describe('the tour', () => {
     }
     expect(host.log.filter((l) => l === 'vbd' || l === 'avbd')).toEqual(['vbd', 'avbd']);
     expect(host.log).toContain('show pile 10000');
+    expect(heard.some((t) => t.startsWith('1,233 blocks'))).toBe(true);
     expect(host.panels && host.playing && tour.pace === null && tour.view === null).toBe(true);
   });
 

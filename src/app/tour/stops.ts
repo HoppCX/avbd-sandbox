@@ -9,7 +9,7 @@ import type { CameraDesc, SolverParams } from '../../scene/types.ts';
 export interface Relative { closer: number; turn: number; tilt?: number }
 
 export interface Beat {
-  /** The caption from here on. {bodies} becomes the number of moving bodies. */
+  /** The caption from here on. {blocks} becomes the number of moving bodies without the ball. */
   say?: string;
   /** Where the camera goes, and in how many seconds. Without it, the scene leads the camera. */
   view?: CameraDesc | Relative;
@@ -124,10 +124,10 @@ export const STOPS: readonly Stop[] = [
     options: { count: 10_000 },
     light: { count: 2500 },
     beats: [
-      { say: '{bodies} blocks, and nothing between them but contact and friction.', from: { closer: 1.5, turn: -0.35, tilt: -0.2 }, view: { closer: 1.35, turn: -0.2, tilt: -0.14 }, over: 5, pace: 0.12 },
+      { say: '{blocks} blocks, and nothing between them but contact and friction.', from: { closer: 1.35, turn: -0.35, tilt: -0.2 }, view: { closer: 1.2, turn: -0.2, tilt: -0.14 }, over: 5, pace: 0.12 },
       {
         say: 'Four passes over all of them for every sixtieth of a second, on your own graphics card. The paper does the same with 110,000.',
-        view: { closer: 1.1, turn: 0.15 }, over: 7, until: 260,
+        view: { closer: 1, turn: 0.15 }, over: 7, until: 260,
       },
       { say: 'Now you. Everything in this picture is real to the solver: pull a block out, throw a ball, or hold Z and turn back time.', seconds: 1 },
     ],
