@@ -23,6 +23,7 @@ This is an independent implementation written from the paper. It is not by the p
 - Solve a scene twice at once (`Y`): as it is on the left, with plain VBD or another setting on the right. Drag the divider across the picture,
   and whatever you throw at one side hits both.
 - Compare methods side by side in the Lab figures: AVBD, VBD, XPBD and sequential impulse on the same problem, with a plot of the error.
+- Hear it (`U`): every blow is synthesised from what struck what, how hard and how large. Silent until you ask.
 - Look inside: colour by solver colour, speed, load or constraint error, draw contacts, joints and the broadphase tree, read the time each
   pass of Algorithm 1 takes.
 - Switch between day and night (`N`) and between raster and ray-traced lighting, save a picture or record a film, and share a link that

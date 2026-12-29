@@ -32,6 +32,7 @@ import { RewindHint, browserStore, hintText } from './hint.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
+import { Marks } from './marks.ts';
 import type { Progress } from './progress.ts';
 import { Recorder, fileName, handOver } from './recorder.ts';
 import { Sizer, sizeOption } from './sizing.ts';
@@ -41,7 +42,7 @@ import { Stage, TOUR_HASH } from './tour/stage.ts';
 import { Referee, permitted, rivalHash, rivalInHash } from './referee.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
 import { SideBySide } from './side-by-side.ts';
-import { Tools, fitted } from './tools.ts';
+import { Tools, fitted, type Deed } from './tools.ts';
 import { TwinWorld } from './twin.ts';
 import { Worlds, passOn, worldInHash } from './worlds.ts';
 
@@ -110,6 +111,7 @@ export interface Request {
 
 export class App {
   readonly camera = new OrbitCamera();
+  private readonly marks = new Marks(() => reducedMotion.matches);
   readonly tools: Tools;
   readonly input: Input;
   readonly actions: AppActions;
@@ -207,6 +209,7 @@ export class App {
     this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built(), this.referee);
     // Before the input: while the tour leads, some keys are its own.
     this.stage = new Stage(this, canvas);
+    this.tools.onDeed = (deed) => this.answer(deed);
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
     this.worlds = new Worlds(state, {
       world: () => this.world,
@@ -704,6 +707,7 @@ export class App {
     old?.destroy();
     if (world.watchImpacts) world.onTick = (enc) => { if (this.dusty) this.renderer?.tick(enc); };
     this.sound.clear();
+    this.marks.clear();
     this.watchImpacts();
     this.tickCount = 0;
     this.seenTick = 0;
@@ -907,6 +911,14 @@ export class App {
     };
   }
 
+  /** What a tool does is seen and heard at once, whatever the world makes of it. */
+  private answer(deed: Deed): void {
+    const { kind, at, radius } = deed;
+    this.marks.add(deed);
+    this.sound.tool(kind, this.ear(), kind === 'throw' ? undefined : at);
+    if (this.dusty && (kind === 'blast' || kind === 'remove')) this.renderer?.raise({ kind: kind === 'blast' ? 'blast' : 'puff', at, radius });
+  }
+
   /** The figures of the Lab are diagrams, and nothing in a diagram raises dust. Nor between two worlds that somebody wants to compare. */
   private get dusty(): boolean { return this.lab === null && !(this.world instanceof TwinWorld) && this.state.view.peek().particles; }
 
@@ -939,6 +951,7 @@ export class App {
     this.ride(dt);
     this.camera.update(dt);
     this.tools.update(dt);
+    this.marks.draw(this.tools.gizmos, dt, this.tools.accent);
     const drawing = this.sketch ?? this.fading;
     if (drawing) this.drawSketch(drawing);
     state.ready.value = this.running;

@@ -521,8 +521,8 @@ as long as the hand is on it and a few seconds longer. `tests/machines.ts` drive
 
 ### Dust, chips and sparks
 
-`src/render/particles.ts`, `wgsl/particles*.wgsl`, fetched and compiled in the background. Rings of 4096 puffs of dust, 2048 chips and 1024 sparks, written by the GPU from the list of impacts, in the
-encoder of the tick itself (`SimWorld.onTick`, `Renderer.tick`).
+`src/render/particles.ts`, `wgsl/particles*.wgsl`, fetched and compiled in the background. Rings of 4096 puffs of dust, 2048 chips and 1024 sparks, written by
+the GPU from the list of impacts, in the encoder of the tick itself (`SimWorld.onTick`, `Renderer.tick`).
 
 - A particle is written once and never again. Where it is at any moment is a formula of how it set out: air drag and sinking for dust, parabolas with up
   to four bounces for chips and sparks. So slow motion, pausing and going back in time only need another moment (`FrameInput.moment`), and a frame reads
@@ -535,6 +535,10 @@ encoder of the tick itself (`SimWorld.onTick`, `Renderer.tick`).
   depth. Each puff counts by the way the view passes through its ball before it meets something solid, which leaves no edges.
 - While nothing has been thrown up for six seconds none of this runs. The heads of the rings come back a few frames late, so a first blow shows its dust after
   about 50 ms.
+- Off in the Lab, whose figures are diagrams, between two worlds in one picture, and at first for visitors who prefer less motion.
+
+The tools answer by themselves (`Tools.onDeed`, `App.answer`): a ring drawn on the surface for a third of a second (`src/app/marks.ts`, in real time, so also
+while the world stands still), a sound, and dust from a blast or from what is removed.
 
 ### Traced lighting
 
