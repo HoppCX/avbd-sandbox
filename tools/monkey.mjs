@@ -110,7 +110,7 @@ await withApp({ width: 1000, height: 620, renderScale: 0.5 }, async (open) => {
           await new Promise((r) => setTimeout(r, 50));
         }
       };
-      await until('the scene to load', () => app.world && !state.loading.value);
+      await until('the scene to run', () => app.running && !state.loading.value);
       if (wrong.length > 0) return wrong;
       const world = /** @type {any} */ (app.world);
       const states = world.run ? [world.client.poses] : Object.values(await world.readState());
