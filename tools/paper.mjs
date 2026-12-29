@@ -1,5 +1,6 @@
-// The application on a graphics card made of paper (fake-gpu.mjs): starts it in a headless browser that needs no WebGPU.
-import { chromium } from 'playwright';
+// The application on a graphics card made of paper (fake-gpu.mjs): starts it in a headless browser that needs no WebGPU. BROWSER=webkit or firefox
+// in the environment takes the engine of Safari or Firefox (`npx playwright install webkit firefox`), for everything but the pictures.
+import * as playwright from 'playwright';
 import { createServer } from 'vite';
 import { installFakeGpu, LEAST_LIMITS } from './fake-gpu.mjs';
 
@@ -10,7 +11,7 @@ import { installFakeGpu, LEAST_LIMITS } from './fake-gpu.mjs';
 export async function withPaperGpu({ width = 1280, height = 800, limits = {}, deviceScaleFactor = 1, touch = false }, run) {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent', clearScreen: false });
   await server.listen();
-  const browser = await chromium.launch();
+  const browser = await playwright[/** @type {'chromium'} */ (process.env.BROWSER ?? 'chromium')].launch();
   try {
     return await run(async (hash) => {
       const page = Object.assign(await browser.newPage({ viewport: { width, height }, deviceScaleFactor, hasTouch: touch, isMobile: touch }), { problems: /** @type {string[]} */ ([]) });

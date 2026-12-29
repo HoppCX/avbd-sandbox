@@ -512,7 +512,8 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
 - `npm run check:wgsl`: collects every shader the application creates, in all variants, and gives it to the compilers of the other browsers: naga
   (Firefox, `cargo install naga-cli`) and wgslc (Safari, a target of the WebKit sources that also builds on Linux). It needs no graphics card, as the
   application runs on one made of paper that offers the least a browser may and reports what goes beyond.
-- `npm run check:lost`: takes the graphics card away from the application in the ways that happen to visitors, on the same card made of paper.
+- `npm run check:lost`: takes the graphics card away from the application in the ways that happen to visitors, on the same card made of paper;
+  with `BROWSER=webkit` or `firefox` in the engines of Safari and Firefox.
 - `npm run check:phone`: uses the application on a phone, with touches and on the same card: what fingers do to the view and to sheets, and that everything is on
   the screen.
 - `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.
