@@ -13,6 +13,19 @@ export function present(buffers: WorldBuffers, kernels: Readonly<Record<'joints'
   return all.filter(([, count]) => count > 0);
 }
 
+/** Runs them. This happens in every iteration, so nothing is allocated for it. */
+export function dispatchLinks(pass: GPUComputePassEncoder, buffers: WorldBuffers, kernels: Readonly<Record<'joints' | 'springs' | 'tets', Kernel>>): void {
+  const { u } = buffers.paramWords;
+  const run = (links: Kernel, count: number): void => {
+    if (count === 0) return;
+    pass.setPipeline(links.pipeline);
+    pass.dispatchWorkgroups(Math.ceil(count / 64));
+  };
+  run(kernels.joints, u[PARAMS.jointCount]!);
+  run(kernels.springs, u[PARAMS.springCount]!);
+  run(kernels.tets, u[PARAMS.tetCount]!);
+}
+
 /** Algorithm 1, lines 3-6: inertial target, initial guess, warm start of every multiplier and stiffness, C*(x^t). */
 export class InitPass {
   private constructor(
@@ -57,9 +70,6 @@ export class InitPass {
     pass.setBindGroup(0, this.contactGroups[slot]);
     dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     pass.setBindGroup(0, this.linkGroup);
-    for (const [links, count] of present(this.buffers, this.kernels)) {
-      pass.setPipeline(links.pipeline);
-      pass.dispatchWorkgroups(Math.ceil(count / 64));
-    }
+    dispatchLinks(pass, this.buffers, this.kernels);
   }
 }

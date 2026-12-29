@@ -16,7 +16,7 @@ export interface Capacities {
   staticAdjacency: number;
   /** Power of four >= colliders. */
   bvhLeaves: number;
-  /** Power of two. */
+  /** Slots of the table of last step's manifolds, a power of two. */
   hash: number;
 }
 
@@ -136,8 +136,8 @@ export class WorldBuffers {
     this.counters = make('counters', CNT.COUNT);
     this.indirect = make('indirect', IA.COUNT * 4, S | GPUBufferUsage.INDIRECT);
     this.manifolds = [make('manifolds0', caps.manifolds * MANIFOLD_WORDS), make('manifolds1', caps.manifolds * MANIFOLD_WORDS)];
-    this.hash = make('hash', caps.hash);
-    this.adjacency = make('adjacency', 3 * (caps.bodies + 1) + caps.staticAdjacency + 2 * caps.manifolds + 2 * caps.joints);
+    this.hash = make('hash', 1 + caps.hash);
+    this.adjacency = make('adjacency', 3 * (caps.bodies + 1) + caps.staticAdjacency + 4 * caps.manifolds + 2 * caps.joints);
     this.colors = make('colors', caps.bodies * 2);
     this.order = make('order', 64 + caps.bodies);
     this.joints = make('joints', caps.joints * JOINT_WORDS);
@@ -178,7 +178,7 @@ export class WorldBuffers {
     u[PARAMS.adjStaticEntries] = caps.bodies + 1;
     u[PARAMS.adjContactOffsets] = caps.bodies + 1 + caps.staticAdjacency;
     u[PARAMS.adjContactEntries] = 2 * (caps.bodies + 1) + caps.staticAdjacency;
-    u[PARAMS.adjExcludeOffsets] = u[PARAMS.adjContactEntries]! + 2 * caps.manifolds;
+    u[PARAMS.adjExcludeOffsets] = u[PARAMS.adjContactEntries]! + 4 * caps.manifolds;
     u[PARAMS.adjExcludeEntries] = u[PARAMS.adjExcludeOffsets]! + caps.bodies + 1;
     u[PARAMS.grabBody] = NONE;
     packParams(this.paramWords, params);

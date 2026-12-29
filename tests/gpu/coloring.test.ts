@@ -28,7 +28,7 @@ function encodeColoring(rig: Rig): void {
   const enc = rig.device.createCommandEncoder();
   const pass = enc.beginComputePass();
   rig.solver.encodeAdjacency(pass, 0);
-  rig.solver.encodeColoring(pass, 0);
+  rig.solver.encodeColoring(pass);
   pass.end();
   rig.device.queue.submit([enc.finish()]);
 }
@@ -77,8 +77,13 @@ test('contact lists hold every manifold of every dynamic body once', async () =>
     const expected: number[][] = bodies.map(() => []);
     edges.slice(0, count).forEach(([a, b], m) => { for (const i of [a, b]) if (bodies[i]!.motion === 'dynamic') expected[i]!.push(m); });
     for (let i = 0; i < n; i++) {
-      const got = [...words.subarray(entries + words[offsets + i]!, entries + words[offsets + i + 1]!)].sort((x, y) => x - y);
-      expect(got).toEqual(expected[i]);
+      const got: number[] = [];
+      for (let e = words[offsets + i]!; e < words[offsets + i + 1]!; e++) {
+        const m = words[entries + 2 * e]!, [a, b] = edges[m]!;
+        got.push(m);
+        expect(words[entries + 2 * e + 1]).toBe(a === i ? b : a);
+      }
+      expect(got.sort((x, y) => x - y)).toEqual(expected[i]);
     }
   }
 });

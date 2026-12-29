@@ -1,4 +1,4 @@
-import type { WorldBuffers } from '../buffers.ts';
+import { nextPow2, type WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, kernel, type BindingKind, type Kernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
@@ -18,7 +18,7 @@ type Kernels = Record<'begin' | 'clear' | 'insert' | 'box' | 'round' | 'plane' |
  * Writes  manifolds[current], hash
  *         counters    CNT_PREV_MANIFOLDS takes over the CNT_MANIFOLDS left by the last call, so nobody else may reset that one.
  *                     Then CNT_MANIFOLDS (stored), CNT_CONTACTS, CNT_MANIFOLDS_DROPPED (did not fit) are counted afresh.
- *         indirect    IA_PAIRS_*, IA_PREV_MANIFOLDS, IA_MANIFOLDS, all for workgroups of 64
+ *         indirect    IA_PAIRS_*, IA_PREV_MANIFOLDS, IA_HASH, IA_MANIFOLDS, all for workgroups of 64
  *
  * To forget all warm-start data, zero CNT_MANIFOLDS before encoding.
  *
@@ -79,7 +79,7 @@ export class Narrowphase {
 
     pass.setBindGroup(0, this.hash[current]);
     pass.setPipeline(kernels.clear.pipeline);
-    pass.dispatchWorkgroups(Math.ceil(buffers.caps.hash / (4 * GROUP)));
+    dispatchCounted(pass, buffers, IA.HASH, Math.min(buffers.caps.hash, Math.max(64, nextPow2(2 * mostManifolds(buffers)))) / 4);
     pass.setPipeline(kernels.insert.pipeline);
     dispatchCounted(pass, buffers, IA.PREV_MANIFOLDS, mostManifolds(buffers));
 

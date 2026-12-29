@@ -6,7 +6,7 @@ import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import { countOption, floor, paint, paints, read, rollingSpin } from './common.ts';
 
-const COUNT = countOption('count', 'Blocks', 2000, 110_000, 6000);
+const COUNT = countOption('count', 'Blocks', 2000, 110_000, 6000, 40_000);
 
 export const pile: SceneDef = {
   id: 'pile',

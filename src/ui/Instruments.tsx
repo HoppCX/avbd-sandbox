@@ -65,7 +65,7 @@ function Readouts(): JSX.Element {
     ['bodies', formatCount(stats.bodies)],
     ['contacts', formatCount(stats.contacts)],
     ...(stats.cpuMs === undefined ? [['colours', formatCount(stats.colors)] as const] : []),
-    ['fps', String(Math.round(state.fps.value))],
+    ['fps', state.fps.value > 0 ? String(Math.round(state.fps.value)) : '\u2013'],
     stats.cpuMs !== undefined ? ['solver ms', formatMs(stats.cpuMs), 'Processor time per step, all solvers together'] : ['solver ms', ms ? formatMs(ms.solver) : '\u2013', ms ? `${formatMs(ms.total)} ms with collision detection` : 'This browser does not expose GPU timestamps'],
   ];
   return (
@@ -129,7 +129,8 @@ function Strip({ strip, series, height, xLabels, log = false, cursor, at, aside 
     const start = first.count ? first.x[0]! : 0;
     const end = first.count ? first.x[first.count - 1]! : 0;
     const unit = info.unit(Math.max(max, info.floor));
-    if (unitLabel.current) unitLabel.current.textContent = unit.label;
+    // Writing the same text again would make the page lay itself out for every curve.
+    if (unitLabel.current && unitLabel.current.textContent !== unit.label) unitLabel.current.textContent = unit.label;
     const time = drawPlot(el, {
       width, height, series: samples.map((s) => s.toSeries()), yScale: log ? 'log' : 'linear', yFactor: unit.factor, yFloor: info.floor,
       // At least two seconds, so that a fresh plot does not open with a wildly stretched axis.

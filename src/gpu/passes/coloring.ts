@@ -2,7 +2,6 @@ import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
-import type { ManifoldSlot } from './adjacency.ts';
 
 const SLOT = 256;
 /** Repair rounds per substep once a colouring exists, and for the very first one. Always even, so the result ends in half 0. */
@@ -16,14 +15,14 @@ export class ColoringPass {
   private constructor(
     private readonly buffers: WorldBuffers,
     private readonly kernels: Record<'begin' | 'repair' | 'classify' | 'ranges' | 'group', Kernel>,
-    private readonly graph: readonly [GPUBindGroup, GPUBindGroup],
+    private readonly graph: GPUBindGroup,
     private readonly sort: GPUBindGroup,
     private readonly rounds: GPUBuffer,
   ) {}
 
   static create(device: GPUDevice, buffers: WorldBuffers): ColoringPass {
     const graphLayout = computeLayout(device, 'coloring', [
-      'uniform', 'uniform-dynamic', 'rw', 'read', 'read', 'read', 'read', 'read', 'read', 'rw',
+      'uniform', 'uniform-dynamic', 'rw', 'read', 'read', 'read', 'read', 'read', 'rw',
     ]);
     const sortLayout = computeLayout(device, 'coloring.group', ['uniform', 'rw', 'read', 'rw', 'rw']);
     const make = (module: string, entryPoint: string, layout: GPUBindGroupLayout): Kernel =>
@@ -39,12 +38,12 @@ export class ColoringPass {
     words.set([1, 0], SLOT / 4);
     words.set([0, 1], (2 * SLOT) / 4);
     device.queue.writeBuffer(rounds, 0, words);
-    const graph = (slot: ManifoldSlot): GPUBindGroup => bind(device, graphLayout, [
-      buffers.params, { buffer: rounds, size: 16 }, buffers.colors, buffers.bodies, buffers.adjacency, buffers.manifolds[slot],
+    const graph = bind(device, graphLayout, [
+      buffers.params, { buffer: rounds, size: 16 }, buffers.colors, buffers.bodies, buffers.adjacency,
       buffers.joints, buffers.springs, buffers.tets, buffers.order,
     ], 'coloring');
     const sort = bind(device, sortLayout, [buffers.params, buffers.order, buffers.colors, buffers.counters, buffers.indirect], 'coloring.group');
-    return new ColoringPass(buffers, kernels, [graph(0), graph(1)], sort, rounds);
+    return new ColoringPass(buffers, kernels, graph, sort, rounds);
   }
 
   needs(): Kernel[] { return Object.values(this.kernels); }
@@ -52,17 +51,17 @@ export class ColoringPass {
   /** The next colouring takes as many rounds as the first: the contacts are no longer those of the step before. */
   restart(): void { this.started = false; }
 
-  encode(pass: GPUComputePassEncoder, slot: ManifoldSlot): void {
+  encode(pass: GPUComputePassEncoder): void {
     const bodies = this.buffers.paramWords.u[PARAMS.bodyCount]!;
     const { begin, repair, classify, ranges, group } = this.kernels;
     const rounds = this.started ? ROUNDS : FIRST_ROUNDS;
     this.started = true;
     pass.setPipeline(repair.pipeline);
     for (let r = 0; r < rounds; r++) {
-      pass.setBindGroup(0, this.graph[slot], [r === 0 ? 2 * SLOT : (r & 1) * SLOT]);
+      pass.setBindGroup(0, this.graph, [r === 0 ? 2 * SLOT : (r & 1) * SLOT]);
       pass.dispatchWorkgroups(Math.ceil(bodies / 64));
     }
-    pass.setBindGroup(0, this.graph[slot], [0]);
+    pass.setBindGroup(0, this.graph, [0]);
     pass.setPipeline(begin.pipeline);
     pass.dispatchWorkgroups(1);
     pass.setPipeline(classify.pipeline);

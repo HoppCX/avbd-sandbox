@@ -64,15 +64,15 @@ export class Broadphase {
   /** For encode. */
   needs(): Kernel[] { return [...this.treeNeeds(), this.traverse, this.args]; }
 
-  /** The whole broadphase of one substep. */
-  encode(pass: GPUComputePassEncoder): void {
-    this.encodeTree(pass);
+  /** The whole broadphase of one substep. For `sort` see Bvh.encodeBuild. */
+  encode(pass: GPUComputePassEncoder, sort = true): void {
+    this.encodeTree(pass, sort);
     this.encodePairs(pass);
   }
 
   /** First half: margins, boxes, tree. On its own it makes a world that has not stepped yet, or is being edited while paused, pickable. */
-  encodeTree(pass: GPUComputePassEncoder): void {
-    this.bvh.encodeBuild(pass);
+  encodeTree(pass: GPUComputePassEncoder, sort = true): void {
+    this.bvh.encodeBuild(pass, sort);
   }
 
   /** Second half: pairs, counters and indirect arguments. Must follow encodeTree. */

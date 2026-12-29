@@ -3,7 +3,8 @@ import { OrbitCamera } from '../../src/app/camera.ts';
 import { sceneInsets, type Rect } from '../../src/app/clearance.ts';
 import { changed, decodeHash, encodeHash, snap } from '../../src/app/hash.ts';
 import { legendFor } from '../../src/app/legend.ts';
-import { advance, Loop } from '../../src/app/loop.ts';
+import { Governor } from '../../src/app/governor.ts';
+import { advance, locked, Loop } from '../../src/app/loop.ts';
 import { fileName, formatFor } from '../../src/app/recorder.ts';
 import * as v3 from '../../src/math/vec.ts';
 import type { CameraDesc } from '../../src/scene/types.ts';
@@ -53,9 +54,9 @@ describe('links', () => {
 
 describe('the clock', () => {
   const run = (frame: number, seconds: number, rate = 1): number[] => {
-    let debt = 0;
+    let debt = 1 / 60;
     return Array.from({ length: Math.round(seconds / frame) }, () => {
-      const step = advance(debt, frame, rate, 1 / 60);
+      const step = advance(debt, frame * rate, 1 / 60);
       debt = step.debt;
       return step.ticks;
     });
@@ -67,21 +68,32 @@ describe('the clock', () => {
   });
 
   it('runs one tick per frame at 60 Hz in spite of jitter in the timestamps', () => {
-    let debt = 0;
+    let debt = 1 / 60;
     for (let i = 0; i < 600; i++) {
-      const step = advance(debt, 1 / 60 + (i % 2 ? 1e-6 : -1e-6), 1, 1 / 60);
+      const step = advance(debt, 1 / 60 + (i % 2 ? 1e-6 : -1e-6), 1 / 60);
       expect(step.ticks).toBe(1);
+      expect(step.debt * 60).toBeCloseTo(1, 2); // the picture shows the state just computed
       debt = step.debt;
     }
   });
 
   it('slows down rather than fall behind', () => {
     expect(run(0.5, 5).every((n) => n === 2)).toBe(true);
-    expect(advance(0, 0.5, 1, 1 / 60).debt).toBe(0);
+    expect(advance(1 / 60, 0.5, 1 / 60).debt).toBe(1 / 60);
+  });
+
+  it('gives each tick the same moments on displays that nearly fit', () => {
+    const tick = 1 / 60;
+    expect(locked(1 / 59.94, tick)).toBe(tick);
+    expect(locked(1 / 119.88, tick)).toBe(tick / 2);
+    expect(locked(1 / 240, tick)).toBe(tick / 4);
+    expect(locked(1 / 30, tick)).toBe(2 * tick);
+    expect(locked(2 / 60, tick)).toBe(2 * tick); // double speed
+    for (const hz of [75, 90, 144, 165]) expect(locked(1 / hz, tick)).toBeNull();
   });
 
   it('does not run while time stands still, however much of the last tick is on show', () => {
-    expect(advance(1 / 60, 1 / 60, 0, 1 / 60)).toEqual({ ticks: 0, debt: 1 / 60, lost: 0 });
+    expect(advance(1 / 60, 0, 1 / 60)).toEqual({ ticks: 0, debt: 1 / 60, lost: 0 });
   });
 
   it('follows the speed setting', () => {
@@ -106,10 +118,12 @@ describe('the loop', () => {
     };
     vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => { next = f; return 1; });
     vi.stubGlobal('performance', { now: () => now });
+    const governor = new Governor();
+    governor.enabled = false; // tests/unit/governor.test.ts has it
     const loop = new Loop({
       tickLength: () => 1 / 60, rate: () => 1, tick: () => { ticks++; submit(o.tick); }, draw: () => { frames++; submit(o.picture); return true; },
-      idle: () => new Promise((resolve) => { waiting.push({ at: gpuFree, done: () => resolve(null) }); }), poll: () => { polls++; submit(0); },
-    });
+      idle: () => new Promise((resolve) => { waiting.push({ at: gpuFree, done: () => resolve(null) }); }), poll: () => { polls++; submit(0); }, measured: () => ({ drawing: null, tick: null }),
+    }, governor);
     loop.start();
     for (let i = 1; i <= o.seconds * o.hz; i++) {
       const before = now;

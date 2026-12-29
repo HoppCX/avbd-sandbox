@@ -71,8 +71,12 @@ export class Bvh {
     return [margin, boxes, bounds, keys, ...this.sort.needs(this.counts().colliders), fromLeaves, ...(many ? [fromNodes] : [])];
   }
 
-  /** Margins, boxes and a fresh tree for the substep that starts at the current poses and velocities. Also zeroes the pair counters. */
-  encodeBuild(pass: GPUComputePassEncoder): void {
+  /**
+   * Margins, boxes and a tree for the substep that starts at the current poses and velocities. Also zeroes the pair counters. Without `sort` the
+   * leaves keep the order of the last build, which must have been of the same colliders: the same pairs are found, in a tree that gets a little
+   * looser the further things have moved since.
+   */
+  encodeBuild(pass: GPUComputePassEncoder, sort = true): void {
     const { colliders, bodies } = this.counts();
     pass.setPipeline(this.kernels.margin.pipeline);
     pass.setBindGroup(0, this.marginGroup);
@@ -82,10 +86,12 @@ export class Bvh {
     pass.setPipeline(this.kernels.bounds.pipeline);
     pass.setBindGroup(0, this.boundsGroup);
     pass.dispatchWorkgroups(1);
-    pass.setPipeline(this.kernels.keys.pipeline);
-    pass.setBindGroup(0, this.keysGroup);
-    pass.dispatchWorkgroups(Math.ceil(colliders / 64));
-    this.sort.encode(pass, colliders);
+    if (sort || colliders !== this.builtCount) {
+      pass.setPipeline(this.kernels.keys.pipeline);
+      pass.setBindGroup(0, this.keysGroup);
+      pass.dispatchWorkgroups(Math.ceil(colliders / 64));
+      this.sort.encode(pass, colliders);
+    }
     this.tree(pass, colliders !== this.builtCount);
     this.builtCount = colliders;
   }

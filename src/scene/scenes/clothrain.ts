@@ -7,7 +7,7 @@ import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
 import { countOption, floor, integerOption, paint, read } from './common.ts';
 
-const BODIES = countOption('count', 'Bodies', 500, 35_000, 2000);
+const BODIES = countOption('count', 'Bodies', 500, 35_000, 2000, 6000);
 const CLOTH = integerOption('cloth', 'Cloth vertices per side', 30, 150, 100);
 
 const SPAN = 8;

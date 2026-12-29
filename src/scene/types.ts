@@ -274,6 +274,11 @@ export interface SceneOption {
   value: number;
   /** Changing it rebuilds the scene. Use 'log' for body counts. */
   scale?: 'linear' | 'log';
+  /**
+   * For a number of bodies: the scene may open with another value than `value`, one that suits the graphics card (src/app/sizing.ts), between `min`
+   * and this. It should still look and load well with that many.
+   */
+  auto?: number;
 }
 
 /** 'own': what visitors build themselves. */

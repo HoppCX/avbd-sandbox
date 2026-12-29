@@ -1,30 +1,35 @@
-// GPU time of a whole frame, from the start of its first pass to the end of its last.
+// GPU time of a whole picture or tick, from the start of its first pass to the end of its last.
 
 const RING = 3;
 
-export class FrameTimer {
+export class SpanTimer {
   private readonly queries: GPUQuerySet;
   private readonly resolved: GPUBuffer;
   private readonly staging: { buffer: GPUBuffer; busy: boolean }[];
   private active: { buffer: GPUBuffer; busy: boolean } | null = null;
-  /** Smoothed milliseconds, null until the first measurement arrives. */
+  /** Milliseconds of the latest measurement, null until the first one arrives. */
+  latest: number | null = null;
+  /** The same, smoothed. */
   milliseconds: number | null = null;
 
-  constructor(device: GPUDevice) {
-    this.queries = device.createQuerySet({ label: 'frame time', type: 'timestamp', count: 2 });
+  constructor(device: GPUDevice, label: string) {
+    this.queries = device.createQuerySet({ label, type: 'timestamp', count: 2 });
     this.resolved = device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
     this.staging = Array.from({ length: RING }, () => ({
       buffer: device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false,
     }));
   }
 
-  /** Skips measuring this frame when all readbacks are still in flight. */
+  /** Both ends in a single pass. */
+  whole(): GPUComputePassTimestampWrites | undefined { return this.begin() && { querySet: this.queries, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 }; }
+
+  /** Skips measuring this time when all readbacks are still in flight. */
   begin(): GPUComputePassTimestampWrites | undefined {
     this.active = this.staging.find((s) => !s.busy) ?? null;
     return this.active ? { querySet: this.queries, beginningOfPassWriteIndex: 0 } : undefined;
   }
 
-  end(): GPURenderPassTimestampWrites | undefined {
+  end(): GPUComputePassTimestampWrites & GPURenderPassTimestampWrites | undefined {
     return this.active ? { querySet: this.queries, endOfPassWriteIndex: 1 } : undefined;
   }
 
@@ -44,7 +49,9 @@ export class FrameTimer {
       const ms = Number(t1 - t0) / 1e6;
       slot.buffer.unmap();
       slot.busy = false;
-      if (ms > 0 && ms < 1e5) this.milliseconds = this.milliseconds === null ? ms : this.milliseconds * 0.9 + ms * 0.1;
+      if (!(ms > 0 && ms < 1e5)) return;
+      this.latest = ms;
+      this.milliseconds = this.milliseconds === null ? ms : this.milliseconds * 0.9 + ms * 0.1;
     }, () => { /* The device was lost or the timer destroyed; there is nothing left to measure. */ });
   }
 

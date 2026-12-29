@@ -30,6 +30,7 @@ export async function withApp({ width = 1280, height = 800, renderScale = 1, mot
       await page.evaluate((scale) => {
         const { actions, ready, state } = window.__avbd;
         state.playing.value = false;
+        state.adaptive.value = false; // the same picture on every machine
         actions.setView('renderScale', scale);
         void ready().then(() => Object.assign(window, { up: true }));
       }, renderScale);

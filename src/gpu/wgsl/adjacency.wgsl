@@ -1,5 +1,6 @@
 #import "types"
-// Contacts per body in CSR form: clear, count, (prefix sum by scan.ts), fill.
+// Contacts per body in CSR form: clear, count, (prefix sum by scan.ts), fill. An entry is two words, the manifold and the body on the other
+// side, so that the colouring can walk the graph without touching the manifolds, which are 304 bytes apart.
 // Only dynamic bodies get entries: nothing ever iterates over the contacts of the ground.
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -29,15 +30,18 @@ fn count(@builtin(global_invocation_id) gid: vec3u) {
   if (solved(b)) { atomicAdd(&adjacency[params.adjContactOffsets + b], 1u); }
 }
 
-fn insert(body: u32, manifold: u32) {
+fn insert(body: u32, manifold: u32, other: u32) {
   if (!solved(body)) { return; }
   let at = atomicLoad(&adjacency[params.adjContactOffsets + body]) + atomicAdd(&cursor[body], 1u);
-  atomicStore(&adjacency[params.adjContactEntries + at], manifold);
+  atomicStore(&adjacency[params.adjContactEntries + 2u * at], manifold);
+  atomicStore(&adjacency[params.adjContactEntries + 2u * at + 1u], other);
 }
 
 @compute @workgroup_size(64)
 fn fill(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x >= manifoldCount()) { return; }
-  insert(manifolds[gid.x].bodyA, gid.x);
-  insert(manifolds[gid.x].bodyB, gid.x);
+  let a = manifolds[gid.x].bodyA;
+  let b = manifolds[gid.x].bodyB;
+  insert(a, gid.x, b);
+  insert(b, gid.x, a);
 }

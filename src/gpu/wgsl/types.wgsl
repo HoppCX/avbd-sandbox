@@ -26,7 +26,7 @@ struct Params {
 
   pairCapacity: u32,
   manifoldCapacity: u32,
-  hashMask: u32,           // manifold hash table size - 1
+  hashMask: u32,           // most slots of the manifold hash table, minus 1
   tick: u32,
 
   frictionScale: f32,
@@ -38,7 +38,7 @@ struct Params {
   adjStaticOffsets: u32,   // N + 1 words: CSR offsets of joints / springs / tets per body
   adjStaticEntries: u32,
   adjContactOffsets: u32,  // N + 1 words: CSR offsets of manifolds per body
-  adjContactEntries: u32,
+  adjContactEntries: u32,  // two words each: manifold, body on the other side
 
   grabBody: u32,           // NONE when idle
   grabStiffness: f32,
@@ -245,4 +245,5 @@ const IA_PAIRS_BOX: u32 = 0u;
 const IA_PAIRS_OTHER: u32 = 1u;
 const IA_MANIFOLDS: u32 = 2u;
 const IA_PREV_MANIFOLDS: u32 = 3u;
+const IA_HASH: u32 = 4u;           // slots of the manifold hash, four per invocation
 const IA_COLOR0: u32 = 8u;         // 8 .. 39: one per colour

@@ -18,6 +18,12 @@ import { StatsPass } from './passes/stats.ts';
 import { SurfacePicker } from './passes/surface-pick.ts';
 
 /**
+ * Ticks between two sorts of the tree. Meanwhile it is refitted, which finds the same pairs. At 60 Hz a body at 10 m/s gets 0.7 m away from its place
+ * in the order, and sorting is most of the broadphase: 13 to 21 of its 19 to 27 dispatches beyond 1024 colliders.
+ */
+const SORT_EVERY = 4;
+
+/**
  * One set of simulation buffers with every pass bound to it. Replaced as a whole when a buffer has to grow. It exists at once, so that its bodies
  * can be drawn; its kernels are compiled in the background, and everything here asks first whether those it needs are there.
  */
@@ -27,6 +33,10 @@ export class Engine {
   /** Collider count of the tree in the buffers, -1 before the first build. */
   private treeCount = -1;
   private treeCurrent = false;
+  /** Ticks since the leaves were sorted. */
+  private sortAge = Infinity;
+  /** Colliders and kinds of links for which canTick() was true. */
+  private tickable = -1;
   /** Looks for impacts while somebody wants to know about them. */
   impacts: ImpactPass | null = null;
 
@@ -56,25 +66,42 @@ export class Engine {
   /** What a tick takes with the links and planes that are there now. */
   tickNeeds(): Kernel[] { return [...this.broadphase.needs(), ...this.narrowphase.needs(), ...this.solver.needs()]; }
 
+  /** Whether all of these are compiled. Asked before every tick, so what is known already is not looked up again. */
+  canTick(): boolean {
+    const { u } = this.buffers.paramWords;
+    const kinds = (u[PARAMS.jointCount]! > 0 ? 1 : 0) + (u[PARAMS.springCount]! > 0 ? 2 : 0) + (u[PARAMS.tetCount]! > 0 ? 4 : 0) + (u[PARAMS.planeCount]! > 0 ? 8 : 0);
+    const kind = 16 * u[PARAMS.colliderCount]! + kinds;
+    if (kind !== this.tickable && areCompiled(this.tickNeeds())) this.tickable = kind;
+    return kind === this.tickable;
+  }
+
   /** What finding the body under the cursor takes. */
   pickNeeds(): Kernel[] { return [...this.broadphase.treeNeeds(), ...this.rays.needs(), ...this.surfacePicker.needs()]; }
 
-  /** Records one tick of params.substeps substeps. With a timer every phase gets passes of its own, otherwise all share one. */
-  encodeTick(enc: GPUCommandEncoder, params: Readonly<SolverParams>, timer: PhaseTimer | null): void {
+  /**
+   * Records the pending fields and one tick of params.substeps substeps. With a timer every phase gets passes of its own, otherwise all share one,
+   * with timestamps at its edges if `span` says so.
+   */
+  encodeTick(enc: GPUCommandEncoder, params: Readonly<SolverParams>, timer: PhaseTimer | null, span?: GPUComputePassTimestampWrites): void {
     const { impacts } = this;
     impacts?.encodeStart(enc);
-    const shared = timer ? null : enc.beginComputePass({ label: 'tick' });
+    const first = enc.beginComputePass({ label: 'tick', timestampWrites: span });
+    this.fields.encode(first);
+    if (timer) first.end();
+    const shared = timer ? null : first;
     const phase = (name: GpuPhase, record: (pass: GPUComputePassEncoder) => void): void => {
       const pass = shared ?? timer!.pass(enc, name);
       record(pass);
       if (!shared) pass.end();
     };
     const { broadphase, narrowphase, solver } = this;
+    const sort = this.sortAge >= SORT_EVERY;
+    this.sortAge = sort ? 1 : this.sortAge + 1;
     for (let s = 0; s < params.substeps; s++) {
       const slot: ManifoldSlot = this.slot === 0 ? 1 : 0;
-      phase('broadphase', (pass) => broadphase.encode(pass));
+      phase('broadphase', (pass) => broadphase.encode(pass, sort && s === 0));
       phase('narrowphase', (pass) => narrowphase.encode(pass, slot));
-      phase('coloring', (pass) => { solver.encodeAdjacency(pass, slot); solver.encodeColoring(pass, slot); });
+      phase('coloring', (pass) => { solver.encodeAdjacency(pass, slot); solver.encodeColoring(pass); });
       phase('init', (pass) => solver.encodeInit(pass, slot));
       for (let n = 0; n < params.iterations; n++) {
         phase('primal', (pass) => solver.encodePrimal(pass, slot));
@@ -96,7 +123,10 @@ export class Engine {
   }
 
   /** Bodies were moved, added or removed from outside: the tree no longer matches. */
-  invalidateTree(): void { this.treeCurrent = false; }
+  invalidateTree(): void {
+    this.treeCurrent = false;
+    this.sortAge = Infinity;
+  }
 
   /** The bodies are somewhere else entirely: the next refresh sorts them afresh. */
   dropTree(): void {

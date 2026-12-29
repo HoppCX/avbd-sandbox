@@ -44,14 +44,6 @@ export class FieldPass {
   /** Takes over events that have not been applied yet. */
   adopt(from: FieldPass): void { this.queue.push(...from.queue.splice(0)); }
 
-  /** encode() in a pass of its own, if there is anything to apply. */
-  encodeAll(enc: GPUCommandEncoder): void {
-    if (this.queue.length === 0) return;
-    const pass = enc.beginComputePass({ label: 'fields' });
-    this.encode(pass);
-    pass.end();
-  }
-
   /** Records the events collected since the last call, or keeps them until the kernel is compiled. At most one call per submit. */
   encode(pass: GPUComputePassEncoder): void {
     if (!this.kernel.compiled) return;

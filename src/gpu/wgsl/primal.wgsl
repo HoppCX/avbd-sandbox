@@ -12,6 +12,9 @@
 
 struct Slot { color: u32, stabilize: u32 }
 
+/// False in the pipeline for scenes without joints, springs and tetrahedra.
+override LINKS: bool = true;
+
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read_write> poses: array<Pose>;
 @group(0) @binding(2) var<storage, read> bodies: array<Body>;
@@ -47,11 +50,8 @@ fn motionOf(i: u32, pose: Pose) -> Motion {
   return Motion(pose.p.xyz - bodies[i].x0p.xyz, qlog(pose.q, bodies[i].x0q));
 }
 
-fn addManifold(index: u32, i: u32, own: Motion, alpha: f32) {
-  let bodyA = manifolds[index].bodyA;
-  let bodyB = manifolds[index].bodyB;
-  let isA = bodyA == i;
-  let otherIndex = select(bodyA, bodyB, isA);
+fn addManifold(index: u32, otherIndex: u32, i: u32, own: Motion, alpha: f32) {
+  let isA = manifolds[index].bodyA == i;
   let other = motionOf(otherIndex, poses[otherIndex]);
   let n = manifolds[index].n;
   let t = tangentOf(n);
@@ -193,16 +193,19 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let own = motionOf(i, pose);
   let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
   for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
-    addManifold(adjacency[params.adjContactEntries + e], i, own, alphaOfContacts);
+    let entry = params.adjContactEntries + 2u * e;
+    addManifold(adjacency[entry], adjacency[entry + 1u], i, own, alphaOfContacts);
   }
-  let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
-  for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {
-    let entry = adjacency[params.adjStaticEntries + e];
-    let index = entry & ADJ_INDEX_MASK;
-    switch (entry >> ADJ_TAG_SHIFT) {
-      case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
-      case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
-      default: { addTet(index, i); }
+  if (LINKS) {
+    let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
+    for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {
+      let entry = adjacency[params.adjStaticEntries + e];
+      let index = entry & ADJ_INDEX_MASK;
+      switch (entry >> ADJ_TAG_SHIFT) {
+        case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
+        case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
+        default: { addTet(index, i); }
+      }
     }
   }
   if (params.grabBody == i) { addGrab(i, pose); }

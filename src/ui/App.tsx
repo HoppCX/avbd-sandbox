@@ -8,8 +8,9 @@ import './styles/pages.css';
 import './styles/touch.css';
 import './styles/small.css';
 
-import { effect } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import { render, type JSX } from 'preact';
+import type { BenchReport } from '../app/bench.ts';
 import type { AppActions, AppState } from '../app/state.ts';
 import { Colophon, ReturnView } from './Colophon.tsx';
 import { installCaption } from './caption.ts';
@@ -38,6 +39,7 @@ export function App(): JSX.Element {
   const status = state.status.value;
   if (status.kind === 'unsupported') return <Unsupported reason={status.reason} />;
   if (status.kind === 'failed') return <Failed reason={status.reason} onRestart={() => actions.restart()} />;
+  if (state.bench.value) return <><BenchPage report={state.bench.value} /><NoticeLine /></>;
   const overlay = state.ui.overlay.value;
   /** On a small screen, a panel leaves no room for anything else that floats. */
   const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
@@ -71,9 +73,17 @@ export function App(): JSX.Element {
 /** Milliseconds per letter for those who read slowly. */
 const READING = 80;
 
+/** Few people ever ask for the benchmark, so its page is fetched when they do. */
+const benchPage = signal<typeof import('./Bench.tsx').Bench | null>(null);
+function BenchPage({ report }: { report: BenchReport }): JSX.Element | null {
+  const Bench = benchPage.value;
+  if (!Bench) void import('./Bench.tsx').then((m) => { benchPage.value = m.Bench; });
+  return Bench && <Bench report={report} />;
+}
+
 function NoticeLine(): JSX.Element {
-  const { notice } = useUi().state, now = notice.value;
-  if (!now) return <div class="notice" role="status"><Welcome /></div>;
+  const { notice, bench } = useUi().state, now = notice.value;
+  if (!now) return <div class="notice" role="status">{!bench.value && <Welcome />}</div>;
   const { text, tone, action } = now;
   const act = (): void => {
     notice.value = null;

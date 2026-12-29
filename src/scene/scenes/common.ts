@@ -47,8 +47,9 @@ export function read(options: Record<string, number>, o: SceneOption): number {
 }
 
 /** A log-scale count slider. */
-export const countOption = (id: string, label: string, min: number, max: number, value: number): SceneOption => ({
-  id, label, min, max, value, step: 1, scale: 'log',
+/** `auto`: the most that the scene opens with by itself on a fast graphics card. */
+export const countOption = (id: string, label: string, min: number, max: number, value: number, auto?: number): SceneOption => ({
+  id, label, min, max, value, step: 1, scale: 'log', auto,
 });
 
 export const integerOption = (id: string, label: string, min: number, max: number, value: number): SceneOption => ({

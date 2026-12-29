@@ -53,6 +53,7 @@ export function SolverTab(): JSX.Element {
                   <span class="param-name">{o.label}</span>
                   <NumberField label={o.label} value={value} scale={scale} format={format} onChange={set} />
                   <Slider label={o.label} value={value} scale={scale} format={format} mark={o.value} onChange={set} />
+                  {state.sizedOption.value === o.id && <p class="aside">Chosen for this graphics card.</p>}
                 </div>
               );
             })}

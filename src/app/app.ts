@@ -11,16 +11,17 @@ import type { Renderer } from '../render/index.ts';
 import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
 import { defaultOptions } from '../scene/catalog.ts';
 import { groundHeight } from '../scene/ground.ts';
-import type { CameraState } from '../render/types.ts';
+import { FULL_QUALITY, type CameraState, type ViewSettings } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
+import type { BenchCase } from './bench.ts';
 import { DESIGN_ASPECT, OrbitCamera, type Insets } from './camera.ts';
 import { CATALOG, FIRST_SCENE, findDef, isFigure } from './catalog.ts';
 import { measureInsets } from './clearance.ts';
 import { Director } from './director.ts';
 import { trim } from './framing.ts';
-import { Governor } from './governor.ts';
+import { Governor, type Setting } from './governor.ts';
 import { changed, decodeHash, encodeHash, snap } from './hash.ts';
 import { Clock } from './clock.ts';
 import { RewindHint, browserStore, hintText } from './hint.ts';
@@ -28,11 +29,15 @@ import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
 import { Recorder, fileName, handOver } from './recorder.ts';
+import { Sizer, sizeOption } from './sizing.ts';
 import { Sketch } from './sketch.ts';
+import { narrow } from '../ui/media.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
 import { Tools, fitted } from './tools.ts';
 import { Worlds, passOn, worldInHash } from './worlds.ts';
 
+/** Opens the benchmark instead of the laboratory. */
+const BENCH_HASH = '#bench';
 /** How much larger the pieces are that somebody builds with, compared to those for throwing into a scene. */
 const BUILDING = 2.2;
 /** CSS pixels of the pictures in the index. */
@@ -63,6 +68,17 @@ const LONGEST_REVEAL = 3000;
 const HOVER = 90;
 /** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
 const PATIENCE = 400;
+/** Identical frames after which the governor's savings end and the picture is drawn at its best. */
+const SHARPEN = 12;
+/** Settings of the view that the governor leaves alone once the person has touched them, and those that change what a picture costs. */
+const BY_HAND: Partial<Record<keyof ViewSettings, Setting>> = { renderScale: 'scale', shadows: 'shadows', ambientOcclusion: 'occlusion' };
+/** Milliseconds between two looks at where the panels are. */
+const MEASURE_EVERY = 200;
+/** Ticks after which a scene says something about the graphics card. */
+const PROVEN_TICKS = 60;
+/** Makers of graphics units that share the memory of the processor and have a hard time with large screens. */
+const SMALL_CARDS = /intel|qualcomm|arm|img|broadcom/i;
+const COSTLY: ReadonlySet<keyof ViewSettings> = new Set(['lighting', 'antialias', 'bloom']);
 
 /** Visitors who asked their system for less motion get no moves of the camera that they did not make. */
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -73,6 +89,8 @@ interface Request {
   options: Record<string, number>;
   /** Changes by the person to the scene's own solver parameters. */
   overrides: Partial<SolverParams>;
+  /** Who has decided on the number of bodies: nobody yet, so that it may be chosen to suit the graphics card; that choice; or a link or a person. */
+  size: 'open' | 'card' | 'person';
 }
 
 export class App {
@@ -82,6 +100,7 @@ export class App {
   readonly actions: AppActions;
   readonly governor = new Governor();
   readonly sound = new Sound();
+  private readonly sizer = new Sizer();
   readonly loop: Loop;
   readonly worlds: Worlds;
   readonly clock: Clock;
@@ -127,7 +146,6 @@ export class App {
   private seenTick = 0;
   /** Tick of the latest sample in the plots. */
   private plotted = 0;
-  private frameTime = 1 / 60;
   /** Last known position of the body the camera travels with. */
   private companion: Vec3 | null = null;
   /** Moves the camera through a scene that has shots. */
@@ -144,6 +162,9 @@ export class App {
   private labInsets: Partial<Insets> = {};
   /** Where the panels were when a figure was last fitted between them. */
   private labPanels = '';
+  /** Where the panels were when last asked, and when that was. */
+  private measured: Partial<Insets> = {};
+  private measuredAt = -Infinity;
   private shareTimer = 0;
   private hint = 0;
 
@@ -172,13 +193,15 @@ export class App {
       draw: (alpha, dt) => this.draw(alpha, dt),
       idle: () => this.idle(),
       poll: () => this.gpu?.device.queue.submit([]),
-    });
+      measured: () => ({ drawing: this.renderer?.latestMs ?? null, tick: this.world?.tickMs ?? null }),
+    }, this.governor);
+    effect(() => { this.governor.enabled = state.adaptive.value; });
     state.catalog.value = CATALOG;
     this.watchSize();
     // A figure has to fit between the panels, and the panels have their new size only after a layout.
     effect(() => {
       void [state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.toolOptionsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
-      requestAnimationFrame(() => this.frameLab());
+      requestAnimationFrame(() => { this.measuredAt = -Infinity; this.frameLab(); });
     });
     for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(type, () => this.camera.wake(), { capture: true, passive: true });
     window.addEventListener('hashchange', () => this.followHash());
@@ -213,7 +236,7 @@ export class App {
     this.announce(request);
     // The processor builds the scene while the graphics card gets ready.
     await nextPaint();
-    this.outline(request, link.camera);
+    if (location.hash !== BENCH_HASH) this.outline(request, link.camera);
     this.loop.start();
     try {
       await connecting;
@@ -221,6 +244,7 @@ export class App {
       this.giveUp(e);
       return;
     }
+    if (location.hash === BENCH_HASH) return this.bench();
     this.state.status.value = { kind: 'running' };
     // Somebody may have chosen another scene in the meantime.
     await this.load(this.wanted ?? request, this.wanted ? null : link.camera);
@@ -242,11 +266,45 @@ export class App {
     this.revealed();
   }
 
+  /** Times a fixed set of scenes, as many of `cases` as there are. */
+  async bench(cases?: readonly BenchCase[]): Promise<void> {
+    const { state, canvas, gpu } = this;
+    const { BENCH_CASES, runBench } = await import('./bench.ts');
+    this.loop.stop();
+    state.adaptive.value = false;
+    // Listening for impacts costs time as well.
+    state.sound.value = false;
+    state.status.value = { kind: 'running' };
+    await runBench({
+      gpu: gpu!.adapterName, canvas, title: (scene) => findDef(scene)!.title,
+      open: async (scene, options) => {
+        const before = this.world;
+        await this.load(this.requestFor(findDef(scene)!, options, {}), null, false);
+        if (this.world === before) return null;
+        await this.world?.ready;
+        return this.world;
+      },
+      tick: () => this.tick(),
+      draw: () => {
+        this.shown = '';
+        this.draw(1, 1 / 60);
+      },
+      idle: () => this.idle(), drawingMs: () => this.renderer?.latestMs ?? null,
+    }, cases ?? BENCH_CASES, (report) => { state.bench.value = report; }, () => this.gpu !== gpu).catch((e: unknown) => {
+      // A device lost half-way, for example. What has been measured until then stays on the page.
+      console.error(e);
+      if (state.bench.value) state.bench.value = { ...state.bench.value, running: null, progress: 1, doubt: `It stopped before the end: ${e instanceof Error ? e.message : String(e)}` };
+    });
+  }
+
   /** True when the picture is up to date and nothing in it moves. */
   get resting(): boolean { return this.still && !this.renderer?.missing && !this.tools.waiting; }
 
   /** Drawing the same once more would change nothing, at least until another pipeline has been compiled. */
-  private get still(): boolean { return this.repeats > Math.max(REPEATS, this.renderer?.settleFrames ?? 0); }
+  private get still(): boolean {
+    const sharpen = this.governor.quality === FULL_QUALITY ? 0 : SHARPEN;
+    return this.repeats > sharpen + Math.max(REPEATS, this.renderer?.settleFrames ?? 0);
+  }
 
   /** Simulates exactly one tick, scene script included. */
   tick(): void {
@@ -312,6 +370,8 @@ export class App {
     void this.renderer.prepare(this.state.view.value, { springs: false, surfaces: false }).catch(() => {});
     this.renderer.onShortage = () => { this.state.notice.value = { text: 'Not enough graphics memory for this resolution. The picture has fewer pixels now.', tone: 'warning' }; };
     this.resize();
+    // The first pictures should be smooth as well, before there is anything to measure.
+    if (SMALL_CARDS.test(gpu.adapter.info?.vendor ?? '')) this.governor.guess((this.canvas.width * this.canvas.height) / 5e6);
   }
 
   /** The device is gone, with everything on it: driver reset, another tab, a laptop switching graphics cards. */
@@ -374,7 +434,8 @@ export class App {
   private requestFor(def: SceneDef, options: Record<string, number>, overrides: Partial<SolverParams>): Request {
     const values = defaultOptions(def);
     for (const o of def.options ?? []) if (options[o.id] !== undefined) values[o.id] = snap(o, options[o.id]!);
-    return { def, options: values, overrides };
+    const size = sizeOption(def);
+    return { def, options: values, overrides, size: size && options[size.id] === undefined ? 'open' : 'person' };
   }
 
   /** Somebody has changed what there is in the world. */
@@ -389,7 +450,7 @@ export class App {
   private adopt(def: SceneDef): void {
     const { request, world, state } = this;
     if (!request || !world) return;
-    this.request = { def, options: {}, overrides: {} };
+    this.request = { def, options: {}, overrides: {}, size: 'person' };
     this.prepared = null;
     batch(() => {
       state.scene.value = def;
@@ -406,7 +467,8 @@ export class App {
   }
 
   /** Builds the description of a scene ahead of time. It serves for one start: scripts keep their state in it. */
-  private prepare({ def, options }: Request): void {
+  private prepare(request: Request): void {
+    const { def, options } = this.suit(request);
     const key = JSON.stringify([def.id, options]);
     if (this.prepared?.key === key || isFigure(def)) return;
     this.prepared = { key, scene: def.build(options) };
@@ -491,6 +553,8 @@ export class App {
         plate = world.params;
         world.setParams(request.overrides);
       } else {
+        request = await this.fit(request);
+        if (stale()) return;
         const scene = this.describe(request);
         plate = { ...DEFAULT_PARAMS, ...scene.params };
         // Asked for first, compiled first: the picture does not wait for the solver.
@@ -561,6 +625,9 @@ export class App {
     this.camera.go();
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, plate);
+    const sized = request.size === 'card' ? sizeOption(request.def)! : null;
+    state.sizedOption.value = sized?.id ?? null;
+    if (sized && !sameScene) state.notice.value = { text: `${request.options[sized.id]!.toLocaleString('en')} ${sized.label.toLowerCase()}, a number chosen for this graphics card.`, tone: 'info' };
     if (model?.tools && !model.tools.includes(state.tool.value)) state.tool.value = model.tools[0] ?? 'grab';
     state.lab.value = model;
     state.labAnchors.value = [];
@@ -568,6 +635,7 @@ export class App {
     requestAnimationFrame(() => {
       if (sameScene || framed) return;
       if (!camera) this.frameLab();
+      this.measuredAt = -Infinity;
       this.camera.setInsets(this.insets());
       this.camera.settle();
     });
@@ -590,6 +658,28 @@ export class App {
     if (this.preparing) this.state.loading.value = null;
     this.preparing = false;
     this.loop.rebase();
+  }
+
+  /** The request with a number of bodies that suits the graphics card, if nobody else has decided on it and enough is known. */
+  private suit(request: Request): Request {
+    const { def } = request, option = sizeOption(def);
+    if (!this.gpu || !option || request.size !== 'open' || !this.state.adaptive.value) return request;
+    this.sizer.attach(this.gpu.adapterName);
+    const count = this.sizer.choose(def, option, this.renderer?.gpuMs ?? 4);
+    return count === null ? request : { ...request, options: { ...request.options, [option.id]: count }, size: 'card' };
+  }
+
+  /** The same, after a trial if nothing is known yet. */
+  private async fit(request: Request): Promise<Request> {
+    const { gpu, sizer, state } = this, suited = this.suit(request);
+    // Only once a scene is running are the kernels there to try it with. A visitor who arrives here first gets the scene's own size.
+    if (!gpu || sizer.known || suited.size !== 'open' || !state.adaptive.value || !this.solvable || this.lab || this.tickCount < PROVEN_TICKS) return suited;
+    state.loading.value = { label: 'Trying how many bodies suit this graphics card', progress: null };
+    await nextPaint();
+    this.loop.stop();
+    await sizer.measure(gpu).catch((e: unknown) => console.warn('The graphics card could not be tried:', e));
+    this.loop.start();
+    return this.suit(request);
   }
 
   private async createWorld(gpu: GpuContext, scene: SceneDesc, params: SolverParams): Promise<GpuWorld> {
@@ -665,12 +755,14 @@ export class App {
     const view = effectiveView(state);
     const { highlight, lines, spheres, blade, cursor } = this.tools;
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
-    const { quality } = this.governor;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = JSON.stringify([camera, alpha, at, this.lab?.lab.version, highlight, lines, spheres, blade, view, quality, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
-    this.repeats = picture === this.shown ? this.repeats + 1 : 0;
+    const picture = state.playing.value && this.running && !this.clock.travelling ? '' : JSON.stringify([camera, alpha, at, this.lab?.lab.version, highlight, lines, spheres, blade, view, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
+    this.repeats = picture !== '' && picture === this.shown ? this.repeats + 1 : 0;
     this.shown = picture;
+    // A picture that stands still has all the time in the world.
+    const sharp = this.repeats >= SHARPEN;
+    if (sharp || state.loading.value || !this.solvable) this.governor.hold();
     if (this.still) {
       // With nothing else to do, some browsers take their time to hand over the answer to a pick. See loop.ts.
       if (this.tools.waiting) this.gpu?.device.queue.submit([]);
@@ -678,7 +770,7 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    const drawn = renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
+    const drawn = renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
     if (drawn) {
       this.fadeSketch();
       this.advanceReveal(dt);
@@ -725,7 +817,6 @@ export class App {
   private report(dt: number): void {
     const { state, world } = this;
     if (world?.takeImpacts && state.sound.value) this.sound.hear(world.takeImpacts(), this.ear(), world.params.dt);
-    this.frameTime += (dt - this.frameTime) * 0.08;
     const travelling = this.clock.travelling;
     if (travelling || state.past.value?.ahead) state.past.value = this.clock.reach;
     if (world && world.stats.tick !== this.seenTick) {
@@ -755,9 +846,13 @@ export class App {
     this.readoutAge = 0;
     this.reportSolver();
     // Statistics come from the last tick, and somebody may have built since.
-    if (world) state.stats.value = world.stats.bodies === world.bodyCount ? world.stats : { ...world.stats, bodies: world.bodyCount };
+    if (world) {
+      state.stats.value = world.stats.bodies === world.bodyCount ? world.stats : { ...world.stats, bodies: world.bodyCount };
+      if (this.tickCount > PROVEN_TICKS && state.playing.value) this.sizer.learn(world.bodyCount, world.params, world.tickMs ?? 0);
+    }
+    state.fps.value = this.loop.rate;
+    state.quality.value = this.governor.quality;
     state.past.value = this.clock.reach;
-    state.fps.value = 1 / Math.max(1e-3, this.frameTime);
     state.pixelsPerMetre.value = this.camera.pixelsPerMetre();
     state.strayed.value = this.camera.strayed;
     if (state.recording.value !== null || this.recorder.seconds !== null) state.recording.value = this.recorder.seconds;
@@ -766,8 +861,15 @@ export class App {
   /** What the panels cover. Figures of the Lab are fitted between them by frameLab. */
   private insets(): Partial<Insets> {
     if (!this.state.ui.visible.value) return this.lab ? this.labInsets : {};
-    const port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
-    if (!this.lab) return measureInsets(port);
+    const port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, now = performance.now();
+    if (!this.lab) {
+      // Asking the page where its panels are makes it lay itself out. Now and then is enough, but not where a sheet can be dragged.
+      if (now - this.measuredAt > (narrow.value ? 0 : MEASURE_EVERY)) {
+        this.measuredAt = now;
+        this.measured = measureInsets(port);
+      }
+      return this.measured;
+    }
     // On a small screen a panel slides in and can be dragged, and the figure goes along with it.
     if (port.width <= 720 || port.height <= 520) {
       const panels = rectsOf(`${LAB_PANELS}, .tool-slip`).map(({ left, top }) => `${Math.round(left)},${Math.round(top)}`).join();
@@ -794,6 +896,7 @@ export class App {
   private resize(): void {
     const { clientWidth, clientHeight } = this.canvas;
     this.density = window.devicePixelRatio;
+    this.measuredAt = -Infinity;
     this.camera.resize(clientWidth, clientHeight);
     const ratio = Math.min(MAX_PIXEL_RATIO, this.density || 1);
     let width = clientWidth * ratio, height = clientHeight * ratio;
@@ -801,6 +904,7 @@ export class App {
     const exact = this.devicePixels;
     if (exact && Math.abs(exact.width - width) < 2 && Math.abs(exact.height - height) < 2) ({ width, height } = exact);
     this.renderer?.resize(width, height);
+    this.governor.relearn();
   }
 
   private undo(): void {
@@ -853,8 +957,15 @@ export class App {
       this.worlds.built();
       this.remember();
     };
+    const plain = stateActions(state);
     return {
-      ...stateActions(state),
+      ...plain,
+      setView: (key, value) => {
+        plain.setView(key, value);
+        const setting = BY_HAND[key];
+        if (setting) this.governor.pin(setting);
+        else if (COSTLY.has(key)) this.governor.relearn();
+      },
       loadScene: (id) => {
         const def = findDef(id);
         if (!def) return;
@@ -877,7 +988,7 @@ export class App {
         // Shown at once, so that a slider being dragged does not jump back while the scene is built.
         const option = request.def.options?.find((o) => o.id === id);
         state.options.value = { ...state.options.value, [id]: option ? snap(option, value) : value };
-        void this.load({ ...request, options: { ...state.options.value } });
+        void this.load({ ...request, options: { ...state.options.value }, size: id === sizeOption(request.def)?.id ? 'person' : request.size });
       },
       setParam: (key, value) => setParams({ [key]: value }),
       resetParams: () => setParams(state.plateParams.value),
@@ -969,8 +1080,11 @@ export class App {
     if (!request) return '';
     const own = this.worlds.address(request.def);
     if (own) return own;
+    const options = changed(request.options, defaultOptions(request.def)) as Record<string, number>;
+    // Whoever follows the link has another graphics card.
+    if (request.size === 'card') delete options[sizeOption(request.def)!.id];
     return encodeHash({
-      scene: request.def.id, options: changed(request.options, defaultOptions(request.def)) as Record<string, number>, params: request.overrides,
+      scene: request.def.id, options, params: request.overrides,
       camera: withCamera ? this.camera.describe() : null,
     });
   }
@@ -980,6 +1094,7 @@ export class App {
    * this may happen, and whoever leafs through the plates does not want to come back to each of them. `renamed`: it is the same world as before.
    */
   private remember(renamed = false): void {
+    if (this.state.bench.value) return;
     clearTimeout(this.shareTimer);
     this.shareTimer = window.setTimeout(() => {
       const { scene } = decodeHash(location.hash), now = this.link(false);
@@ -990,6 +1105,7 @@ export class App {
 
   /** Someone edited the address or followed a link to this page. */
   private followHash(): void {
+    if (this.state.bench.value || location.hash === BENCH_HASH) return location.reload();
     const saved = worldInHash(location.hash);
     if (saved) {
       if (location.hash !== this.link(false)) void this.worlds.openHash(saved);

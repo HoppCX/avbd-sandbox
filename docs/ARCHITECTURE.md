@@ -42,7 +42,7 @@ For each of `substeps`, with h = dt / substeps:
 
 1. **Broadphase**: collider AABBs, Morton codes, radix sort, implicit 4-ary BVH, pair traversal.
 2. **Narrowphase**: manifolds from pairs and planes, matched to the previous step for warm starting (Sec. 3.7).
-3. **Contact adjacency**: CSR of manifolds per body.
+3. **Contact adjacency**: CSR of manifolds per body, each with the body on its other side, so that the colouring never reads a manifold.
 4. **Colouring**: incremental greedy, parallel Jacobi (Sec. 4 "Parallelization"), then bodies grouped by colour.
 5. **Init**: inertial target y (Eq. 2), adaptive initial guess, dual warm start (Eq. 19), C*(x^t) for joints, springs, tets.
 6. **Iterate**: for each colour, primal block solve; then the dual update for every constraint (Algorithm 1, lines 7-36).
@@ -280,6 +280,9 @@ every indirect dispatch with a dispatch of their own. Where the CPU knows that n
 to 2048 bodies, some 60 colliders for contacts), it sends them all and the surplus returns at once. Larger scenes use the counts found
 by the GPU. In the settled trebuchet (4 substeps of 10 iterations) this left 487 direct dispatches per tick of 146 direct and 445 indirect ones.
 
+The primal kernel is compiled twice, with and without joints, springs and tetrahedra (`override LINKS`). A scene of loose bodies runs the second, which needs
+fewer registers and so keeps more bodies in flight.
+
 ## The past
 
 `src/gpu/history.ts` keeps the last seconds on the GPU: 30 s at most, or what 256 MB hold (96 MB where the adapter offers no buffer of 1 GB). Every tick leaves
@@ -315,6 +318,13 @@ Colliders sorted by 30-bit Morton code of their centre form the leaves of a comp
 of level l+1 bounds nodes 4j..4j+3 of level l, the root is last. It is a linear BVH (the paper cites LBVH, Lauterbach et al. 2009) whose topology
 is implicit: no parent pointers, one dispatch per level, no cross-workgroup atomics ordering, and stackless traversal by index arithmetic.
 Padding leaves hold an inverted box and `leaves[i] = NONE`. Nodes are `Aabb`.
+
+The leaves are sorted every fourth tick (`SORT_EVERY` in `src/gpu/engine.ts`) and whenever bodies come, go or are moved from outside. In between,
+the tree is refitted in the old order, which costs 2 or 3 dispatches instead of up to 24 and finds the same pairs. The order only decides how tight the
+nodes are, and in four ticks few bodies get further than their own size.
+
+The table that finds last step's manifold of a pair is as large as the number of manifolds needs, not as large as its buffer: word 0 holds the mask,
+two to four slots per manifold follow (`manifold-hash.wgsl`).
 
 Planes are not in the tree. Every collider is tested against every plane in the narrowphase.
 
@@ -405,6 +415,9 @@ gives an even edge between bright and dark. Whoever reads the scene texture call
 `wgsl/shadow_coarse.wgsl` keeps the highest caster of every 32 x 32 texels of the shadow maps. Pixels with nothing above them, most of the ground, are done after
 a few looks at it, and the time goes into a wider search where thin things may cast a shadow.
 
+`FrameInput.quality` (`Quality` in `src/render/types.ts`) turns down what a frame costs without touching `ViewSettings`: a share of the internal
+resolution, half the samples and a quarter of the texels for shadows, one direction instead of two for the occlusion, fewer particles.
+
 ### Impacts
 
 What strikes and what gives way in a tick is a list of 256 records (`src/gpu/passes/impacts.ts`, `wgsl/impact.wgsl`), rewritten every tick, mostly empty.
@@ -456,6 +469,24 @@ has just struck rests for 0.07 s. `synth.ts` plays them on the audio thread (`wo
   that no peak passes the ceiling and a thousand bricks are a deep rumble. In slow motion everything is lower and longer.
 - `Synth` needs no browser. `tests/unit/audio.test.ts` renders with it and checks levels, offsets, decays, spectra and clicks.
 
+## Keeping pace
+
+- **Clock** (`src/app/loop.ts`): one tick is 1/60 s whatever the display does. A tick runs when the picture has used up the one before, so at 60 Hz every
+  picture shows the state just computed. `Display` finds the true period in the rounded timestamps of the browser, and displays within 1.2% of a simple
+  ratio to the tick rate (59.94, 120, 240 Hz) are treated as if they had it, so that every tick is shown for equally long.
+- **Governor** (`src/app/governor.ts`): picks a step from a list of `every` nth refresh and `Quality`, best first. On a display faster than 60 Hz it gives up
+  what cannot be seen and up to 28% of the pixels to reach every refresh, then every second one in full, and so on; below 60 Hz it goes down to half the
+  resolution. It steps down only when pictures really come late, by as much as GPU timestamps say (or, without them, the time until the queue is empty),
+  and up again one step at a time when there is room. A step at which pictures came late is left alone for 20 s, then 40 s and so on, which is what keeps
+  it from swinging. A setting that the person touches by hand is out of its reach, and "Keep it smooth" switches it off. A picture that stands still
+  for 12 frames is drawn at full quality. `tests/unit/governor.test.ts` runs it against a model of displays and graphics cards.
+- **Size** (`src/app/sizing.ts`): options with `auto` in `SceneOption` open with as many bodies as fit into 6 ms of GPU time per tick. The time per body comes
+  from an unseen trial of 2000 and then 8000 blocks (only once pipelines exist) and from every large scene that runs, and is kept in `localStorage` with the
+  name of the card. A number from a link or a person always wins, and a chosen one never goes into a link.
+- **Benchmark**: the address `#bench` times nine fixed scenes (`src/app/bench.ts`): GPU time per phase, cost of a tick in all with and without the direct
+  dispatches of `passes/dispatch.ts`, cost of a picture, and frames per second without a display to wait for. `tools/bench-count.mjs` counts dispatches,
+  workgroups, passes and bytes per tick, which needs no graphics card.
+
 ## Memory
 
 A graphics card need not offer more than 128 MB in one storage binding and 256 MB in one buffer, 16 KB of memory for a workgroup and 8 storage
@@ -468,33 +499,33 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 
 | Scene | Moving bodies | Buffers, MB | The largest one, MB | Bodies at the largest settings | Buffers, MB | The largest one, MB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ring wall | 6,017 | 35 | 14 | 110,081 | 371 | 134 |
-| Rows of pyramids | 8,010 | 45 | 18 | 200,020 | 435 | 134 |
+| Ring wall | 6,017 | 36 | 14 | 110,081 | 375 | 134 |
+| Rows of pyramids | 8,010 | 46 | 18 | 200,020 | 439 | 134 |
 | Stiff and soft springs | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
-| Flag on a bending pole | 1,520 | 20 | 7.6 | 1,520 | 20 | 7.6 |
+| Flag on a bending pole | 1,520 | 21 | 7.6 | 1,520 | 21 | 7.6 |
 | Card tower | 126 | 12 | 4.6 | 301 | 13 | 5.0 |
 | Heavy pendulum | 51 | 12 | 4.5 | 51 | 12 | 4.5 |
 | Two weights on a chain | 52 | 12 | 4.5 | 52 | 12 | 4.5 |
 | Growing stack | 7 | 12 | 4.4 | 9 | 12 | 4.4 |
 | Friction ramp | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
-| Chain mail | 478 | 21 | 8.7 | 2,130 | 86 | 37 |
-| Breakable wall | 813 | 8.4 | 2.8 | 1,818 | 14 | 5.0 |
-| Rain on a sheet | 11,964 | 73 | 27 | 57,464 | 324 | 123 |
+| Chain mail | 478 | 21 | 8.7 | 2,130 | 87 | 37 |
+| Breakable wall | 813 | 8.5 | 2.8 | 1,818 | 14 | 5.0 |
+| Rain on a sheet | 11,964 | 74 | 27 | 57,464 | 328 | 123 |
 | Masonry arch | 19 | 12 | 4.4 | 31 | 12 | 4.5 |
 | Plank bridge | 32 | 12 | 4.6 | 40 | 12 | 4.6 |
 | Block tower | 54 | 12 | 4.5 | 150 | 12 | 4.7 |
 | Wrecking ball | 78 | 12 | 4.5 | 169 | 12 | 4.7 |
-| Domino spiral | 421 | 5.6 | 2.0 | 3,001 | 19 | 7.5 |
+| Domino spiral | 421 | 5.7 | 2.0 | 3,001 | 19 | 7.5 |
 | Rover | 23 | 12 | 4.6 | 23 | 12 | 4.6 |
 | Trebuchet | 45 | 12 | 4.5 | 45 | 12 | 4.5 |
-| Tumbling drum | 320 | 5.2 | 1.8 | 4,000 | 25 | 9.6 |
+| Tumbling drum | 320 | 5.3 | 1.8 | 4,000 | 25 | 9.6 |
 | Tensegrity tower | 13 | 12 | 4.4 | 25 | 12 | 4.4 |
-| Jelly and crates | 1,006 | 8.1 | 2.8 | 1,006 | 8.1 | 2.8 |
-| Trampoline | 1,557 | 21 | 8.0 | 1,821 | 23 | 8.6 |
-| Curtain to cut | 3,096 | 32 | 11 | 11,749 | 85 | 29 |
-| Stairs | 99 | 4.1 | 1.3 | 880 | 8.5 | 3.0 |
-| Hopper | 3,000 | 19 | 7.6 | 60,000 | 313 | 129 |
-| N boxes | 10,000 | 54 | 22 | 200,000 | 435 | 134 |
+| Jelly and crates | 1,006 | 8.2 | 2.8 | 1,006 | 8.2 | 2.8 |
+| Trampoline | 1,557 | 22 | 8.0 | 1,821 | 23 | 8.6 |
+| Curtain to cut | 3,096 | 32 | 11 | 11,749 | 86 | 29 |
+| Stairs | 99 | 4.2 | 1.3 | 880 | 8.6 | 3.0 |
+| Hopper | 3,000 | 19 | 7.6 | 60,000 | 317 | 129 |
+| N boxes | 10,000 | 55 | 22 | 200,000 | 439 | 134 |
 | The comparisons of the Lab, computed on the CPU | up to 357 | under 1 | 0.4 | | | |
 
 The picture comes on top, with 4x antialiasing. Large windows get 6 million pixels, and up to 16 million if the visitor raises the resolution

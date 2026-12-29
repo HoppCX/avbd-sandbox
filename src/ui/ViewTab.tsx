@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import type { ColorMode, ViewSettings } from '../render/types.ts';
+import type { ColorMode, Quality, ViewSettings } from '../render/types.ts';
 import { effectiveView, type ColorLegend } from '../app/state.ts';
 import { CaptureButtons } from './Colophon.tsx';
 import { useUi } from './context.ts';
@@ -69,6 +69,8 @@ export function ViewTab(): JSX.Element {
       <section class="section">
         <h3>Picture</h3>
         <div class="checks is-pairs">{toggles(QUALITY)}</div>
+        <Check label="Keep it smooth" checked={state.adaptive.value} onChange={(v) => void (state.adaptive.value = v)} />
+        <p class="aside">{smoothness(state.adaptive.value, state.quality.value)}</p>
         <div class="field">
           <span class="field-name">Resolution</span>
           <Slider label="Resolution" value={view.renderScale} scale={RENDER_SCALE} mark={1} onChange={(v) => actions.setView('renderScale', v)} />
@@ -90,6 +92,13 @@ export function ViewTab(): JSX.Element {
       )}
     </div>
   );
+}
+
+function smoothness(adaptive: boolean, quality: Readonly<Quality>): string {
+  if (!adaptive) return 'Everything as set above, however long a picture takes.';
+  if (quality.scale < 1) return `Drawn at ${Math.round(100 * quality.scale)} % of the resolution at the moment, so that pictures come on time. What you set by hand stays.`;
+  if (quality.shadows < 1 || quality.occlusion < 1) return 'Shadows take fewer samples at the moment, so that pictures come on time.';
+  return 'Nothing had to be given up. Where the graphics card falls behind, resolution goes down in small steps.';
 }
 
 function Legend({ legend }: { legend: ColorLegend }): JSX.Element {

@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'vitest';
 import { compiled } from '../../src/gpu/compile.ts';
 import type { Capacities, WorldBuffers } from '../../src/gpu/buffers.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
-import { BF, BODY, BODY_WORDS, CNT, COLLIDER, COLLIDER_WORDS, IA, NONE, PARAMS } from '../../src/gpu/layout.ts';
+import { BF, BODY, BODY_WORDS, CNT, COLLIDER, COLLIDER_WORDS, IA, NONE, PARAMS, POSE_WORDS } from '../../src/gpu/layout.ts';
 import { Broadphase, PAIR_WORKGROUP } from '../../src/gpu/passes/broadphase.ts';
 import type { Vec3 } from '../../src/scene/types.ts';
 import { storage, testDevice } from './helpers.ts';
@@ -192,6 +192,19 @@ test.each([1, 7, 500, 1770, 5000, 7139, 7140, 7141])('overflow with room for %i 
   expect(seen.size).toBe(stored);
   expect(got.boxArgs[3]).toBe(nBox);
   expect(got.otherArgs[3]).toBe(nOther);
+});
+
+test('leaves in the order of an earlier build find the same pairs', async () => {
+  const maker = zoo(900, 8, 2.5), got = await run(maker), r = random(17);
+  const before = [...got.box, ...got.other].toSorted();
+  const poses = new Float32Array(await readBuffer(device, got.buffers.poses));
+  maker.bodies.forEach((b, i) => { if (b.motion === 'dynamic') for (let k = 0; k < 3; k++) poses[i * POSE_WORDS + k]! += between(r, -0.6, 0.6); });
+  device.queue.writeBuffer(got.buffers.poses, 0, poses);
+  submit(device, (pass) => got.broadphase.encode(pass, false));
+  const now = await collect(got.buffers, got.broadphase), want = await bruteForce(maker, got.buffers);
+  expect(now.box.toSorted()).toEqual(want.box.toSorted());
+  expect(now.other.toSorted()).toEqual(want.other.toSorted());
+  expect([...now.box, ...now.other].toSorted()).not.toEqual(before);
 });
 
 test('a pair missed by neither side when bodies approach fast', async () => {

@@ -4,7 +4,7 @@ import { SceneBuilder } from '../builder.ts';
 import type { SceneDef } from '../types.ts';
 import { countOption, floor, paint, paints, read, rollingSpin } from './common.ts';
 
-const COUNT = countOption('count', 'Blocks', 2000, 200_000, 8000);
+const COUNT = countOption('count', 'Blocks', 2000, 200_000, 8000, 50_000);
 const BASE = 6;
 const PER_PYRAMID = (BASE * (BASE + 1) * (2 * BASE + 1)) / 6;
 

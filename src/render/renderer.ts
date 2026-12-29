@@ -11,6 +11,7 @@
 
 import { areCompiled, compiled, compileNow, type Pending } from '../gpu/compile.ts';
 import type { GpuContext } from '../gpu/device.ts';
+import { SpanTimer } from '../gpu/span-timer.ts';
 import type { RenderWorld } from '../sim/types.ts';
 import { packPalette, type Span } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
@@ -25,7 +26,6 @@ import {
 import { PostStage } from './post.ts';
 import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
-import { FrameTimer } from './timer.ts';
 import type { TracedLighting } from './traced.ts';
 import { remainder, type Extent } from './reveal.ts';
 import { ColorScale } from './scale.ts';
@@ -82,7 +82,7 @@ interface Targets {
 export class Renderer {
   private readonly frame = createFrameStruct();
   private readonly context: GPUCanvasContext;
-  private readonly timer: FrameTimer | null;
+  private readonly timer: SpanTimer | null;
   /** Called when the graphics memory did not suffice for the resolution. The renderer has gone on with fewer pixels by then. */
   onShortage: ((width: number, height: number) => void) | null = null;
   /** Pixels that fit into memory, as far as is known. */
@@ -124,7 +124,7 @@ export class Renderer {
     this.context = context;
     context.configure({ device: gpu.device, format, alphaMode: 'opaque' });
     this.scale = new ColorScale(gpu.device);
-    this.timer = gpu.timestamps ? new FrameTimer(gpu.device) : null;
+    this.timer = gpu.timestamps ? new SpanTimer(gpu.device, 'frame time') : null;
   }
 
   /** A renderer with everything but the traced lighting compiled. */
@@ -175,6 +175,9 @@ export class Renderer {
 
   /** Smoothed GPU time of a frame, or null when the device cannot measure it. */
   get gpuMs(): number | null { return this.timer?.milliseconds ?? null; }
+
+  /** The same for the latest frame measured. */
+  get latestMs(): number | null { return this.timer?.latest ?? null; }
 
   /** For tests and tooling. `traced` is null while the raster path draws. */
   get debug(): Pick<Stages, 'instances' | 'surfaces'> & { traced: TracedLighting | null } {

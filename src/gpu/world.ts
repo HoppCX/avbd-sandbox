@@ -20,6 +20,7 @@ import {
 import { HoldProbe } from './passes/hold.ts';
 import { IMPACT_CAPACITY, ImpactPass, type RawImpact } from './passes/impacts.ts';
 import { PhaseTimer } from './passes/phase-timer.ts';
+import { SpanTimer } from './span-timer.ts';
 import type { Measurement } from './passes/stats.ts';
 import { MATERIAL_WORDS, VISUAL_WORDS, packMaterial, packVisual, uploadSurface } from './render-data.ts';
 import { Roster, type RosterState, type Spawned } from './roster.ts';
@@ -27,7 +28,7 @@ import { takeSnapshot } from './snapshot.ts';
 
 /** Materials added while running: the tools use a handful, scripts perhaps a few more. */
 const SPARE_MATERIALS = 128;
-/** Ticks between measurements, and between those that also time the phases. */
+/** Ticks between measurements, and between those that also time the phases unless told otherwise. */
 const STATS_EVERY = 2;
 const TIMING_EVERY = 16;
 /** Colours recorded beyond the largest of the latest counts, so that a few new contacts do not push bodies into the Jacobi bucket. */
@@ -71,6 +72,7 @@ export class GpuWorld implements SimWorld {
   private readonly holdProbe: HoldProbe;
   /** Mass of all that hangs on the grabbed body. */
   private heldMass = 0;
+  private readonly span: SpanTimer | null;
   private readonly posesPrev: GPUBuffer;
   private readonly posesCurr: GPUBuffer;
   private readonly visuals: GPUBuffer;
@@ -110,6 +112,8 @@ export class GpuWorld implements SimWorld {
   private paramsDirty = false;
   private readonly recentColors: number[] = [];
   private timings = 0;
+  /** Ticks between those that also time the phases. */
+  timingEvery = TIMING_EVERY;
   private tick = 0;
   private latest: SimStats;
   private growing = false;
@@ -163,6 +167,7 @@ export class GpuWorld implements SimWorld {
     this.timer = gpu.timestamps ? new PhaseTimer(device) : null;
     const { caps, packed } = engine.buffers, spare = caps.bodies - extended.bodies.length;
     this.roster = new Roster(scene, extended, packed.colliderCount, spare, packed.liveTets);
+    this.span = gpu.timestamps ? new SpanTimer(device, 'tick time') : null;
 
     const make = (label: string, words: number): GPUBuffer => device.createBuffer({
       label, size: Math.max(16, words * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -208,6 +213,7 @@ export class GpuWorld implements SimWorld {
   get stats(): SimStats { return this.latest; }
   /** Share of the kernels for the first tick that are compiled, 0..1. */
   get progress(): number { return this.opening.reduce((n, kernel) => n + (kernel.compiled ? 1 : 0), 0) / this.opening.length; }
+  get tickMs(): number | null { return this.span?.latest ?? null; }
   get capacities(): Readonly<Capacities> { return this.engine.buffers.caps; }
 
   setParams(patch: Partial<SolverParams>): void {
@@ -231,9 +237,8 @@ export class GpuWorld implements SimWorld {
     this.keepStart(enc);
     const tick = ++this.tick;
     enc.copyBufferToBuffer(this.posesCurr, 0, this.posesPrev, 0, bytes);
-    engine.fields.encodeAll(enc);
-    const timed = timer?.ready && tick % TIMING_EVERY === 0 ? timer : null;
-    engine.encodeTick(enc, this.solverParams, timed);
+    const timed = timer?.ready && tick % this.timingEvery === 0 ? timer : null;
+    engine.encodeTick(enc, this.solverParams, timed, timed ? undefined : this.span?.whole());
     enc.copyBufferToBuffer(engine.buffers.poses, 0, this.posesCurr, 0, bytes);
     const { impacts } = engine;
     if (this.watching.report) impacts?.encodeReport(enc, tick);
@@ -243,8 +248,10 @@ export class GpuWorld implements SimWorld {
     const grabbed = engine.buffers.paramWords.u[PARAMS.grabBody]!;
     if (grabbed !== NONE) this.holdProbe.encode(enc, this.posesCurr, grabbed);
     timed?.resolve(enc);
+    if (!timed) this.span?.resolve(enc);
     device.queue.submit([enc.finish()]);
 
+    if (!timed) this.span?.collect();
     void this.holdProbe.collect().then((pose) => { if (pose) this.feel(grabbed, pose); });
     void impacts?.collect().then((list) => { if (this.watching.report) this.hear(list); });
     void timed?.collect().then((gpu) => { if (gpu) this.latest = { ...this.latest, gpu: this.averaged(gpu) }; });
@@ -497,7 +504,6 @@ export class GpuWorld implements SimWorld {
       this.enter(moment);
       for (const edit of moment.edits) edit(engine);
       submit((enc) => {
-        engine.fields.encodeAll(enc);
         engine.encodeTick(enc, moment.params, null);
         if (t < tick) history.restore(enc, engine, t);
       });
@@ -578,9 +584,8 @@ export class GpuWorld implements SimWorld {
   }
 
   get pending(): boolean {
-    const needs = this.engine.tickNeeds();
-    if (areCompiled(needs)) return this.waiting.length > 0;
-    void compileNow(needs).catch(() => {});
+    if (this.engine.canTick()) return this.waiting.length > 0;
+    void compileNow(this.engine.tickNeeds()).catch(() => {});
     return true;
   }
 
@@ -912,6 +917,7 @@ export class GpuWorld implements SimWorld {
     this.history.destroy();
     this.holdProbe.destroy();
     this.timer?.destroy();
+    this.span?.destroy();
     this.surfaces.forEach(destroySurface);
     for (const b of [this.posesPrev, this.posesCurr, this.visuals, this.materials, this.matterWords]) b.destroy();
   }

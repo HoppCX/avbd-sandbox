@@ -6,13 +6,14 @@ import { AdjacencyPass, type ManifoldSlot } from './adjacency.ts';
 import { ColoringPass } from './coloring.ts';
 import { dispatchCounted, mostManifolds } from './dispatch.ts';
 import { FinishPass } from './finish.ts';
-import { InitPass, present } from './init.ts';
+import { InitPass, dispatchLinks, present } from './init.ts';
 import { STIFFNESS_DEFINES as defines } from './numerics.ts';
 import type { Scan } from './scan.ts';
 
 export type { ManifoldSlot } from './adjacency.ts';
 
 const SLOT = 256;
+const SLOT_OFFSETS = Uint32Array.from({ length: 2 * MAX_COLORS }, (_, i) => i * SLOT);
 
 type DualKernels = Record<'contacts' | 'joints' | 'springs' | 'tets', Kernel>;
 
@@ -20,7 +21,7 @@ type DualKernels = Record<'contacts' | 'joints' | 'springs' | 'tets', Kernel>;
  * Augmented Vertex Block Descent on the GPU (Algorithm 1). One substep, after the narrowphase has filled `manifolds[slot]`,
  * CNT.MANIFOLDS and IA.MANIFOLDS (workgroups of 64); at most mostManifolds() of them, see dispatch.ts:
  *
- *     encodeAdjacency(pass, slot); encodeColoring(pass, slot); encodeInit(pass, slot);
+ *     encodeAdjacency(pass, slot); encodeColoring(pass); encodeInit(pass, slot);
  *     encodeIterations(pass, slot, iterations); encodeFinish(pass, slot);
  *
  * Every method only records dispatches, so the caller decides where compute passes begin and end. Counts, flags and the colour
@@ -37,7 +38,8 @@ export class Solver {
     private readonly coloring: ColoringPass,
     private readonly init: InitPass,
     private readonly finish: FinishPass,
-    private readonly primal: Kernel,
+    /** Large scenes are mostly contacts, and without the code for links the kernel needs fewer registers and runs more bodies at a time. */
+    private readonly primal: Record<'contacts' | 'links', Kernel>,
     private readonly copy: Kernel,
     private readonly dual: DualKernels,
     private readonly dualLast: DualKernels,
@@ -68,6 +70,9 @@ export class Solver {
       };
     };
 
+    const primal = (links: boolean): Kernel =>
+      kernel(device, { label: links ? 'primal' : 'primal.contacts', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines, constants: { LINKS: links ? 1 : 0 } });
+
     // One 256-byte slot { colour, stabilize } per colour, then the same again for the post-stabilisation sweep.
     const slots = device.createBuffer({ label: 'primal.slots', size: 2 * MAX_COLORS * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const words = new Uint32Array(slots.size / 4);
@@ -83,7 +88,7 @@ export class Solver {
     ], 'dual.contacts');
     return new Solver(
       buffers, scan, AdjacencyPass.create(device, buffers, scan), ColoringPass.create(device, buffers), InitPass.create(device, buffers), FinishPass.create(device, buffers),
-      kernel(device, { label: 'primal', code: wgsl('primal'), layouts: [primalLayout, slotLayout], defines }),
+      { contacts: primal(false), links: primal(true) },
       kernel(device, { label: 'primal.copy', code: wgsl('primal_copy'), layouts: [copyLayout] }),
       dualKernels(false), dualKernels(true), {
       primal: [primalGroup(0), primalGroup(1)],
@@ -99,13 +104,18 @@ export class Solver {
 
   /** What a substep takes with the links that are there now. */
   needs(): Kernel[] {
-    const { buffers, scan, adjacency, coloring, init, finish, primal, copy, dual, dualLast } = this;
+    const { buffers, scan, adjacency, coloring, init, finish, copy, dual, dualLast } = this;
     const closing = [dual, dualLast].flatMap((kernels) => [kernels.contacts, ...present(buffers, kernels).map(([links]) => links)]);
-    return [...scan.needs(), ...adjacency.needs(), ...coloring.needs(), ...init.needs(), primal, copy, ...closing, ...finish.needs()];
+    return [...scan.needs(), ...adjacency.needs(), ...coloring.needs(), ...init.needs(), this.primalNow(), copy, ...closing, ...finish.needs()];
   }
 
   /** What the first joint or spring of a scene adds to needs(). */
-  linkNeeds(kind: 'joints' | 'springs'): Kernel[] { return [this.init.link(kind), this.dual[kind], this.dualLast[kind]]; }
+  linkNeeds(kind: 'joints' | 'springs'): Kernel[] { return [this.primal.links, this.init.link(kind), this.dual[kind], this.dualLast[kind]]; }
+
+  private primalNow(): Kernel {
+    const { u } = this.buffers.paramWords;
+    return u[PARAMS.jointCount]! + u[PARAMS.springCount]! + u[PARAMS.tetCount]! > 0 ? this.primal.links : this.primal.contacts;
+  }
 
   /** vec4f per body: speed, load / weight, solver colour (31 = Jacobi, -1 = not solved), constraint error in metres. */
   get bodyInfo(): GPUBuffer { return this.finish.bodyInfo; }
@@ -115,7 +125,8 @@ export class Solver {
   /** Call when contacts and links have been replaced from outside. */
   restartColoring(): void { this.coloring.restart(); }
 
-  encodeColoring(pass: GPUComputePassEncoder, slot: ManifoldSlot): void { this.coloring.encode(pass, slot); }
+  /** Follows the lists that encodeAdjacency has made. */
+  encodeColoring(pass: GPUComputePassEncoder): void { this.coloring.encode(pass); }
 
   /** poses must hold x^t; afterwards it holds the initial guess and `bodies` holds x^t and y. */
   encodeInit(pass: GPUComputePassEncoder, slot: ManifoldSlot): void { this.init.encode(pass, slot); }
@@ -134,10 +145,10 @@ export class Solver {
     const first = stabilize ? MAX_COLORS : 0;
     const limit = Math.min(u[PARAMS.colorLimit]!, JACOBI_COLOR), bodies = u[PARAMS.bodyCount]!;
     const solve = (color: number): void => {
-      pass.setBindGroup(1, this.groups.slots, [(first + color) * SLOT]);
+      pass.setBindGroup(1, this.groups.slots, SLOT_OFFSETS, first + color, 1);
       dispatchCounted(pass, buffers, IA.COLOR0 + color, bodies);
     };
-    pass.setPipeline(this.primal.pipeline);
+    pass.setPipeline(this.primalNow().pipeline);
     pass.setBindGroup(0, this.groups.primal[slot]);
     for (let color = 0; color < limit; color++) solve(color);
     solve(JACOBI_COLOR);
@@ -156,10 +167,7 @@ export class Solver {
     pass.setBindGroup(0, this.groups.contacts[slot]);
     dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     pass.setBindGroup(0, this.groups.links);
-    for (const [links, count] of present(this.buffers, kernels)) {
-      pass.setPipeline(links.pipeline);
-      pass.dispatchWorkgroups(Math.ceil(count / 64));
-    }
+    dispatchLinks(pass, this.buffers, kernels);
   }
 
   /**

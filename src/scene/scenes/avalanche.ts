@@ -7,7 +7,7 @@ import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
 import { countOption, floor, paint, paints, read } from './common.ts';
 
-const COUNT = countOption('count', 'Blocks', 500, 60_000, 3000);
+const COUNT = countOption('count', 'Blocks', 500, 60_000, 3000, 8000);
 
 const THROAT = 0.55;
 const MOUTH = 2.6;

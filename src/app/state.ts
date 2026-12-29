@@ -8,9 +8,10 @@
 // Components never reach past this file into the engine.
 import { batch, signal, type Signal } from '@preact/signals';
 import type { FieldKind, LinkKind, SimStats } from '../sim/types.ts';
+import type { BenchReport } from './bench.ts';
 import type { MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
-import { DEFAULT_VIEW, type ViewSettings } from '../render/types.ts';
+import { DEFAULT_VIEW, FULL_QUALITY, type Quality, type ViewSettings } from '../render/types.ts';
 
 // ---------------------------------------------------------------------------------------------------------------------- status
 
@@ -283,12 +284,18 @@ export interface AppState {
   options: Signal<Readonly<Record<string, number>>>;
   /** The last few worlds of the visitor, latest first. */
   shelf: Signal<readonly ShelfCard[]>;
+  /** The option whose value was chosen to suit the graphics card, not by the scene or a person. */
+  sizedOption: Signal<string | null>;
 
   params: Signal<Readonly<SolverParams>>;
   /** What "Return to this plate's values" returns to: DEFAULT_PARAMS with this scene's overrides. Marked on every slider. */
   plateParams: Signal<Readonly<SolverParams>>;
 
   view: Signal<Readonly<ViewSettings>>;
+  /** Whether the picture may be drawn with less effort than `view` asks for, to keep it smooth. */
+  adaptive: Signal<boolean>;
+  /** With how much effort it is drawn at the moment. */
+  quality: Signal<Readonly<Quality>>;
   legend: Signal<ColorLegend | null>;
 
   tool: Signal<ToolId>;
@@ -307,6 +314,7 @@ export interface AppState {
 
   /** Update at about 5 to 10 Hz: the readouts are text, and nobody reads faster. */
   stats: Signal<Readonly<SimStats>>;
+  /** Pictures per second, 0 while that is not known yet. */
   fps: Signal<number>;
   history: StatsHistory;
 
@@ -318,6 +326,9 @@ export interface AppState {
   strayed: Signal<boolean>;
   /** Where the Enter key applies the tool, in CSS pixels on the canvas, while the canvas has the focus of the keyboard. */
   aim: Signal<Readonly<{ x: number; y: number }> | null>;
+
+  /** Set while the page is a benchmark instead of a laboratory. */
+  bench: Signal<BenchReport | null>;
 
   /** Set while a side-by-side figure is loaded. */
   lab: Signal<LabModel | null>;
@@ -420,9 +431,12 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     scene: signal<SceneDef | null>(null),
     options: signal<Readonly<Record<string, number>>>({}),
     shelf: signal<readonly ShelfCard[]>([]),
+    sizedOption: signal<string | null>(null),
     params: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
     plateParams: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
     view: signal<Readonly<ViewSettings>>({ ...DEFAULT_VIEW, theme }),
+    adaptive: signal(true),
+    quality: signal<Readonly<Quality>>(FULL_QUALITY),
     legend: signal<ColorLegend | null>(null),
     tool: signal<ToolId>('grab'),
     toolOptions: signal<Readonly<ToolOptions>>(DEFAULT_TOOL_OPTIONS),
@@ -439,6 +453,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     tag: signal<Readonly<{ x: number; y: number; text: string }> | null>(null),
     strayed: signal(false),
     aim: signal<Readonly<{ x: number; y: number }> | null>(null),
+    bench: signal<BenchReport | null>(null),
     lab: signal<LabModel | null>(null),
     labAnchors: signal<readonly LabAnchor[]>([]),
     labVersion: signal(0),

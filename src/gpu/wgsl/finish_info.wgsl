@@ -25,7 +25,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var error = 0.0;
   let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
   for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
-    let m = adjacency[params.adjContactEntries + e];
+    let m = adjacency[params.adjContactEntries + 2u * e];
     for (var c = 0u; c < min(manifolds[m].count, 4u); c++) {
       force += length(vec3f(manifolds[m].c[c].lambdaN, manifolds[m].c[c].lambdaT, manifolds[m].c[c].lambdaB));
       error = max(error, manifolds[m].c[c].c0.x);

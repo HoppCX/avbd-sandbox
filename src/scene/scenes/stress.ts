@@ -5,7 +5,7 @@ import type { SceneDef } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
 import { countOption, floor, paint, paints, read } from './common.ts';
 
-const COUNT = countOption('count', 'Boxes', 1000, 200_000, 10_000);
+const COUNT = countOption('count', 'Boxes', 1000, 200_000, 10_000, 50_000);
 const CELL = 0.5;
 const HALF = 0.17;
 

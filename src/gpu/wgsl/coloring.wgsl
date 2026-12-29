@@ -10,12 +10,11 @@ struct Round { read: u32, tidy: u32 }
 @group(0) @binding(2) var<storage, read_write> colors: array<u32>;
 @group(0) @binding(3) var<storage, read> bodies: array<Body>;
 @group(0) @binding(4) var<storage, read> adjacency: array<u32>;
-@group(0) @binding(5) var<storage, read> manifolds: array<Manifold>;
-@group(0) @binding(6) var<storage, read> joints: array<Joint>;
-@group(0) @binding(7) var<storage, read> springs: array<Spring>;
-@group(0) @binding(8) var<storage, read> tets: array<Tet>;
+@group(0) @binding(5) var<storage, read> joints: array<Joint>;
+@group(0) @binding(6) var<storage, read> springs: array<Spring>;
+@group(0) @binding(7) var<storage, read> tets: array<Tet>;
 /// During `classify`: words 0..31 count the bodies per colour, word 32 the colours that are needed without a limit.
-@group(0) @binding(9) var<storage, read_write> order: array<atomic<u32>>;
+@group(0) @binding(8) var<storage, read_write> order: array<atomic<u32>>;
 
 const GAUSS_SEIDEL_COLORS: u32 = 0x7fffffffu;   // bits 0..30
 
@@ -49,9 +48,7 @@ fn survey(i: u32, readHalf: u32) {
   around = 0u;
   let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
   for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
-    let m = adjacency[params.adjContactEntries + e];
-    look(manifolds[m].bodyA);
-    look(manifolds[m].bodyB);
+    look(adjacency[params.adjContactEntries + 2u * e + 1u]);
   }
   let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
   for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {

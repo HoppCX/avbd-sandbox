@@ -40,12 +40,13 @@ fn makePair(a: u32, b: u32, bodyA: u32, bodyB: u32, frictionA: vec2f, frictionB:
 
 /// Last step's manifold of the same collider pair, or NONE.
 fn findPrevious(a: u32, b: u32) -> u32 {
-  var slot = manifoldKey(a, b) & params.hashMask;
-  for (var probes = 0u; probes <= params.hashMask; probes++) {
-    let entry = table[slot];
+  let mask = table[0];
+  var slot = manifoldKey(a, b) & mask;
+  for (var probes = 0u; probes <= mask; probes++) {
+    let entry = table[SLOTS + slot];
     if (entry == 0u) { return NONE; }
     if (previous[entry - 1u].colliderA == a && previous[entry - 1u].colliderB == b) { return entry - 1u; }
-    slot = (slot + 1u) & params.hashMask;
+    slot = (slot + 1u) & mask;
   }
   return NONE;
 }

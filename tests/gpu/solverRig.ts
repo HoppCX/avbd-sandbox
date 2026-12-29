@@ -145,7 +145,7 @@ export class Rig {
       for (let k = 0; k < 30 && done < ticks * params.substeps; k++, done++) {
         const pass = enc.beginComputePass();
         solver.encodeAdjacency(pass, this.slot);
-        solver.encodeColoring(pass, this.slot);
+        solver.encodeColoring(pass);
         solver.encodeInit(pass, this.slot);
         solver.encodeIterations(pass, this.slot, params.iterations);
         solver.encodeFinish(pass, this.slot);

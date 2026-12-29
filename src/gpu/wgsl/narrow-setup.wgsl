@@ -1,4 +1,5 @@
 #import "types"
+#import "manifold-hash"
 // Bookkeeping before and after the contact kernels: manifold counters, and item counts turned into indirect dispatches.
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -20,6 +21,7 @@ fn begin() {
   atomicStore(&counters[CNT_CONTACTS], 0u);
   atomicStore(&counters[CNT_MANIFOLDS_DROPPED], 0u);
   writeArgs(IA_PREV_MANIFOLDS, last);
+  writeArgs(IA_HASH, (hashMaskFor(last, params.hashMask) + 4u) / 4u);
   writeArgs(IA_PAIRS_BOX, min(atomicLoad(&counters[CNT_PAIRS_BOX]), params.pairCapacity));
   writeArgs(IA_PAIRS_OTHER, min(atomicLoad(&counters[CNT_PAIRS_OTHER]), params.pairCapacity));
 }

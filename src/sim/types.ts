@@ -217,6 +217,8 @@ export interface SimWorld {
   readonly stats: SimStats;
   /** Where the bodies were that the camera follows (scene/shots.ts), when `stats` was measured. Empty before that. */
   readonly watched?: ReadonlyMap<number, Vec3>;
+  /** GPU time of the latest measured tick in milliseconds, null or absent where it cannot be measured. */
+  readonly tickMs?: number | null;
   setParams(patch: Partial<SolverParams>): void;
   /** Time has to wait a moment, because something new in the world needs a kernel that is still being compiled. step() does nothing then. */
   readonly pending?: boolean;

@@ -24,7 +24,7 @@ export const CNT = {
   PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, CONTACTS: 3, PREV_MANIFOLDS: 4,
   COLORS: 5, JACOBI: 6, PAIRS_DROPPED: 7, MANIFOLDS_DROPPED: 8, COUNT: 16,
 } as const;
-export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, COLOR0: 8, COUNT: 40 } as const;
+export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, HASH: 4, COLOR0: 8, COUNT: 40 } as const;
 
 /** Strides in words. */
 export const PARAMS_WORDS = 48;
