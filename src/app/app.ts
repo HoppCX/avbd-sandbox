@@ -128,7 +128,9 @@ export class App {
   /** A scene that has been built because somebody is about to open it. */
   private prepared: { key: string; scene: SceneDesc } | null = null;
   /** What is on the page before the first scene can be drawn in full. */
-  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string; leaving: boolean } | null = null;
+  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string } | null = null;
+  /** The same drawing while the scene takes its place. */
+  private fading: App['sketch'] = null;
   /** `state.loading` tells about the solver. */
   private preparing = false;
 
@@ -395,6 +397,11 @@ export class App {
     this.world?.destroy();
     this.world = null;
     this.renderer = null;
+    // The drawing is all there is again.
+    if (this.fading) {
+      this.fading.canvas.style.opacity = '';
+      [this.sketch, this.fading] = [this.fading, null];
+    }
     this.gpu?.device.destroy(); // gives the memory back at once
     this.gpu = null;
     if (again) {
@@ -499,30 +506,39 @@ export class App {
     canvas.className = 'sketch';
     this.canvas.after(canvas);
     const drawing = Sketch.of(scene, canvas);
-    if (drawing) this.sketch = { drawing, canvas, view: '', leaving: false };
+    if (drawing) this.sketch = { drawing, canvas, view: '' };
     else canvas.remove();
   }
 
-  private dropSketch(): void {
-    this.sketch?.canvas.remove();
+  /**
+   * The drawing goes as the pieces arrive, by the clock of the arrival: where the first pictures take long, an empty plate would be all there is in
+   * the meantime. Called with every picture of the scene.
+   */
+  private fadeSketch(): void {
+    this.fading ??= this.sketch;
     this.sketch = null;
+    if (!this.fading) return;
+    const { fading } = this, { canvas } = fading;
+    if (this.reveal < REVEAL_SECONDS) {
+      canvas.style.opacity = String(1 - (this.reveal / REVEAL_SECONDS) ** 2);
+      return;
+    }
+    // Drawn is not yet shown.
+    const leave = (): void => {
+      if (this.fading !== fading) return;
+      this.fading = null;
+      canvas.style.opacity = '';
+      canvas.classList.add('is-done');
+      setTimeout(() => canvas.remove(), 1000);
+    };
+    void this.idle().then(leave, leave);
   }
 
-  /** The real thing is there as soon as the graphics card is done with its first picture. The lines stay for a moment, as a plan for the pieces that arrive. */
-  private fadeSketch(): void {
-    const { sketch } = this;
-    if (!sketch || sketch.leaving) return;
-    sketch.leaving = true;
-    const fade = (): void => {
-      if (this.sketch !== sketch) return;
-      // The device was lost with it, and the drawing is all there is again.
-      sketch.leaving = this.world !== null;
-      if (!sketch.leaving) return;
-      this.sketch = null;
-      sketch.canvas.classList.add('is-done');
-      setTimeout(() => sketch.canvas.remove(), 1500);
-    };
-    this.idle().then(fade, fade);
+  /** Takes the drawing away at once: what it shows is not coming, or not any more. */
+  private dropSketch(): void {
+    this.sketch?.canvas.remove();
+    this.fading?.canvas.remove();
+    this.sketch = this.fading = null;
   }
 
   /** The view that a scene opens with in this window. `camera`: the one of a link, which will follow. */
@@ -606,6 +622,8 @@ export class App {
     this.wanted = null;
     this.worlds.forgetChanges();
     this.tools.clear();
+    this.fading?.canvas.remove();
+    this.fading = null;
     const old = this.world;
     this.world = world;
     this.figure = lab;
@@ -777,7 +795,9 @@ export class App {
     this.camera.sways = state.playing.value && !this.lab && !this.director && !reducedMotion.matches;
     this.camera.update(dt);
     this.tools.update(dt);
-    if (this.sketch) this.drawSketch(this.sketch);
+    const drawing = this.sketch ?? this.fading;
+    if (drawing) this.drawSketch(drawing);
+    state.ready.value = this.running;
     if (!renderer || !world) return false;
     this.report(dt);
     const view = effectiveView(state);
@@ -800,8 +820,8 @@ export class App {
     this.showLab(camera);
     const drawn = renderer.render({ camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
     if (drawn) {
-      this.fadeSketch();
       this.advanceReveal(dt);
+      this.fadeSketch();
     }
     return drawn;
   }
