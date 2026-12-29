@@ -84,7 +84,7 @@ function track(points: readonly TrackPoint[], ball: number, guard = false): Part
 
 // ---------------------------------------------------------------------------------------------------------------------- 1. marble
 
-const MARBLE = 0.09;
+export const MARBLE = 0.09;
 const COIL = { x: -6, radius: 0.65, turns: 2, drop: 0.45, bottom: DECK + 1.15 };
 
 /** A marble on a coil of wire. It waits in a slight hollow at the top until it is pushed. */

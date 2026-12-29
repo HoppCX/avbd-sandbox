@@ -2,8 +2,8 @@
 
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef, SceneRuntime, Vec3 } from '../types.ts';
-import { FRONT, PLINTH, bellCrank, bigWheel, dominoes, jellyGate, lift, marbleRun, palette, tower, trampoline, trebuchet } from './contraption-stages.ts';
-import { countOption, floor, onAction, read } from './common.ts';
+import { FRONT, MARBLE, PLINTH, bellCrank, bigWheel, dominoes, jellyGate, lift, marbleRun, palette, tower, trampoline, trebuchet } from './contraption-stages.ts';
+import { PIGMENT, countOption, floor, onAction, read } from './common.ts';
 
 const BALLS = countOption('count', 'Balls in the tower', 60, 3000, 400);
 
@@ -15,7 +15,7 @@ export const contraption: SceneDef = {
   title: 'Chain reaction',
   category: 'machines',
   caption: 'One push on a marble, and eight stages set each other off until a trebuchet brings down a crate of balls. On the way, chain links of 150 grams carry 120 kilograms of iron.',
-  hint: 'The marble is pushed after a second and a half, or with Space. Take anything out of the machine and see where it stops.',
+  hint: 'The marble is pushed after a second and a half, or with Space, which then sends more marbles down. Take a part away and see where it stops.',
   keys: [' '],
   options: [BALLS],
   build(options) {
@@ -35,15 +35,16 @@ export const contraption: SceneDef = {
     const { post } = tower(b, p, read(options, BALLS));
 
     const velocity: Vec3 = [1.2, 0, 0];
+    const top = b.position(marble);
     const start = b.memory({ pushed: false });
     const push = (rt: SceneRuntime): void => {
       if (!start.pushed) rt.setBodyVelocity(marble, velocity);
+      else rt.spawn({ shape: { type: 'sphere', radius: MARBLE }, pos: [top[0], top[1] + 0.02, top[2]], linVel: velocity, friction: 0.5, material: { color: [...PIGMENT.vermilion], roughness: 0.2, pattern: 5 } });
       start.pushed = true;
     };
     const manual = onAction(push);
     b.script((rt) => {
-      if (rt.tick === 0) start.pushed = false;
-      if (rt.tick === PUSH) push(rt);
+      if (rt.tick === PUSH && !start.pushed) push(rt);
       manual(rt);
     });
 
