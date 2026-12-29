@@ -520,9 +520,14 @@ Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn
 ## Render data
 
 `VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
-Shapes 0-4 and 7 as SHAPE_*, 5 torus, NONE hidden (6 is a coil spring, which only the renderer knows). dims: box half
-extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube); hull (where its record begins in `RenderWorld.hulls`, in vec4f, as a float;
-bounding radius; 1).
+Shapes 0-4 and 7 as SHAPE_*, 5 torus, NONE hidden (6 is a coil spring, which only the renderer knows). dims: box half extents; sphere (r); capsule and cylinder
+(r, halfLength); torus (R, tube); hull (4 times the place of its record in `RenderWorld.hulls`, in vec4f, + a class by its number of triangles; bounding radius; 1,
+which the arrival of a scene scales).
+
+Hulls have pipelines of their own (`wgsl/instance_hull.wgsl`, `hull_lit.wgsl`), whose vertex shader pulls triangles from the record: one indirect draw per view for
+each of three classes, up to 12, 28 and 60 triangles. The fragment shader rounds the edges a little, for which every triangle in the record names the faces
+beyond its sides. These pipelines, and the rays that know hulls, are made when `RenderWorld.hulls` is first there, and until they are compiled the
+picture does without hulls. Worlds that never have any pay for neither.
 
 `Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, `sheer: f32` (0.42 unless the scene says otherwise).
 
@@ -677,7 +682,7 @@ shows keys or sticks beside the dock, `src/ui/DrivePad.tsx` puts a round pad or 
 
 - Rays meet what is drawn, where it is drawn. Every visual, spring and surface triangle gets a 48 B record per frame at its interpolated pose.
   From the broadphase the renderer takes only the order of the leaves; it refits boxes of its own over the records. Whatever has no collider of
-  its shape (cylinders, tori, decoration, springs, cloth, skins) goes to a second, smaller tree, sorted every 40 frames and refitted every frame.
+  its shape (tori, decoration, springs, cloth, skins, a cylinder that collides as a ball) goes to a second, smaller tree, sorted every 40 frames and refitted every frame.
 - A pixel's sun ray points to a random place on the sun's disc. A sky ray is cosine-distributed with a uniformly random length up to `skyReach`,
   so the chance that an occluder at distance t counts falls linearly from 1 to 0. The ground plane is intersected analytically.
 - Averages follow the surface (record now, record then), not the screen, and are as long as the light allows: every box carries how far its content

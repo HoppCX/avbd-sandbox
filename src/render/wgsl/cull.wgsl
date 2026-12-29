@@ -16,8 +16,8 @@ const BUCKETS: u32 = $BUCKETSu;
 const DRAWS: u32 = $DRAWSu;
 
 /// Mesh detail from the projected radius in pixels. Limits keep the silhouette's deviation from a circle below a quarter pixel.
-fn bucketOf(shape: u32, px: f32, camera: bool) -> u32 {
-  switch shape {
+fn bucketOf(inst: Inst, px: f32, camera: bool) -> u32 {
+  switch inst.surf & 255u {
     case MESH_BOX: { return $FIRST_BOXu; }
     case MESH_SPHERE: {
       return $FIRST_SPHEREu + select(select(select(select(4u, 3u, px < 400.0), 2u, px < 90.0), 1u, px < 22.0), 0u, px < 6.0);
@@ -25,6 +25,8 @@ fn bucketOf(shape: u32, px: f32, camera: bool) -> u32 {
     case MESH_CAPSULE: { return $FIRST_CAPSULEu + select(select(select(3u, 2u, px < 115.0), 1u, px < 20.0), 0u, px < 4.0); }
     case MESH_CYLINDER: { return $FIRST_CYLINDERu + select(select(2u, 1u, px < 40.0), 0u, px < 8.0); }
     case MESH_TORUS: { return $FIRST_TORUSu + select(select(2u, 1u, px < 50.0), 0u, px < 10.0); }
+    // As many triangles as it has, whatever its size.
+    case MESH_HULL: { return $FIRST_HULLu + (u32(inst.dims.x) & 3u); }
     default: { return $FIRST_COILu + select(1u, 0u, px < 90.0 || !camera); }
   }
 }
@@ -37,9 +39,8 @@ fn cameraCode(inst: Inst) -> u32 {
   let scale = frame.right.w / depth;
   if (inst.bound * scale < 0.3) { return 0u; }
   // Long thin things (ropes, springs) need detail for their thickness, not their length.
-  let shape = inst.surf & 255u;
-  let size = select(inst.bound, inst.dims.x, shape == MESH_CAPSULE);
-  return 1u + bucketOf(shape, size * scale, true);
+  let size = select(inst.bound, inst.dims.x, (inst.surf & 255u) == MESH_CAPSULE);
+  return 1u + bucketOf(inst, size * scale, true);
 }
 
 fn cascadeCode(inst: Inst, c: u32) -> u32 {
@@ -49,9 +50,8 @@ fn cascadeCode(inst: Inst, c: u32) -> u32 {
   let rz = inst.bound / info.z;
   if (abs(m.x) > 1.0 + r || abs(m.y) > 1.0 + r || m.z < -rz || m.z > 1.0 + rz) { return 0u; }
   if (inst.bound < 0.5 * info.x) { return 0u; }
-  let shape = inst.surf & 255u;
-  let size = select(inst.bound, inst.dims.x, shape == MESH_CAPSULE);
-  return 1u + bucketOf(shape, size / info.x, false);
+  let size = select(inst.bound, inst.dims.x, (inst.surf & 255u) == MESH_CAPSULE);
+  return 1u + bucketOf(inst, size / info.x, false);
 }
 
 @compute @workgroup_size(64)

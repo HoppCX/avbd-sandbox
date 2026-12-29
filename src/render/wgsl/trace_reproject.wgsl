@@ -21,6 +21,7 @@
 @group(0) @binding(14) var outCarried: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(15) var outRays: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(16) var outNormals: texture_storage_2d<rgba8snorm, write>;
+@group(0) @binding(17) var<storage, read> hulls: array<vec4f>;
 
 #import "render/trace_history"
 #import "render/trace_queue"

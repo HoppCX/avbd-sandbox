@@ -1,8 +1,9 @@
 // What exactly does a pixel show? The records know every surface in closed form, so points and normals need not be guessed from depth
 // differences, which go wrong along edges and in the cracks between bodies, and neither facets nor their edges show in the light.
 //
-// The importer provides `drawn: array<Drawn>`.
+// The importer provides `drawn: array<Drawn>` and `hulls: array<vec4f>`.
 #import "render/trace_drawn"
+#import "render/hull_record"
 
 const COIL_TURNS: f32 = 14.0;
 
@@ -31,6 +32,20 @@ fn seenTriangle(r: Drawn, p: vec3f) -> Seen {
   w /= w.x + w.y + w.z;
   let n = w.x * unpackNormal(r.kind >> 4u) + w.y * unpackNormal(r.bw) + w.z * unpackNormal(r.cw);
   return Seen(w.x * r.a + w.y * r.b + w.z * r.c, n * select(-1.0, 1.0, dot(n, facet) >= 0.0) / max(length(n), 1e-9), facet);
+}
+
+/// The face the point is closest to, among those the eye can see.
+fn seenHull(r: Drawn, q: vec4f, local: vec3f, viewer: vec3f) -> Seen {
+  let h = hullRecord(r.c.x);
+  var best = vec4f(0.0, 1.0, 0.0, -1e9);
+  for (var f = 0u; f < h.faceCount; f++) {
+    let plane = hulls[h.faces + 2u * f];
+    let height = dot(plane.xyz, local) - plane.w * r.c.z;
+    if (height > best.w && dot(plane.xyz, viewer) > plane.w * r.c.z) { best = vec4f(plane.xyz, height); }
+  }
+  if (best.w < -1e8) { best = vec4f(normalize(viewer), 0.0); }
+  let n = qrot(q, best.xyz);
+  return Seen(r.a + qrot(q, local - best.w * best.xyz), n, n);
 }
 
 /// `p` is the point that the depth buffer gives. Source trace.empty is the ground. A piece of torn cloth is no more than a plane there.
@@ -74,6 +89,7 @@ fn seenAt(source: u32, p: vec3f) -> Seen {
       away -= vec3f(local.x, 0.0, local.z) / max(length(local.xz), 1e-6) * r.c.x;
       radius = r.c.y;
     }
+    case MESH_HULL: { return seenHull(r, q, local, viewer); }
     case MESH_COIL: { away = coilAway(local, r.c.y, r.c.z); }
     default: {}
   }

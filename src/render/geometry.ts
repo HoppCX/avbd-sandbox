@@ -8,8 +8,11 @@
 //   coil      x = position along the wire 0..1, y = cos v, z = sin v, w = wire radius scale (0 closes the ends)
 //
 // Boxes need no vertex data: the vertex shader emits the three faces that look at the viewer (six triangles instead of twelve).
+// Hulls need none either, but have pipelines of their own, which pull the triangles from their records (wgsl/instance_hull.wgsl).
 
-export const MeshShape = { box: 0, sphere: 1, capsule: 2, cylinder: 4, torus: 5, coil: 6 } as const;
+import { HULL_CLASSES } from '../gpu/render-data.ts';
+
+export const MeshShape = { box: 0, sphere: 1, capsule: 2, cylinder: 4, torus: 5, coil: 6, hull: 7 } as const;
 
 export interface MeshRange { shape: number; indexCount: number; firstIndex: number; baseVertex: number }
 
@@ -21,9 +24,9 @@ export interface MeshLibrary {
 }
 
 /** Level-of-detail counts per shape. cull.wgsl receives the first bucket of each shape through these. */
-export const LOD_COUNT = { box: 1, sphere: 5, capsule: 4, cylinder: 3, torus: 3, coil: 2 } as const;
-export const FIRST_BUCKET = { box: 0, sphere: 1, capsule: 6, cylinder: 10, torus: 13, coil: 16 } as const;
-export const BUCKETS = 18;
+export const LOD_COUNT = { box: 1, sphere: 5, capsule: 4, cylinder: 3, torus: 3, coil: 2, hull: 3 } as const;
+export const FIRST_BUCKET = { box: 0, sphere: 1, capsule: 6, cylinder: 10, torus: 13, coil: 16, hull: 18 } as const;
+export const BUCKETS = 21;
 
 export interface Mesh { vertices: number[]; indices: number[] }
 
@@ -168,6 +171,8 @@ export function buildMeshLibrary(): MeshLibrary {
   for (const n of [12, 28, 80]) put(MeshShape.cylinder, cylinder(n));
   for (const [a, b] of [[14, 7], [32, 12], [80, 28]] as const) put(MeshShape.torus, torus(a, b));
   for (const [a, b] of [[10, 4], [24, 8]] as const) put(MeshShape.coil, coil(a, b));
+  // Not indexed, and of the same detail at any size: enough vertices for the largest hull of each class.
+  for (const triangles of HULL_CLASSES) buckets.push({ shape: MeshShape.hull, indexCount: 3 * triangles, firstIndex: 0, baseVertex: 0 });
   if (buckets.length !== BUCKETS) throw new Error('Mesh buckets out of step with FIRST_BUCKET');
   return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices), buckets };
 }

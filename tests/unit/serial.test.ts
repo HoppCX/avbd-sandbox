@@ -217,9 +217,9 @@ describe('cylinders and hulls in a file', () => {
     only.cylinder(1, 1, { at: [0, 0, 0] });
     expect((await encodeWorld(wrap(only.build())))[4]).toBe(4);
     // Cylinders that are only drawn have been there from the start.
-    const drawn = build('walker');
-    expect(drawn.visuals.some((v) => v.shape.type === 'cylinder')).toBe(true);
-    expect((await encodeWorld(wrap(drawn)))[4]).toBe(1);
+    const drawn = new SceneBuilder();
+    drawn.visual(drawn.box([1, 1, 1], { at: [0, 0, 0] }), { type: 'cylinder', radius: 0.5, halfLength: 2 });
+    expect((await encodeWorld(wrap(drawn.build())))[4]).toBe(1);
   });
 
   it('are refused, or made sound, when they are not what they claim to be', () => {

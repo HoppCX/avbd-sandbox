@@ -9,6 +9,7 @@
 // Output: share of sun rays that arrived, share of sky rays that did (-1 where none were sent), mean distance to what blocked the sun,
 // and the largest motion of anything a ray came close to.
 #import "render/common"
+#import "bvh_tree"
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> trace: Trace;
 @group(0) @binding(2) var<storage, read> drawn: array<Drawn>;
@@ -18,6 +19,7 @@
 @group(0) @binding(6) var<storage, read> queueInfo: QueueInfo;
 @group(0) @binding(7) var depth: texture_2d<f32>;
 @group(0) @binding(8) var outRays: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(9) var<storage, read> hulls: array<vec4f>;
 
 #import "render/trace_shapes"
 #import "render/trace_sampling"
@@ -34,23 +36,30 @@ var<private> tested: u32;
 /// Largest motion among the leaves the ray touched.
 var<private> motion: f32;
 
-// What the shared traversal needs to know about the main tree.
-fn rayNode(i: u32) -> Aabb { return nodes[i]; }
-fn rayLeaf(i: u32) -> u32 {
-  let node = nodes[i];
-  let source = u32(node.lo.w);
-  if (source == own) { return NONE; }
-  motion = max(motion, node.hi.w);
-  tested = source;
-  return source;
+/// Whether anything in the main tree stops the ray. The walk is that of traceAny() in "raycast", past the records of what is drawn.
+fn traceAnyDrawn(ray: Ray) -> bool {
+  let inverse = raySafeInverse(ray.d);
+  let top = treeTop(trace.leaves);
+  var at = TreeCursor(top, 0u);
+  while ((at.index << (2u * at.level)) < trace.leaves) {
+    let node = nodes[levelStart(trace.leaves, at.level) + at.index];
+    if (rayTouchesBox(ray.o, inverse, ray.tMin, ray.tMax, node.lo.xyz, node.hi.xyz)) {
+      if (at.level > 0u) {
+        at = TreeCursor(at.level - 1u, at.index * 4u);
+        continue;
+      }
+      let source = u32(node.lo.w);
+      if (source != own) {
+        motion = max(motion, node.hi.w);
+        tested = source;
+        let t = raySolid(ray.o, ray.d, drawn[source]);
+        if (t >= ray.tMin && t <= ray.tMax) { return true; }
+      }
+    }
+    at = treeSkip(at.level, at.index, top);
+  }
+  return false;
 }
-fn rayCollider(source: u32) -> Collider {
-  let r = drawn[source];
-  let round = r.kind != MESH_BOX;
-  return Collider(vec4f(r.a, select(0.0, r.c.x, round)), rotationOf(r), vec4f(r.c, 0.0), 0u, r.kind, 0u, 0u, vec2f(0.0), vec2f(0.0));
-}
-/// Records are in world space already.
-fn rayPose(body: u32) -> Pose { return Pose(vec4f(0.0), vec4f(0.0, 0.0, 0.0, 1.0)); }
 
 /// The same walk through the second tree, whose leaves hold more kinds of shapes.
 fn traceAnyExtra(ray: Ray) -> bool {
@@ -77,7 +86,7 @@ fn traceAnyExtra(ray: Ray) -> bool {
   return false;
 }
 
-fn blocked(ray: Ray) -> bool { return traceAny(ray, trace.leaves) || traceAnyExtra(ray); }
+fn blocked(ray: Ray) -> bool { return traceAnyDrawn(ray) || traceAnyExtra(ray); }
 
 /// Lifts a point of a triangle to where the smooth surface would be (Hanika 2021), so that facets of a bent mesh do not shade their
 /// neighbours where the light only grazes.

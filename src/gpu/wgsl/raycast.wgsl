@@ -25,31 +25,6 @@ struct RayHit {
   collider: u32,           // NONE = miss
 }
 
-/// Range of distances inside the solid cylinder of radius r and half height h around Y; empty (x > y) when missed.
-fn cylinderSpan(o: vec3f, d: vec3f, r: f32, h: f32) -> vec2f {
-  let inverse = raySafeInverse(d);
-  let cap = vec2f(-h - o.y, h - o.y) * inverse.y;
-  var span = vec2f(min(cap.x, cap.y), max(cap.x, cap.y));
-  let a = dot(d.xz, d.xz);
-  let mid = -dot(o.xz, d.xz) / max(a, 1e-12);
-  let foot = o.xz + mid * d.xz;
-  let q = r * r - dot(foot, foot);
-  if (a < 1e-12) { return select(vec2f(1.0, 0.0), span, dot(o.xz, o.xz) < r * r); }
-  if (q < 0.0) { return vec2f(1.0, 0.0); }
-  let s = sqrt(q / a);
-  return vec2f(max(span.x, mid - s), min(span.y, mid + s));
-}
-
-fn rayCylinder(o: vec3f, d: vec3f, r: f32, h: f32) -> vec4f {
-  let span = cylinderSpan(o, d, r, h);
-  if (span.x < 0.0 || span.x > span.y) { return RAY_MISS; }
-  // Through a cap if that is where it crosses the plane of one, which is the later of the two crossings.
-  let cap = (-sign(d.y) * h - o.y) * raySafeInverse(d).y;
-  if (cap == span.x) { return vec4f(0.0, -sign(d.y), 0.0, span.x); }
-  let p = o.xz + span.x * d.xz;
-  return vec4f(p.x / r, 0.0, p.y / r, span.x);
-}
-
 /// Solid half-space y <= 0 of the plane's frame.
 fn rayPlaneLocal(o: vec3f, d: vec3f) -> vec4f {
   if (o.y < 0.0 || d.y >= 0.0) { return RAY_MISS; }
