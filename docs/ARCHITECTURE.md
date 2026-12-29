@@ -544,6 +544,12 @@ the GPU from the list of impacts, in the encoder of the tick itself (`SimWorld.o
 The tools answer by themselves (`Tools.onDeed`, `App.answer`): a ring drawn on the surface for a third of a second (`src/app/marks.ts`, in real time, so also
 while the world stands still), a sound, and dust from a blast or from what is removed.
 
+`src/app/input.ts` adds up what comes from the keys, the pads on the screen and a gamepad. `controlsOf` (`src/app/levers.ts`) says in words what the keys of a
+scene do, also for one that has no `controls`; the interface and the gamepad go by its answer (`AppState.controls`). The arrows are the second stick if a scene
+lists one of them, otherwise the same as W A S D. `src/app/gamepad.ts` reads the pad that was touched last, takes out the dead zone, ignores buttons that were
+already down when it appeared, and knows by its name what is printed on it. Sticks and triggers that a scene leaves alone move the camera. `src/ui/Helm.tsx`
+shows keys or sticks beside the dock, `src/ui/DrivePad.tsx` puts a round pad or a lever under each thumb.
+
 ### Traced lighting
 
 `ViewSettings.lighting = 'traced'` replaces shadow maps and screen-space occlusion by rays (`src/render/traced.ts`, `trace-scene.ts`,
@@ -698,7 +704,7 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
 - `npm run check:lost`: takes the graphics card away from the application in the ways that happen to visitors, on the same card made of paper;
   with `BROWSER=webkit` or `firefox` in the engines of Safari and Firefox.
 - `npm run check:tour`: takes the guided tour on the same card, by mouse, finger and keyboard, and interrupts it.
-- `npm run check:phone`: uses the application on a phone, with touches and on the same card: what fingers do to the view and to sheets, and that everything is on
-  the screen.
+- `npm run check:phone`: uses the application on a phone, with touches and on the same card: what fingers do to the view, to sheets and to a
+  machine with two sticks, and that everything is on the screen.
 - `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.
 - Statistical, not bitwise, agreement between GPU and CPU: atomics make constraint order vary between runs.

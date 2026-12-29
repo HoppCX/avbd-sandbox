@@ -45,8 +45,9 @@ export function HelpSheet(): JSX.Element {
             <p class="aside">
               {keys
                 ? 'Some plates take keys for themselves: W A S D and the arrows to steer, Space to act. Their captions say so, touch screens show buttons, and K still pauses.'
-                : 'Some plates can be steered. They show a pad for the left thumb, and a button for the right one if there is something to set off.'}
+                : 'Some plates can be steered. They show a pad or a lever for each thumb, and a button if there is something to set off.'}
             </p>
+            <p class="aside">A gamepad works as soon as a button on it is pressed: its sticks steer, and move the camera wherever a plate has no use for them.</p>
           </section>
           {keys && <section>
             {GROUPS.map((group) => (

@@ -102,7 +102,8 @@
   .transport-time { grid-area: 2 / 1; }
   .transport-panels { grid-area: 2 / 2; border-left: 1px solid var(--rule); }
   .transport-time, .transport-tools, .transport-panels { display: flex; align-items: center; height: var(--row); padding: 0; }
-  .transport .icon-button { flex: 1 1 0; min-width: 44px; }
+  /* Nine in a row are a little narrower than a finger on the smallest phones, and higher. */
+  .transport .icon-button { flex: 1 1 0; min-width: 0; }
   .transport-tools .icon-button, .transport-panels .icon-button { flex-direction: column; gap: 1px; }
   .tool-name { display: block; font-size: 0.75rem; line-height: 1.1; }
   .transport-tools::after { left: 0; bottom: 0; width: calc(100% / var(--count)); }
@@ -117,12 +118,6 @@
   .plate:has(.inspector.is-open, .instruments.is-open, .tool-slip) + .notice { top: calc(100px + env(safe-area-inset-top)); bottom: auto; }
   .return-view { position: absolute; left: var(--edge-left); bottom: calc(var(--dock) + 12px); min-height: 44px; }
 
-  /* Steering is for the left thumb, acting for the right one, as on every pad there is. */
-  .drive, .plate:has(.inspector) .drive { left: calc(var(--edge-left) + 8px); right: calc(var(--edge-right) + 8px); bottom: calc(var(--dock) + 22px); flex-direction: row; align-items: center; justify-content: space-between; pointer-events: none; }
-  .drive > * { pointer-events: auto; }
-  .drive-pad { width: 128px; height: 128px; }
-  .drive-action { width: 72px; height: 72px; margin-left: auto; }
-  .plate:has(.drive) .return-view { bottom: calc(var(--dock) + 164px); }
 }
 @media (max-width: 429px), (max-height: 520px) {
   .running-bodies { display: none; }

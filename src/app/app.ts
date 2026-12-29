@@ -214,7 +214,7 @@ export class App {
     // Before the input: while the tour leads, some keys are its own.
     this.stage = new Stage(this, canvas);
     this.tools.onDeed = (deed) => this.answer(deed);
-    this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
+    this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y), () => this.actions);
     this.worlds = new Worlds(state, {
       world: () => this.world,
       scene: () => this.request,
@@ -1376,7 +1376,7 @@ export class App {
         this.sides.moveTo(at);
         this.remember();
       },
-      drive: (x, y, action) => this.input.setPad(x, y, action),
+      drive: (x, y, action, rx, ry) => this.input.setPad(x, y, action, rx, ry),
       restart: () => location.reload(),
     };
   }

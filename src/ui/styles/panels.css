@@ -258,10 +258,3 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .aim i { position: absolute; width: 29px; height: 29px; margin: -14.5px 0 0 -14.5px; background: linear-gradient(var(--accent) 0 0) center / 100% 1.5px no-repeat, linear-gradient(var(--accent) 0 0) center / 1.5px 100% no-repeat; }
 .aim span { position: absolute; top: 10px; left: 12px; padding: 1px 7px 2px; background: var(--ink); color: var(--page); font-size: var(--t-small); white-space: nowrap; }
 .aim kbd { font-family: var(--mono); font-size: 0.8125rem; opacity: 0.8; }
-
-/* A pad for one thumb and a button for the other. */
-.drive-pad { position: relative; width: 116px; height: 116px; border: 1.5px solid var(--ink); border-radius: 50%; touch-action: none; }
-.drive-pad::before { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--ink-3) 0 0) center / 100% 1px no-repeat, linear-gradient(var(--ink-3) 0 0) center / 1px 100% no-repeat; opacity: 0.4; border-radius: 50%; }
-.drive-pad i { position: absolute; inset: 0; margin: auto; width: 40px; height: 40px; border-radius: 50%; background: var(--ink); }
-.drive-action { width: 56px; height: 56px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--slip); text-align: center; touch-action: none; }
-.drive-action:active { background: var(--accent); color: var(--on-accent); }

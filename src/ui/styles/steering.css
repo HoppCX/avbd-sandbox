@@ -1,0 +1,146 @@
+/* What a scene is steered with: its keys or the sticks of a gamepad on a slip beside the dock, pads and levers on the glass for fingers. */
+
+.lever-names { display: flex; justify-content: center; gap: 12px; color: var(--ink-2); font: italic 400 1rem / 1.2 var(--serif); white-space: nowrap; }
+.lever-names span { display: inline-flex; align-items: center; gap: 5px; }
+.lever-names .icon { color: var(--ink-3); }
+.end { color: var(--ink-2); font-size: var(--t-small); line-height: 1.1; transition: color 0.12s; }
+.end.is-on { color: var(--accent); }
+
+/* ------------------------------------------------------------- keys and gamepad */
+
+.helm { position: absolute; right: var(--edge); bottom: calc(var(--edge) + var(--dock) + 12px); padding: 5px 12px 6px; font-size: var(--t-small); }
+.plate:has(.inspector.is-open) .helm { right: calc(344px + var(--edge) + 12px); }
+.plate:has(.inspector.is-algorithm) .helm { right: calc(468px + var(--edge) + 12px); }
+.helm .corner { min-width: 28px; height: 28px; }
+.helm .corner .icon { width: 16px; height: 16px; color: var(--ink-3); }
+
+/* A key is pressed as far as --on says. */
+.cap {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--control); border-bottom-width: 2px; border-radius: 3px;
+  background: linear-gradient(to top, var(--accent) var(--on), transparent var(--on)); color: var(--ink); font: 400 0.8125rem / 1 var(--sans); white-space: nowrap; transition: color 0.1s, border-color 0.1s;
+}
+.cap .icon { width: 11px; height: 11px; }
+.cap.is-down { border-color: var(--accent); color: var(--on-accent); }
+.cap.is-round { min-width: 22px; height: 22px; padding: 0; border-width: 1px; border-radius: 50%; }
+.helm-ring { position: relative; flex: none; width: 24px; height: 24px; border: 1px solid var(--control); border-radius: 50%; }
+.helm-ring b { position: absolute; left: -11px; top: 5px; color: var(--ink-3); font: 400 0.75rem / 1 var(--sans); }
+.helm-ring i { position: absolute; inset: 0; margin: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+/* In one line. */
+.helm:not(.is-open) { display: flex; align-items: center; min-height: 36px; padding-block: 3px; }
+.helm:not(.is-open):has(.corner) { padding-right: 3px; }
+.helm:not(.is-open) .corner { margin-left: 4px; }
+.helm:not(.is-open) :is(.helm-sticks, .helm-cluster, .helm-buttons, .helm-buttons span) { display: flex; align-items: center; }
+.helm:not(.is-open) .helm-sticks { flex-wrap: wrap; justify-content: center; gap: 4px 16px; }
+.helm:not(.is-open) :is(.helm-cluster, .helm-buttons span) { gap: 7px; }
+.helm:not(.is-open) .helm-caps { display: flex; gap: 2px; }
+.helm:not(.is-open) .helm-ring i { scale: 0.8; }
+.helm:not(.is-open) .helm-buttons, .helm-buttons span { font: italic 400 1rem / 1.2 var(--serif); color: var(--ink-2); }
+.helm .cap { font-style: normal; }
+
+/* In full: every key in its place, and around the keys what they do. */
+.helm.is-open { padding: 11px 16px 11px; animation: rise 0.18s ease-out; }
+.helm.is-open .corner { position: absolute; top: 2px; right: 2px; }
+.helm.is-open .helm-sticks { display: grid; justify-content: center; gap: 9px 22px; }
+.helm.is-open .helm-sticks:has(.helm-cluster + .helm-cluster) { grid-template-columns: auto auto; }
+.helm-rose { display: grid; grid-template: auto auto auto / 1fr auto 1fr; justify-content: center; align-items: center; gap: 3px 7px; }
+.helm-rose .end { white-space: nowrap; }
+.helm-rose .is-y1 { grid-area: 1 / 2; text-align: center; }
+.helm-rose .is-y0 { grid-area: 3 / 2; text-align: center; }
+.helm-rose > .is-x0 { grid-area: 2 / 1; text-align: right; }
+.helm-rose > .is-x1 { grid-area: 2 / 3; }
+.helm.is-open .lever-names { margin-top: 5px; }
+.helm.is-open .helm-caps { grid-area: 2 / 2; display: grid; grid-template: 26px 26px / repeat(3, 26px); gap: 3px; }
+.helm.is-open .helm-caps .cap { min-width: 0; height: 26px; padding: 0; }
+.helm-caps .is-y1 { grid-area: 1 / 2; }
+.helm-caps .is-x0 { grid-area: 2 / 1; }
+.helm-caps .is-y0 { grid-area: 2 / 2; }
+.helm-caps .is-x1 { grid-area: 2 / 3; }
+/* The words left and right stand beside the lower row. */
+.helm.is-open .helm-rose:has(.helm-caps) > :is(.is-x0, .is-x1) { align-self: end; padding-bottom: 6px; }
+.helm.is-open .helm-ring { grid-area: 2 / 2; width: 52px; height: 52px; justify-self: center; }
+.helm.is-open .helm-ring i { width: 16px; height: 16px; }
+.helm.is-open .helm-ring b { left: -3px; top: -3px; }
+.helm:not(.is-open) .helm-ring { margin-left: 11px; }
+.helm.is-open .helm-buttons { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: 22px; }
+.helm-buttons span { display: inline-flex; align-items: center; gap: 8px; }
+.helm.is-open .cap.is-space { min-width: 120px; height: 24px; }
+.helm-rest { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 0.8125rem; text-align: center; }
+.helm-rest b { margin-left: 9px; color: var(--ink); font-weight: 400; }
+.helm-rest b:first-child { margin-left: 0; }
+
+/* Messages stand above the keys, and the options of a tool come before them. */
+@media (max-width: 1270px) {
+  .plate:has(.helm.is-open) + .notice { bottom: calc(var(--edge) + var(--dock) + 208px); }
+  .plate:has(.tool-slip) .helm { display: none; }
+}
+@media (max-width: 1800px) {
+  .plate:has(.tool-slip):has(.inspector.is-open) .helm { display: none; }
+}
+@media (max-width: 1240px) {
+  .plate:has(.inspector.is-algorithm) .helm, .plate:has(.inspector.is-open):has(.instruments.is-open) .helm { display: none; }
+}
+@media (max-width: 1100px) {
+  .plate:has(.inspector.is-open, .instruments.is-open) .helm { display: none; }
+}
+@media (max-width: 860px) {
+  .helm { bottom: calc(var(--edge) + var(--dock) + 58px); }
+}
+
+/* ------------------------------------------------------------------- for fingers */
+
+/* One for each thumb, at the sides of the window, and the button within reach of the right one. */
+.drive { position: absolute; left: 24px; right: 24px; bottom: calc(var(--edge) + var(--dock) + 24px); display: flex; align-items: flex-end; justify-content: space-between; --pad: 140px; }
+.plate > .drive { pointer-events: none; }
+.drive .drive-pad, .drive-action { pointer-events: auto; touch-action: none; }
+.drive-lever { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.drive-right { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; margin-left: auto; }
+.drive-right.is-beside { flex-direction: row; align-items: flex-end; gap: 22px; }
+.drive-right.is-beside .drive-action { margin-bottom: 44px; }
+.drive .lever-names { --h: var(--page); color: var(--ink); text-shadow: 0 0 2px var(--h), 0 0 3px var(--h), 0 0 5px var(--h), 0 0 8px var(--h); }
+
+.drive-pad { position: relative; width: var(--pad); height: var(--pad); border: 1.5px solid var(--ink); border-radius: 100px; background: color-mix(in srgb, var(--slip) 78%, transparent); }
+.drive-pad.is-upright { width: 68px; }
+.drive-pad.is-level { height: 68px; width: calc(var(--pad) + 12px); }
+/* The slot of a lever. */
+.drive-pad:not(.is-round)::before { content: ''; position: absolute; inset: 26px; background: linear-gradient(var(--control) 0 0) center / 1px 100% no-repeat; }
+.drive-pad.is-level::before { inset-inline: 44px !important; background-size: 100% 1px !important; }
+.drive-pad i {
+  position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%; background: var(--ink); border: 3px solid var(--slip); background-clip: padding-box; box-shadow: 0 0 0 1.5px var(--ink);
+  translate: calc(var(--x) * (var(--w) / 2 - 27px)) calc(var(--y) * (var(--l) / 2 - 27px)); transition: translate 0.14s ease-out;
+  --w: var(--pad); --l: var(--pad);
+}
+.drive-pad.is-level i { --w: calc(var(--pad) + 12px); }
+.drive-pad.is-held i { background-color: var(--accent); transition: none; }
+.drive-pad .end { position: absolute; color: var(--ink); font-size: 0.8125rem; line-height: 1; text-align: center; }
+.drive-pad .end.is-on { color: var(--accent); }
+.drive-pad .is-y1 { top: 7px; left: 0; right: 0; }
+.drive-pad .is-y0 { bottom: 8px; left: 0; right: 0; }
+.drive-pad :is(.is-x0, .is-x1) { top: 0; bottom: 0; display: grid; place-items: center; width: 40px; }
+.drive-pad .is-x0 { left: 4px; }
+.drive-pad .is-x1 { right: 4px; }
+.drive-action { min-width: 76px; height: 76px; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 50px; background: color-mix(in srgb, var(--slip) 78%, transparent); font: 400 1.0625rem / 1 var(--serif); text-align: center; }
+.drive-action.is-down { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* A tablet has the measurements and the scale bar at its lower corners. */
+@media (min-width: 721px) and (min-height: 521px) {
+  .drive { bottom: calc(var(--edge) + var(--dock) + 92px); --pad: 152px; }
+  .plate:has(.inspector.is-open) .drive { right: calc(344px + var(--edge) + 24px); }
+  .plate:has(.inspector.is-algorithm) .drive { right: calc(468px + var(--edge) + 24px); }
+}
+@media (max-width: 1000px) {
+  .plate:has(.inspector.is-algorithm) .drive { display: none; }
+}
+@media (max-width: 720px), (max-height: 520px) {
+  .drive { left: var(--edge-left); right: var(--edge-right); bottom: calc(var(--dock) + 16px); --pad: 132px; }
+  .plate:has(.drive) .return-view { bottom: calc(var(--dock) + 192px); }
+  .plate:has(.drive) + .notice { bottom: calc(var(--dock) + 252px); }
+  .helm, .plate:has(.inspector.is-open) .helm { left: var(--edge-left); right: var(--edge-right); bottom: calc(var(--dock) + 10px); justify-content: center; }
+  .plate:has(.helm) .return-view { bottom: calc(var(--dock) + 84px); }
+}
+/* On its side there is no room above the pads. */
+@media (max-height: 520px) and (min-width: 640px) {
+  .drive { bottom: calc(var(--dock) + 12px); --pad: 128px; }
+  .plate:has(.drive) .return-view { left: 50%; translate: -50% 0; bottom: calc(var(--dock) + 12px); }
+  .plate:has(.drive) + .notice { bottom: calc(var(--dock) + 12px); }
+}

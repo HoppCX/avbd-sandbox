@@ -59,4 +59,9 @@ it('speaks of the pad and the button to who has no keys', () => {
   expect(touchHint('Space looses a stone, A and D turn the engine, W and S throw farther.')).toBe('Act looses a stone, left and right turn the engine, up and down throw farther.');
   expect(touchHint('Press Space, Space or Space. A and D steer.')).toBe('Press Act, Act or Act. Left and right steer.');
   expect(touchHint('W and S drive, A and D steer.')).toBe('Up and down drive, left and right steer.');
+  const lever = { label: '', ends: ['', ''] } as const;
+  expect(touchHint('W A S D drive, the arrow keys lift and tip, Space is there to brake in open space.', { left: { x: lever, y: lever }, right: { x: lever, y: lever }, action: 'Handbrake' }))
+    .toBe('All directions on the left drive, all directions on the right lift and tip, Handbrake is there to brake in open space.');
+  expect(touchHint('A and D slew. The up and down arrows hoist, and the space bar holds.', { left: { x: lever }, right: { y: lever }, action: 'Magnet' }))
+    .toBe('Left and right on the left slew. Up and down on the right hoist, and Magnet holds.');
 });

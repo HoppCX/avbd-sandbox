@@ -10,6 +10,7 @@ import './styles/exercise.css';
 import './styles/touch.css';
 import './styles/small.css';
 import './styles/tour.css';
+import './styles/steering.css';
 
 import { effect } from '@preact/signals';
 import { render, type JSX } from 'preact';
@@ -21,6 +22,7 @@ import { UiProvider, useUi } from './context.ts';
 import { DrivePad } from './DrivePad.tsx';
 import { installGuide } from './guide.ts';
 import { GuideLine } from './GuideLine.tsx';
+import { Helm, helmFolded, steers } from './Helm.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Instruments } from './Instruments.tsx';
 import { later } from './later.tsx';
@@ -53,6 +55,9 @@ export function App(): JSX.Element {
   if (state.bench.value) return <><Bench report={state.bench.value} /><NoticeLine /></>;
   /** On a small screen, a panel leaves no room for anything else that floats. */
   const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
+  const controls = state.controls.value;
+  /** Whoever takes up a gamepad has no use for pads on the glass, until a finger comes down again. */
+  const fingers = coarsePointer.value && state.sceneKeys.value.length > 0 && state.device.value === 'keys';
   return (
     <>
       <div class={`plate${state.ui.visible.value ? '' : ' is-bare'}`}>
@@ -69,7 +74,8 @@ export function App(): JSX.Element {
             </div>
             {state.exercise.value && !sheet && <ExerciseSlip />}
             {narrow.value && !sheet && <ReturnView named />}
-            {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}
+            {fingers && !sheet && <DrivePad />}
+            {!fingers && !sheet && steers(controls) && <Helm line={narrow.value} />}
           </>
         )}
         {state.tour.value && <TourCaption />}
@@ -169,6 +175,7 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
   const keepSize = (e: Event) => e.preventDefault();
   document.addEventListener('gesturestart', keepSize);
 
+  ui.helmOpen.value = !helmFolded();
   // Working in the scene puts the tool's options away, except from someone who builds piece by piece and has room for them.
   const closeSlip = (e: PointerEvent) => {
     if (!(e.target instanceof Node) || root.contains(e.target)) return;

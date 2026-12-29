@@ -33,10 +33,6 @@
   .plate:has(.inspector.is-algorithm) + .notice { right: calc(468px + var(--edge)); }
 }
 
-.plate:has(.inspector.is-open) .drive { right: calc(344px + var(--edge) + 24px); }
-.plate:has(.inspector.is-algorithm) .drive { right: calc(468px + var(--edge) + 24px); }
-.drive { position: absolute; right: 24px; bottom: calc(var(--dock) + 84px); display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 14px; }
-
 /* A laptop: the scene comes first. The curve waits in the large plot, and the large plot leaves the scene some room beside an open inspector. */
 @media (max-width: 1400px), (max-height: 760px) {
   .instruments:not(.is-open, .is-lab) .strip { display: none; }

@@ -72,6 +72,41 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
     await until(() => !document.querySelector('.inspector'));
   });
 
+  await step('both thumbs steer a machine at once, and what they let go of springs back', async () => {
+    await page.evaluate(() => {
+      const { state } = window.__avbd, lever = (label, low, high) => ({ label, ends: /** @type {[string, string]} */ ([low, high]) });
+      state.scene.value = { ...state.scene.value, id: 'crane', controls: { left: { x: lever('Slew', 'left', 'right'), y: lever('Trolley', 'in', 'out') }, right: { y: lever('Hoist', 'down', 'up') }, action: 'Magnet' } };
+      state.sceneKeys.value = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', ' '];
+      state.ui.captionOpen.value = false;
+    });
+    const sticks = () => page.evaluate(() => window.__avbd.state.sticks.value);
+    for (const [width, height] of [[390, 844], [844, 390], [360, 640], [768, 1024], [1024, 768], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await pause(400);
+      const wrong = await page.evaluate(() => {
+        const mine = [...document.querySelectorAll('.drive-pad, .drive-action, .drive .lever-names')], others = [...document.querySelectorAll('.transport, .instruments, .caption, .colophon > *, .masthead-nav')];
+        const box = (e) => e.getBoundingClientRect(), meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        return mine.flatMap((e, i) => {
+          const r = box(e), out = r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight, small = !e.matches('.lever-names') && Math.min(r.width, r.height) < 44;
+          return [...(out || small ? [e.className] : []), ...[...mine.slice(i + 1), ...others].filter((o) => meet(r, box(o))).map((o) => `${e.className} on ${o.className}`)];
+        });
+      });
+      assert.deepEqual(wrong, [], `${width}x${height}`);
+      const [left, right, button] = [await middleOf('.is-left .drive-pad'), await middleOf('.is-right .drive-pad'), await middleOf('.drive-action')];
+      await fingers('touchStart', [left]);
+      await fingers('touchStart', [left, right]);
+      await fingers('touchMove', [[left[0] + 90, left[1]], [right[0], right[1] - 90]]);
+      await until(() => window.__avbd.state.sticks.value.ry > 0.99);
+      assert.deepEqual(await sticks(), { x: 1, y: 0, rx: 0, ry: 1, action: false });
+      await fingers('touchEnd', []);
+      await until(() => window.__avbd.state.sticks.value.x === 0 && window.__avbd.state.sticks.value.ry === 0);
+      await fingers('touchStart', [button]);
+      await until(() => window.__avbd.state.sticks.value.action);
+      await fingers('touchEnd', []);
+      await until(() => !window.__avbd.state.sticks.value.action);
+    }
+  });
+
   await step('everything is on the screen, upright and on its side', async () => {
     for (const [width, height] of [[320, 568], [360, 640], [430, 932], [640, 360], [667, 375], [844, 390], [932, 430], [390, 844]]) {
       await page.setViewportSize({ width, height });

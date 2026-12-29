@@ -1,7 +1,9 @@
 // Numbers as text. Everything the readouts print goes through here, so that units and precision stay consistent.
 import { exerciseNumber } from '../exercises/list.ts';
 import type { GpuPhase, SimStats } from '../sim/types.ts';
-import type { SceneDef } from '../scene/types.ts';
+import { padNames, type PadFamily } from '../app/gamepad.ts';
+import { STICKS } from '../app/levers.ts';
+import type { Controls, Lever, SceneDef } from '../scene/types.ts';
 
 const MINUS = '\u2212';
 const grouped = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -97,10 +99,31 @@ export function scaleBar(pixelsPerMetre: number, maxPixels: number): { pixels: n
   return { pixels: metres * pixelsPerMetre, label: `${formatValue(Number((metres * factor).toPrecision(3)))} ${unit}` };
 }
 
-/** A scene's hint for who steers it with the pad and the button of DrivePad.tsx: hints name the keys. */
-export const touchHint = (hint: string): string => hint
-  .replace(/\bSpace\b/g, 'Act')
-  .replace(/\b(W and S|A and D)\b/g, (keys: string, _: string, at: number, text: string) => {
-    const words = keys === 'W and S' ? 'up and down' : 'left and right';
-    return at === 0 || /[.!?] $/.test(text.slice(0, at)) ? words[0]!.toUpperCase() + words.slice(1) : words;
+/** A scene's hint for who steers it with the pads and the button of DrivePad.tsx: hints name the keys. */
+export function touchHint(hint: string, { left, right, action = 'Act' }: Controls = {}): string {
+  const both = left !== undefined && right !== undefined;
+  const words = (keys: string): string => {
+    const way = /^W and S$|up|down/i.test(keys) ? 'up and down' : /^A and D$|left|right/i.test(keys) ? 'left and right' : 'all directions';
+    return both ? `${way} on the ${/^[WA]\b/.test(keys) ? 'left' : 'right'}` : way;
+  };
+  return hint
+    .replace(/\b(?:the )?space bar\b|\bSpace\b/gi, (key) => (key === 'space' ? key : action))
+    .replace(/\bW,? A,? S(?: and|,)? D\b|\bW and S\b|\bA and D\b|\b(?:the )?(?:(?:up and down|left and right) )?arrow(?: key)?s\b|\b(?:the )?arrows? (?:up and (?:arrow )?down|left and (?:arrow )?right)\b/gi, (keys, at: number, text: string) => {
+      const said = words(keys);
+      return at === 0 || /[.!?] $/.test(text.slice(0, at)) ? said[0]!.toUpperCase() + said.slice(1) : said;
+    });
+}
+
+/** What the keys or the sticks of a gamepad do, for screen readers: "W and S: Trolley, out and in". */
+export function spoken(controls: Controls, device: 'keys' | PadFamily): string[] {
+  const names = device === 'keys' ? null : padNames(device);
+  const say = (how: string, { label, ends }: Lever): string => `${how}: ${label}, ${ends[1]} and ${ends[0]}`;
+  const lines = STICKS.flatMap((stick) => {
+    const levers = controls[stick], keys = stick === 'left' ? ['W and S', 'D and A'] : ['Up and down arrow', 'Right and left arrow'];
+    return [levers?.y && say(names ? `${stick === 'left' ? 'Left' : 'Right'} stick up and down` : keys[0]!, levers.y), levers?.x && say(names ? `${stick === 'left' ? 'Left' : 'Right'} stick right and left` : keys[1]!, levers.x)];
   });
+  const { action, triggers } = controls, lever = triggers && controls[triggers]?.y;
+  if (names && lever) lines.push(say(`${names.triggers[1]} and ${names.triggers[0]}`, lever));
+  if (action) lines.push(`${names ? (names.action === '\u2715' ? 'Cross' : names.action) : 'Space'}: ${action}`);
+  return lines.filter((line) => line !== undefined);
+}

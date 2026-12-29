@@ -6,13 +6,15 @@
 //     apply and persist it, then write the accepted value back to the signal;
 //   - what only the interface cares about (open panels, overlays): `state.ui`, written by the interface itself.
 // Components never reach past this file into the engine.
-import { batch, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { Results } from './progress.ts';
 import type { ExerciseState } from '../exercises/types.ts';
 import type { FieldKind, LinkKind, SimStats } from '../sim/types.ts';
 import type { BenchReport } from './bench.ts';
-import type { MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
+import type { Controls, MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
+import type { PadFamily } from './gamepad.ts';
+import { controlsOf } from './levers.ts';
 import type { TourState } from './tour/player.ts';
 import { DEFAULT_VIEW, FULL_QUALITY, type Quality, type ViewSettings } from '../render/types.ts';
 import { NO_READINGS, clampDivider, type Readings, type Rival, type SideName } from './compare.ts';
@@ -273,9 +275,14 @@ export interface UiState {
   captionOpen: Signal<boolean>;
   /** Only what to do, because there is no room for more. */
   captionBrief: Signal<boolean>;
+  /** The keys of the scene in full, or in one line. */
+  helmOpen: Signal<boolean>;
   /** False hides every panel, for a clean picture. */
   visible: Signal<boolean>;
 }
+
+/** Two sticks, each axis -1..1, and a button. */
+export type Sticks = Readonly<{ x: number; y: number; rx: number; ry: number; action: boolean }>;
 
 export interface AppState {
   status: Signal<AppStatus>;
@@ -364,9 +371,15 @@ export interface AppState {
 
   /**
    * Keys the current scene takes for SceneRuntime.input, as KeyboardEvent.key in lower case: 'w', 'a', 's', 'd' for steering,
-   * ' ' for its action. The interface leaves them alone, and shows a pad or an action button for them on touch screens.
+   * 'arrowup' and so on for its second stick, ' ' for its action. The interface leaves them alone.
    */
   sceneKeys: Signal<readonly string[]>;
+  /** What they do, in words. The interface shows them beside the dock, and pads and a button for them on touch screens. */
+  controls: ReadonlySignal<Controls>;
+  /** What the scene hears at this moment from keys, pads and gamepad together. */
+  sticks: Signal<Sticks>;
+  /** What the visitor steers with: a gamepad from the moment it is touched until a key is pressed or a finger comes down. */
+  device: Signal<'keys' | PadFamily>;
 
   ui: UiState;
 }
@@ -440,8 +453,8 @@ export interface AppActions {
   /** Makes the next piece like the one under the pointer. */
   copyPiece(): void;
 
-  /** On-screen pad and action button for scenes that take input, each axis -1..1. */
-  drive(x: number, y: number, action: boolean): void;
+  /** The pads and the button on the screen for scenes that take input, each axis -1..1: the left pad, the button, the right pad. */
+  drive(x: number, y: number, action: boolean, rx?: number, ry?: number): void;
   /** Reloads the page or the device after a failure. */
   restart(): void;
 }
@@ -459,13 +472,14 @@ export function effectiveView(state: AppState): Readonly<ViewSettings> {
 }
 
 export function createState(theme: ViewSettings['theme'] = 'day', results: ReadonlySignal<Results> = signal({})): AppState {
+  const scene = signal<SceneDef | null>(null), sceneKeys = signal<readonly string[]>([]);
   return {
     status: signal<AppStatus>({ kind: 'starting' }),
     loading: signal<LoadingInfo | null>(null),
     ready: signal(false),
     notice: signal<Notice | null>(null),
     catalog: signal<readonly SceneDef[]>([]),
-    scene: signal<SceneDef | null>(null),
+    scene,
     coming: signal<SceneDef | null>(null),
     options: signal<Readonly<Record<string, number>>>({}),
     shelf: signal<readonly ShelfCard[]>([]),
@@ -503,7 +517,10 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
     lab: signal<LabModel | null>(null),
     labAnchors: signal<readonly LabAnchor[]>([]),
     labVersion: signal(0),
-    sceneKeys: signal<readonly string[]>([]),
+    sceneKeys,
+    controls: computed(() => controlsOf(sceneKeys.value, scene.value?.controls)),
+    sticks: signal<Sticks>({ x: 0, y: 0, rx: 0, ry: 0, action: false }),
+    device: signal<'keys' | PadFamily>('keys'),
     ui: {
       overlay: signal<Overlay | null>(null),
       inspector: signal<InspectorTab | null>(null),
@@ -511,6 +528,7 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
       instrumentsOpen: signal(false),
       captionOpen: signal(true),
       captionBrief: signal(false),
+      helmOpen: signal(true),
       visible: signal(true),
     },
   };

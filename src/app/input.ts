@@ -1,4 +1,4 @@
-// Pointer, wheel and keys on the canvas, sorted into camera moves, tool strokes and steering.
+// Pointer, wheel, keys and gamepads, sorted into camera moves, tool strokes and steering.
 //
 //   left button or one finger   the tool; turns the camera where the tool has nothing to work on
 //   right button                turns the camera, with Shift: moves it
@@ -10,8 +10,18 @@
 //   Enter                       the tool, in the middle of the view, once the Tab key has brought the focus to the canvas; what it holds
 //                               follows the view, Page Up and Page Down move it away and closer, Shift with the arrows turns it
 //   Escape                      calls a stroke off
+//
+// What a scene steers comes from the letters, the arrows, the pads on the screen and a gamepad, and all of them add up. The arrows are the second
+// stick of a scene that has one, and the same as W A S D in all others. Whatever part of a gamepad the scene leaves alone moves the camera:
+//
+//   left stick, right stick     fly, turn
+//   triggers                    closer and further away
+//   cross                       turns, in any scene
+//   Back, Start, shoulders      the opening view, pause, slow motion and rewind
+import type { Controls } from '../scene/types.ts';
 import type { OrbitCamera } from './camera.ts';
-import type { AppState } from './state.ts';
+import { Gamepads, lone, type PadReading } from './gamepad.ts';
+import type { AppActions, AppState, Sticks } from './state.ts';
 import type { Tools } from './tools.ts';
 
 /** `handle`: two fingers on a body that is held. `touched`: a finger is down and may be the first of two. `waiting`: the tool is finding out whether there is something for it. */
@@ -28,18 +38,26 @@ const KEY_TURN = 160;
 const KEY_REEL = 0.9;
 
 const ARROWS: Readonly<Record<string, string>> = { arrowup: 'w', arrowleft: 'a', arrowdown: 's', arrowright: 'd' };
+/** CSS pixels per second that a stick or the cross of a gamepad turns the camera, and how fast its triggers move it, as powers of e per second. */
+const PAD_TURN = 380;
+const PAD_ZOOM = 1.2;
 const FLY_KEYS = ['w', 'a', 's', 'd', 'q', 'e'];
 
 export class Input {
   /** Steering for SceneRuntime.input. */
-  readonly drive = { x: 0, y: 0, action: false };
+  readonly drive: { x: number; y: number; action: boolean; right?: Point } = { x: 0, y: 0, action: false };
 
   private gesture: Gesture | null = null;
   private readonly pointers = new Map<number, Point>();
   /** Scale of the pinch on a trackpad so far. */
   private spread = 1;
   private readonly keys = new Set<string>();
-  private pad = { x: 0, y: 0, action: false };
+  private pad: Sticks = { x: 0, y: 0, rx: 0, ry: 0, action: false };
+  private readonly gamepads = new Gamepads();
+  /** What the gamepad said a frame ago. */
+  private before: PadReading | null = null;
+  /** Another window has the focus, and perhaps the gamepad. */
+  private away = false;
   /** The movement a tool did not want, for the camera to take over. */
   private skipped: Point = { x: 0, y: 0 };
   private velocity: Point = { x: 0, y: 0 };
@@ -63,6 +81,7 @@ export class Input {
   constructor(
     private readonly canvas: HTMLCanvasElement, private readonly state: AppState, private readonly camera: OrbitCamera,
     private readonly tools: Tools, private readonly focusAt: (x: number, y: number) => void,
+    private readonly actions: () => Pick<AppActions, 'togglePlay' | 'resetCamera' | 'slowDown' | 'rewind'> | undefined = () => undefined,
   ) {
     const { signal } = this.abort;
     canvas.addEventListener('pointerdown', this.onDown, { signal });
@@ -77,33 +96,97 @@ export class Input {
     // Before the shortcuts, which listen on the same window: some keys mean something else while the camera flies.
     window.addEventListener('keydown', this.onKeyDown, { signal, capture: true });
     window.addEventListener('keyup', this.onKeyUp, { signal, capture: true });
-    window.addEventListener('blur', () => { this.keys.clear(); this.leaveKey(); }, { signal });
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.leaveKey();
+      this.away = true;
+      this.press(null);
+    }, { signal });
+    window.addEventListener('focus', () => { this.away = false; }, { signal });
     // Closing a sheet gives the focus back as well. Only who comes here with the Tab key wants to work without a mouse.
     canvas.addEventListener('focus', () => { if (this.lastKey === 'Tab') state.aim.value = { ...camera.middle }; }, { signal });
     canvas.addEventListener('blur', () => { this.leaveKey(); this.disarm(); }, { signal });
   }
 
-  /** From the on-screen pad. */
-  setPad(x: number, y: number, action: boolean): void { this.pad = { x, y, action }; }
+  /** From the pads on the screen. */
+  setPad(x: number, y: number, action: boolean, rx = 0, ry = 0): void { this.pad = { x, y, rx, ry, action }; }
 
   /** Once per frame. */
   update(dt: number): void {
-    const held = (key: string): number => (this.keys.has(key) ? 1 : 0);
-    const steers = this.state.sceneKeys.value.includes('w');
-    const x = held('d') - held('a'), z = held('w') - held('s');
-    const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
-    this.drive.x = clamp(this.pad.x + (steers ? x : 0));
-    this.drive.y = clamp(this.pad.y + (steers ? z : 0));
+    const { state, drive } = this, controls = state.controls.value, { left, right } = controls;
+    const down = new Set([...this.keys].map((key) => this.meaning(key)));
+    const held = (key: string): number => (down.has(key) ? 1 : 0);
+    const x = held('d') - held('a'), z = held('w') - held('s'), arrows = { x: held('arrowright') - held('arrowleft'), y: held('arrowup') - held('arrowdown') };
+    const gamepad = this.readGamepad(), pad = steering(gamepad, controls);
+    drive.x = clamp(this.pad.x + pad.x + (left?.x ? x : 0));
+    drive.y = clamp(this.pad.y + pad.y + (left?.y ? z : 0));
+    const rx = clamp(this.pad.rx + pad.rx + (right?.x ? arrows.x : 0)), ry = clamp(this.pad.ry + pad.ry + (right?.y ? arrows.y : 0));
+    if (right) drive.right = { x: rx, y: ry };
+    else delete drive.right;
+    drive.action = this.pad.action || pad.action || (controls.action !== undefined && this.keys.has(' '));
+    this.showSticks({ x: drive.x, y: drive.y, rx, ry, action: drive.action });
+
+    const turning = this.entered && this.keys.has('shift');
     if (this.entered && this.tools.holding) this.handleByKeys(held, dt);
-    this.drive.action = this.pad.action || (this.state.sceneKeys.value.includes(' ') && this.keys.has(' '));
-    if (!steers && !(this.entered && this.keys.has('shift')) && (x !== 0 || z !== 0 || held('e') !== held('q'))) this.camera.fly(x, held('e') - held('q'), z, dt);
+    if (!left && !turning && (x !== 0 || z !== 0 || held('e') !== held('q'))) this.camera.fly(x, held('e') - held('q'), z, dt);
+    if (right && !turning) this.turn(right.x ? 0 : arrows.x, right.y ? 0 : arrows.y, dt);
+    if (gamepad) this.lookAround(gamepad, dt);
     this.followAim();
+  }
+
+  /** The arrows stand for the letters unless the scene has a use of its own for them. */
+  private meaning(key: string): string { return this.state.controls.value.right ? key : (ARROWS[key] ?? key); }
+
+  private showSticks(now: Sticks): void {
+    const { sticks } = this.state, was = sticks.peek();
+    if ((Object.keys(now) as (keyof Sticks)[]).some((k) => now[k] !== was[k])) sticks.value = now;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------ gamepad
+
+  private readGamepad(): PadReading | null {
+    const { state } = this;
+    const absent = this.away || state.ui.overlay.value !== null;
+    if (absent) this.gamepads.forget();
+    const now = absent ? null : this.gamepads.poll();
+    if (now?.touched) state.device.value = now.family;
+    else if (!now && !absent) state.device.value = 'keys';
+    this.press(now);
+    return now;
+  }
+
+  /** The buttons that do something once, or for as long as they are held. */
+  private press(now: PadReading | null): void {
+    const { before } = this, actions = this.actions();
+    this.before = now;
+    if (!actions) return;
+    if (now?.start && !before?.start) actions.togglePlay();
+    if (now?.back && !before?.back) actions.resetCamera();
+    const [slow, rewind] = now?.shoulders ?? [false, false], [wasSlow, wasRewind] = before?.shoulders ?? [false, false];
+    if (slow !== wasSlow) actions.slowDown(slow);
+    if (rewind !== wasRewind) actions.rewind(rewind);
+  }
+
+  /** What the scene has no use for moves the camera. */
+  private lookAround(pad: PadReading, dt: number): void {
+    const { left, right, triggers } = this.state.controls.value;
+    if (!left && !right && (pad.left.x !== 0 || pad.left.y !== 0)) this.camera.fly(pad.left.x, 0, pad.left.y, dt);
+    if (!right) this.turn(pad.right.x, pad.right.y, dt);
+    else this.turn(right.x ? 0 : lone(pad.right.x, pad.right.y), right.y ? 0 : lone(pad.right.y, pad.right.x), dt);
+    this.turn(pad.cross.x / 2, pad.cross.y / 2, dt);
+    const { x, y } = this.camera.middle;
+    if (!triggers && pad.triggers !== 0) this.camera.dolly(Math.exp(-pad.triggers * PAD_ZOOM * dt), x, y);
+  }
+
+  /** Looks to the right and up. */
+  private turn(x: number, y: number, dt: number): void {
+    if (x !== 0 || y !== 0) this.camera.orbit(x * PAD_TURN * dt, -0.6 * y * PAD_TURN * dt);
   }
 
   private handleByKeys(held: (key: string) => number, dt: number): void {
     const away = held('pageup') - held('pagedown');
     if (away !== 0) this.tools.reel(Math.exp(away * KEY_REEL * dt));
-    const dx = held('d') - held('a'), dy = held('s') - held('w');
+    const dx = held('d') + held('arrowright') - held('a') - held('arrowleft'), dy = held('s') + held('arrowdown') - held('w') - held('arrowup');
     if (this.keys.has('shift') && (dx !== 0 || dy !== 0)) this.tools.turn(dx * KEY_TURN * dt, dy * KEY_TURN * dt);
   }
 
@@ -130,6 +213,7 @@ export class Input {
     e.preventDefault();
     this.leaveKey();
     this.lastKey = '';
+    if (e.pointerType === 'touch') this.state.device.value = 'keys';
     this.canvas.focus({ preventScroll: true });
     this.disarm();
     this.pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
@@ -303,18 +387,19 @@ export class Input {
     const target = e.target;
     if (target instanceof HTMLElement && isTyping(target)) return;
     const arrow = Object.hasOwn(ARROWS, e.key.toLowerCase());
-    const key = keyOf(e);
+    const raw = e.key.toLowerCase(), key = this.meaning(raw);
+    this.state.device.value = 'keys';
     // Tabs, buttons, sliders and lists that scroll have their own use for these.
     if ((arrow || key === ' ' || key === 'enter') && target instanceof Element && target.closest('#ui')) return;
     if (this.state.sceneKeys.value.includes(key)) {
-      this.keys.add(key);
+      this.keys.add(raw);
       if (arrow || key === ' ') e.preventDefault();
     } else if (arrow || (this.flying && !e.repeat && FLY_KEYS.includes(key))) {
-      this.keys.add(key);
+      this.keys.add(raw);
       e.preventDefault();
       e.stopImmediatePropagation();
     } else if (this.entered && ['pageup', 'pagedown', 'shift'].includes(key)) {
-      this.keys.add(key);
+      this.keys.add(raw);
       if (key !== 'shift') e.preventDefault();
     } else if (key === 'escape' && this.gesture && ['tool', 'waiting', 'handle'].includes(this.gesture)) {
       this.tools.cancel();
@@ -333,7 +418,7 @@ export class Input {
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(keyOf(e));
+    this.keys.delete(e.key.toLowerCase());
     if (e.key === 'Enter') this.leaveKey();
   };
 
@@ -350,7 +435,16 @@ export class Input {
 const isTyping = (el: HTMLElement): boolean =>
   el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && !['range', 'checkbox', 'radio'].includes(el.type));
 
-function keyOf(e: KeyboardEvent): string {
-  const key = e.key.toLowerCase();
-  return ARROWS[key] ?? key;
+const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
+
+/** What a gamepad says to the scene. */
+function steering(pad: PadReading | null, { left, right, action, triggers }: Controls): Sticks {
+  if (!pad) return { x: 0, y: 0, rx: 0, ry: 0, action: false };
+  const pull = (stick: 'left' | 'right'): number => (triggers === stick ? pad.triggers : 0);
+  return {
+    x: left?.x ? pad.left.x : 0, y: left?.y ? pad.left.y + pull('left') : 0,
+    rx: right?.x ? (right.y ? pad.right.x : lone(pad.right.x, pad.right.y)) : 0,
+    ry: right?.y ? (right.x ? pad.right.y : lone(pad.right.y, pad.right.x)) + pull('right') : 0,
+    action: action !== undefined && pad.action,
+  };
 }

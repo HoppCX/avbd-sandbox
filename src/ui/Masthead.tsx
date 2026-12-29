@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { controlsOf } from '../app/levers.ts';
 import { findExercise } from '../exercises/list.ts';
 import type { SceneDef } from '../scene/types.ts';
 import { toggleCaption } from './caption.ts';
@@ -65,7 +66,7 @@ export function Masthead(): JSX.Element {
 }
 
 function CaptionText({ def, brief = false }: { def: SceneDef; brief?: boolean }): JSX.Element {
-  const exercise = findExercise(def.id), hint = coarsePointer.value ? exercise?.touch ?? (def.keys && def.hint ? touchHint(def.hint) : def.hint) : def.hint;
+  const exercise = findExercise(def.id), hint = coarsePointer.value ? exercise?.touch ?? (def.keys && def.hint ? touchHint(def.hint, controlsOf(def.keys, def.controls)) : def.hint) : def.hint;
   return (
     <>
       {/* The goal of an exercise stands above it already. */}
