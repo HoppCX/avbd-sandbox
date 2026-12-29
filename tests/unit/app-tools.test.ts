@@ -71,6 +71,36 @@ describe('a stroke', () => {
   });
 });
 
+describe('a resting pointer', () => {
+  /** Picks during a second of frames. */
+  const picks = async ({ tools, world, answer }: ReturnType<typeof setup>): Promise<number> => {
+    world.pick.mockClear();
+    for (let i = 0; i < 60; i++) {
+      tools.update(1 / 60);
+      await answer();
+    }
+    return world.pick.mock.calls.length;
+  };
+
+  it('asks again and again while the world moves, and hardly ever while everything stands still', async () => {
+    const rig = setup('grab'), { tools, state, camera, world, answer } = rig;
+    tools.point({ x: 500, y: 350 });
+    expect(await picks(rig)).toBe(60);
+    state.playing.value = false;
+    expect(await picks(rig)).toBeLessThanOrEqual(2);
+    expect(tools.highlight).toBe(7);
+    // Another view, another place or another scene is another question.
+    for (const change of [() => camera.orbit(20, 0), () => tools.point({ x: 510, y: 350 }), () => tools.clear()]) {
+      change();
+      camera.update(1);
+      world.pick.mockClear();
+      tools.update(0.001);
+      await answer();
+      expect(world.pick).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe('a throw', () => {
   it('leaves when the button is let go, and harder the longer it was held', async () => {
     const speed = async (held: number): Promise<number> => {
