@@ -12,7 +12,7 @@ export const amphora: SceneDef = {
   id: 'amphora',
   title: 'Broken amphora',
   category: 'structures',
-  caption: 'A clay jar full of glass marbles, glued together from sherds along cracks too fine to see. A wooden ball bounces off. An iron one does not.',
+  caption: 'A clay jar full of glass marbles, glued together from sherds. A wooden ball bounces off. An iron one does not, and every crack that opens is one between two sherds.',
   hint: 'Press Space to throw another iron ball. With stronger clay the jar falls off its plinth almost whole.',
   keys: [' '],
   options: [SHERDS, STRENGTH, MARBLES],
