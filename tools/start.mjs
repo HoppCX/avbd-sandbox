@@ -50,7 +50,8 @@ const drawn = (page) => page.waitForFunction(() => {
   const canvas = /** @type {HTMLCanvasElement | null} */ (document.querySelector('.sketch'));
   return canvas && canvas.width > 300 && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v) => v > 0);
 }, undefined, TIMEOUT);
-const runs = (page) => page.waitForFunction(() => window.__avbd?.app.world?.stats.tick > 0, undefined, TIMEOUT);
+/** Not by the measurements, which come much later. */
+const runs = (page) => page.waitForFunction(() => /** @type {any} */ (window.__avbd?.app.world)?.tick > 0, undefined, TIMEOUT);
 const answer = (page) => page.evaluate(() => /** @type {any} */ (window).__answer());
 
 async function step(name, run) {
@@ -58,7 +59,7 @@ async function step(name, run) {
   const page = await run().catch(async (e) => {
     console.log(`Failed: ${name}`, latest?.problems, await latest?.evaluate(() => {
       const { app, state } = window.__avbd ?? {}, { events, compiled, asked } = /** @type {any} */ (window).__start ?? {};
-      return { events, compiled: compiled?.length, asked: asked?.length, status: state?.status.value, loading: state?.loading.value, world: !!app?.world, reveal: app?.['reveal'], progress: app?.world?.progress, tick: app?.world?.stats.tick };
+      return { events, compiled: compiled?.length, asked: asked?.length, status: state?.status.value, loading: state?.loading.value, world: !!app?.world, reveal: app?.['reveal'], progress: app?.world?.progress, tick: app?.world?.['tick'] };
     }).catch(String));
     throw e;
   });
@@ -114,7 +115,8 @@ try {
     const page = await open('scene=cards');
     await page.waitForFunction(() => window.__avbd?.app.world, undefined, TIMEOUT);
     await page.evaluate(() => window.__avbd.actions.loadScene('arch'));
-    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'arch' && window.__avbd.app.world.stats.tick > 0, undefined, TIMEOUT);
+    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'arch', undefined, TIMEOUT);
+    await runs(page);
     await page.waitForFunction(() => location.hash === '#scene=arch', undefined, TIMEOUT);
     await page.goBack({ waitUntil: 'commit' });
     await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'cards', undefined, TIMEOUT);

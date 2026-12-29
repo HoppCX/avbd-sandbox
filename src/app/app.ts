@@ -122,7 +122,7 @@ export class App {
   /** A scene that has been built because somebody is about to open it. */
   private prepared: { key: string; scene: SceneDesc } | null = null;
   /** What is on the page before the first scene can be drawn in full. */
-  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string } | null = null;
+  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string; leaving: boolean } | null = null;
   /** `state.loading` tells about the solver. */
   private preparing = false;
 
@@ -419,8 +419,7 @@ export class App {
   }
 
   private giveUp(e: unknown): void {
-    this.sketch?.canvas.remove();
-    this.sketch = null;
+    this.dropSketch();
     this.state.loading.value = null;
     if (e instanceof WebGpuUnavailableError) this.state.status.value = { kind: 'unsupported', reason: e.message };
     else {
@@ -476,8 +475,7 @@ export class App {
 
   /** Draws the scene with the processor, seen as it will be seen, until the renderer takes over. */
   private outline(request: Request, camera: CameraDesc | null): void {
-    this.sketch?.canvas.remove();
-    this.sketch = null;
+    this.dropSketch();
     this.tools.forgetEarly();
     if (isFigure(request.def)) return;
     this.prepare(request);
@@ -493,17 +491,30 @@ export class App {
     canvas.className = 'sketch';
     this.canvas.after(canvas);
     const drawing = Sketch.of(scene, canvas);
-    if (drawing) this.sketch = { drawing, canvas, view: '' };
+    if (drawing) this.sketch = { drawing, canvas, view: '', leaving: false };
     else canvas.remove();
   }
 
-  /** The real thing is there. Its lines stay for a moment, as a plan for the pieces that arrive. */
+  private dropSketch(): void {
+    this.sketch?.canvas.remove();
+    this.sketch = null;
+  }
+
+  /** The real thing is there as soon as the graphics card is done with its first picture. The lines stay for a moment, as a plan for the pieces that arrive. */
   private fadeSketch(): void {
     const { sketch } = this;
-    if (!sketch) return;
-    this.sketch = null;
-    sketch.canvas.classList.add('is-done');
-    setTimeout(() => sketch.canvas.remove(), 1500);
+    if (!sketch || sketch.leaving) return;
+    sketch.leaving = true;
+    const fade = (): void => {
+      if (this.sketch !== sketch) return;
+      // The device was lost with it, and the drawing is all there is again.
+      sketch.leaving = this.world !== null;
+      if (!sketch.leaving) return;
+      this.sketch = null;
+      sketch.canvas.classList.add('is-done');
+      setTimeout(() => sketch.canvas.remove(), 1500);
+    };
+    this.idle().then(fade, fade);
   }
 
   /** The view that a scene opens with in this window. `camera`: the one of a link, which will follow. */
@@ -610,6 +621,7 @@ export class App {
     this.camera.floor = world.render.groundY;
     this.camera.setInsets(this.insets());
     // Whoever has turned the drawing around wants to see the scene from there.
+    if (old) this.dropSketch(); // it showed another scene
     const framed = this.sketch !== null;
     if (!framed) {
       const view = this.opening(world.scene, camera);
