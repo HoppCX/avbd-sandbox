@@ -190,7 +190,7 @@ export interface Past {
 }
 
 /** A whole world at one moment. Everything stands in the slot in which the world has it; src/scene/serial-freeze.ts makes a scene of it. */
-export interface Snapshot extends Readonly<Pick<SceneDesc, 'colliders' | 'visuals' | 'materials' | 'tets' | 'surfaces' | 'follow' | 'spawnHeadroom'>> {
+export interface Snapshot extends Readonly<Pick<SceneDesc, 'colliders' | 'visuals' | 'materials' | 'tets' | 'bends' | 'surfaces' | 'follow' | 'spawnHeadroom'>> {
   /** As they were made: poses and velocities are only those of the beginning. */
   readonly bodies: readonly BodyDesc[];
   readonly removed: ReadonlySet<number>;

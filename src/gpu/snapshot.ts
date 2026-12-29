@@ -61,7 +61,7 @@ export async function takeSnapshot(
     return i < scene.springs.length && Math.fround(s.rest) === f[o + SPRING.rest] ? s : { ...s, rest: f[o + SPRING.rest]! };
   });
   return {
-    ...taken, joints, springs, poses: f.subarray(0, at[1]), velocities: f.subarray(at[1], at[2]), tets: scene.tets, surfaces: scene.surfaces,
+    ...taken, joints, springs, poses: f.subarray(0, at[1]), velocities: f.subarray(at[1], at[2]), tets: scene.tets, surfaces: scene.surfaces, ...(scene.bends && { bends: scene.bends }),
     ...(scene.follow !== undefined && { follow: scene.follow }), ...(scene.spawnHeadroom !== undefined && { spawnHeadroom: scene.spawnHeadroom }),
   };
 }

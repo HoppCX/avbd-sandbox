@@ -316,6 +316,22 @@ on the vertex displacements as in VBD, which would also brake bodies that merely
     f -= V (damping / h) (mu F a + k (cof F : dF) dJ/dx)
     H += V (damping / h) (mu (|g|^2 F F^T + (F g)(F g)^T) + k (dJ/dx)(dJ/dx)^T)
 
+### Bending
+
+A bend element (`BendDesc`) is a weighted sum s = sum w_i x_i of up to four particles, sum w_i = 0, held at zero by E = k/2 |s|^2 + k d / 2h |s - s^t|^2.
+(-1, 2, -1) along a thread is its curvature times the squared spacing, (1, -1, -1, 1) on a cell its twist times the area. Being quadratic it needs no angles, and the
+block is exact and SPD whatever the shape:
+
+    f -= w_i (k s + (k d / h) (s - s^t))
+    H += w_i^2 (k + k d / h) I
+
+It has no dual variable and no ramp: there is nothing to hold exactly, and k is small beside M / h^2 of all but the stiffest sheets. An element ends with the first of its two *guards*, the
+springs it lies on, and with any of its bodies. `clothBending()` derives k from the flexural rigidity B in N m: B dv / du^3 for a thread that stands for a strip dv wide, 2 B / (du dv) for a cell
+(a plate whose Poisson ratio is 0). A clamped strip then sags like the elastica, within 1.5% at 8 vertices along it and 0.4% at 16, at whatever grid (`tests/unit/cloth.test.ts`).
+
+On the GPU the elements lie in the buffer of the tetrahedra behind the last one, at `tetCount + i`, with a layout of their own (`BEND`, `wgsl/bend.wgsl`) and the tag `ADJ_BEND`. Only the
+primal kernel and the colouring look at them.
+
 ### Inertial target, initial guess, velocities
 
 - The angular target is the vector h w', and w = r / h afterwards, both exact, see "Rotations". The first-order forms of Eq. 20 and 21 lose 0.35% of the

@@ -62,4 +62,5 @@ fn fill(@builtin(global_invocation_id) gid: vec3u) {
     let v = otherCorners(manifolds[gid.x].colliderB);
     insert(v.x, gid.x, a);
     insert(v.y, gid.x, a);
+  }
 }

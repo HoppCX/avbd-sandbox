@@ -1,7 +1,7 @@
 // TypeScript mirror of wgsl/types.wgsl, plus the packers that turn a SceneDesc into GPU bytes.
 // Every offset is in 32-bit words. tests/gpu/layout.test.ts compares them with what WGSL reports.
 
-import type { BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
+import type { BendDesc, BodyDesc, ColliderDesc, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { solidTriangles, THREAD_SHARE, type SolidTriangles } from '../scene/mesh.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { NUMERICS } from '../sim/defaults.ts';
@@ -68,7 +68,10 @@ export const SPRING = {
 } as const;
 export const TET = { v: 0, dm0: 4, volume: 7, dm1: 8, mu: 11, dm2: 12, lambda: 15, damping: 16, lam: 17, k: 18, c0: 19 } as const;
 
-/** A bend element lies in the buffer of the tetrahedra, behind the last one: PARAMS.tetCount + i. */
+/**
+ * A bend element lies in the buffer of the tetrahedra, behind the last one: PARAMS.tetCount + i. `springs` are numbers in f32, -1 for none: the words of
+ * a Tet there are floats, and the bits of an index would not be sure to survive being loaded as one.
+ */
 export const BEND = { v: 0, weights: 4, stiffness: 8, damping: 9, springs: 10 } as const;
 
 /** f32 / u32 views over one allocation. */
@@ -232,6 +235,14 @@ export function packTet(w: Words, at: number, t: TetDesc, bodies: readonly BodyD
   return true;
 }
 
+export function packBend(w: Words, at: number, b: BendDesc): void {
+  w.u.set(b.bodies, at + BEND.v);
+  w.f.set(b.weights, at + BEND.weights);
+  w.f[at + BEND.stiffness] = b.stiffness;
+  w.f[at + BEND.damping] = b.damping;
+  w.f.set(b.springs.map((s) => (s === NONE ? -1 : s)), at + BEND.springs);
+}
+
 export interface StaticAdjacency {
   /** N + 1 offsets, relative to the start of `entries`. */
   offsets: Uint32Array;
@@ -239,18 +250,20 @@ export interface StaticAdjacency {
   entries: Uint32Array;
 }
 
-/** CSR of joints, springs and tets per body. Static bodies get entries too; the solver never visits them. */
+/** CSR of joints, springs, tets and bends per body. Static bodies get entries too; the solver never visits them. */
 export function buildStaticAdjacency(
   bodyCapacity: number,
   joints: readonly Pick<JointDesc, 'bodyA' | 'bodyB'>[],
   springs: readonly Pick<SpringDesc, 'bodyA' | 'bodyB'>[],
   tets: readonly Pick<TetDesc, 'bodies'>[],
+  bends: readonly Pick<BendDesc, 'bodies' | 'weights'>[] = [],
 ): StaticAdjacency {
   const offsets = new Uint32Array(bodyCapacity + 1);
   const each = (visit: (body: number, entry: number) => void): void => {
     joints.forEach((j, i) => { visit(j.bodyA, i); visit(j.bodyB, i); });
     springs.forEach((s, i) => { visit(s.bodyA, ((ADJ.SPRING << 30) | i) >>> 0); visit(s.bodyB, ((ADJ.SPRING << 30) | i) >>> 0); });
     tets.forEach((t, i) => { for (const v of t.bodies) visit(v, ((ADJ.TET << 30) | i) >>> 0); });
+    bends.forEach((b, i) => { for (let c = 0; c < 4; c++) if (b.weights[c] !== 0) visit(b.bodies[c]!, ((ADJ.BEND << 30) | (tets.length + i)) >>> 0); });
   };
   each((body) => { offsets[body + 1]!++; });
   for (let i = 0; i < bodyCapacity; i++) offsets[i + 1]! += offsets[i]!;
@@ -305,6 +318,7 @@ export interface PackedScene {
   planeCount: number;
   joints: Words;
   springs: Words;
+  /** The bend elements lie behind the tetrahedra. */
   tets: Words;
   /** Degenerate tets are dropped, so this can be lower than scene.tets.length. */
   tetCount: number;
@@ -348,9 +362,10 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
   scene.joints.forEach((j, i) => packJoint(joints, i * JOINT_WORDS, j, scene.bodies, h, mass[i]!));
   const springs = new Words(scene.springs.length * SPRING_WORDS);
   scene.springs.forEach((s, i) => packSpring(springs, i * SPRING_WORDS, s, scene.bodies, h, mass[scene.joints.length + i]!));
-  const tets = new Words(scene.tets.length * TET_WORDS);
+  const bends = scene.bends ?? [], tets = new Words((scene.tets.length + bends.length) * TET_WORDS);
   const liveTets: TetDesc[] = [];
   for (const t of scene.tets) if (packTet(tets, liveTets.length * TET_WORDS, t, scene.bodies)) liveTets.push(t);
+  bends.forEach((b, i) => packBend(tets, (liveTets.length + i) * TET_WORDS, b));
   return {
     poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
     joints, springs, tets, tetCount: liveTets.length, liveTets, mesh, triangles: packTriangles(mesh),
