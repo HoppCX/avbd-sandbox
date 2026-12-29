@@ -15,7 +15,7 @@ import type { AppState } from './state.ts';
 import { TwinWorld } from './twin.ts';
 
 /** Seconds in which the divider of a new comparison comes in from the right edge, so that one sees what it does. */
-const ENTRANCE = 1.1, MIDDLE = 0.5;
+const ENTRANCE = 1.1;
 /** CSS pixels that a title in a film may be wide. */
 const TITLE_ROOM = 300;
 
@@ -31,7 +31,10 @@ export class SideBySide {
   get on(): boolean { return this.twin !== null; }
 
   /** Where the divider stands, or where it is going. */
-  get at(): number { return this.arriving === null ? this.state.divider.value : MIDDLE; }
+  get at(): number { return this.arriving === null ? this.state.divider.value : this.middle; }
+
+  /** Between the panels, where the scene is: in the middle of the window one side could be empty. */
+  private get middle(): number { return clampDivider(this.camera.middleShare); }
 
   /** Puts a second world beside this one. Alone it goes on if there is no room for another. */
   async pair(gpu: GpuContext, { GpuWorld: Worlds }: Pick<typeof import('./engine.ts'), 'GpuWorld'>, renderer: Renderer, first: GpuWorld, rival: Rival): Promise<SimWorld> {
@@ -79,8 +82,9 @@ export class SideBySide {
     return link?.rival ?? null;
   }
 
-  /** Has the divider come in from the edge as soon as there are two worlds. */
-  enter(): void {
+  /** Has the divider come in from the edge as soon as there are two worlds. For those who want less motion it is simply there. */
+  enter(calm = false): void {
+    if (calm) return this.moveTo(this.middle);
     this.arriving = 0;
     this.state.divider.value = clampDivider(1);
   }
@@ -97,7 +101,7 @@ export class SideBySide {
     if (this.arriving !== null) {
       this.arriving += Math.min(dt, 0.05);
       const left = Math.max(0, 1 - this.arriving / ENTRANCE);
-      state.divider.value = MIDDLE + (clampDivider(1) - MIDDLE) * left ** 3;
+      state.divider.value = this.middle + (clampDivider(1) - this.middle) * left ** 3;
       if (left === 0) this.arriving = null;
     }
     return { at: state.divider.value, titles: state.recording.value === null ? null : this.titles() };

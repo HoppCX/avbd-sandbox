@@ -1300,7 +1300,7 @@ export class App {
         const { request } = this;
         if (!request || this.lab) return;
         if (rival) {
-          if (!this.sides.on && !reducedMotion.matches) this.sides.enter();
+          if (!this.sides.on) this.sides.enter(reducedMotion.matches);
           this.sides.rename(rival);
           state.playing.value = true;
           // What somebody has built on a plate of their own must not be lost by starting again. The card has to do twice as much, so what was chosen to
