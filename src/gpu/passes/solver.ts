@@ -112,6 +112,9 @@ export class Solver {
 
   encodeAdjacency(pass: GPUComputePassEncoder, slot: ManifoldSlot): void { this.adjacency.encode(pass, slot); }
 
+  /** Call when contacts and links have been replaced from outside. */
+  restartColoring(): void { this.coloring.restart(); }
+
   encodeColoring(pass: GPUComputePassEncoder, slot: ManifoldSlot): void { this.coloring.encode(pass, slot); }
 
   /** poses must hold x^t; afterwards it holds the initial guess and `bodies` holds x^t and y. */

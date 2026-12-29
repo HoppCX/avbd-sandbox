@@ -98,6 +98,12 @@ export class Engine {
   /** Bodies were moved, added or removed from outside: the tree no longer matches. */
   invalidateTree(): void { this.treeCurrent = false; }
 
+  /** The bodies are somewhere else entirely: the next refresh sorts them afresh. */
+  dropTree(): void {
+    this.invalidateTree();
+    this.treeCount = -1;
+  }
+
   /** Brings the collision tree up to the present poses, for picking, traced lighting and the overlay. Cheap when it already is. */
   refreshTree(): void {
     if (this.treeCurrent) return;

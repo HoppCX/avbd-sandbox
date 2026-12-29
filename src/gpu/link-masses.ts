@@ -43,6 +43,15 @@ export class LinkMasses {
     this.edited();
   }
 
+  /** The world has gone back to an earlier moment: which links hold there is asked for again. Those in `joints` and `springs` are free slots. */
+  forget(joints: readonly number[], springs: readonly number[]): void {
+    this.gone.joints.clear();
+    this.gone.springs.clear();
+    joints.forEach((i) => this.gone.joints.add(i));
+    springs.forEach((i) => this.gone.springs.add(i));
+    this.edited();
+  }
+
   /** `brokenCount` is the number of broken links the GPU counted lately. */
   async follow(brokenCount: number, links: LinkEditor): Promise<void> {
     if (brokenCount === this.brokenCount || this.asking) return;

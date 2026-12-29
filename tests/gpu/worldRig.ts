@@ -38,6 +38,7 @@ export async function run(world: GpuWorld, ticks: number, input: SceneRuntime['i
   const { queue } = (await testGpu()).device;
   const from = runtimeTicks.get(world) ?? 0;
   for (let i = 0; i < ticks; i++) {
+    while (world.pending) await new Promise((r) => setTimeout(r, 5));
     const tick = from + i;
     world.scene.update?.({
       tick, time: tick * world.params.dt, input, watched: world.watched, field: (e) => world.field(e), spawn: (s) => void world.spawn(s),
@@ -49,6 +50,9 @@ export async function run(world: GpuWorld, ticks: number, input: SceneRuntime['i
   runtimeTicks.set(world, from + ticks);
 }
 const runtimeTicks = new WeakMap<GpuWorld, number>();
+
+/** The world has gone back to the end of this tick, and its script goes on from there. */
+export const wentBack = (world: GpuWorld, tick: number): void => void runtimeTicks.set(world, tick);
 
 /** Statistics no older than the last measured tick. */
 export async function settledStats(world: GpuWorld): Promise<SimStats> {

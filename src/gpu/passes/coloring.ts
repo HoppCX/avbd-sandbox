@@ -49,6 +49,9 @@ export class ColoringPass {
 
   needs(): Kernel[] { return Object.values(this.kernels); }
 
+  /** The next colouring takes as many rounds as the first: the contacts are no longer those of the step before. */
+  restart(): void { this.started = false; }
+
   encode(pass: GPUComputePassEncoder, slot: ManifoldSlot): void {
     const bodies = this.buffers.paramWords.u[PARAMS.bodyCount]!;
     const { begin, repair, classify, ranges, group } = this.kernels;

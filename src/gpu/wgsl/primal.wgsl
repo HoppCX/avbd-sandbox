@@ -155,7 +155,17 @@ fn addGrab(i: u32, pose: Pose) {
   let scale = min(1.0, params.grabMaxForce / max(length(f), 1e-9));
   addPoint(r, scale * f, diagonal(vec3f(scale * (params.grabStiffness + damp))));
   hAA += diagonal(leverStiffness(scale * f, r));
+  if (params.grabTurnX > 1.0) { return; }
+  // The hand that turns it: a critically damped spring on the rotation, 3 Hz whatever the body weighs.
+  let v = vec3f(params.grabTurnX, params.grabTurnY, params.grabTurnZ);
+  let wanted = vec4f(v, sqrt(max(1.0 - dot(v, v), 0.0)));
+  let moment = dot(bodies[i].inertia.xyz, vec3f(1.0 / 3.0));
+  let stiff = moment * TURN_RATE * TURN_RATE;
+  let brake = 2.0 * moment * TURN_RATE * params.invDt;
+  forceA -= stiff * qlog(pose.q, wanted) + brake * qlog(pose.q, bodies[i].x0q);
+  hAA += diagonal(vec3f(stiff + brake));
 }
+const TURN_RATE: f32 = 18.85;   // rad/s
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3u) {

@@ -106,6 +106,7 @@ export const trebuchet: SceneDef = {
     };
     const manual = onAction(loose);
     b.script((rt) => {
+      if (rt.tick <= loosed) loosed = -1;   // time was turned back
       if (rt.tick === 90) loose(rt);
       manual(rt);
       if (loosed >= 0 && rt.tick === loosed + 30) rt.setBodyVelocity(prop, [0, 0, 0]);

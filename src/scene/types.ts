@@ -212,6 +212,7 @@ export interface ShotDesc {
 
 /** Runtime handle passed to scripted scenes. Implemented by the app over whichever world is running. */
 export interface SceneRuntime {
+  /** Both can jump back when the visitor rewinds. A script that keeps notes of its own has to notice. */
   readonly time: number;
   readonly tick: number;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;

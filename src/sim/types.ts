@@ -1,5 +1,5 @@
 // What the app, UI and renderer may rely on, whichever solver is running underneath.
-import type { MaterialDesc, SceneDesc, SolverParams, SpawnSpec, Vec3 } from '../scene/types.ts';
+import type { MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, Vec3 } from '../scene/types.ts';
 import type { Matter } from './matter.ts';
 
 /** GPU resources the renderer draws from. Everything here is read-only for the renderer. */
@@ -131,6 +131,46 @@ export type GpuPhase = 'broadphase' | 'narrowphase' | 'coloring' | 'init' | 'pri
 /** Things a world may be unable to do. */
 export type SimOperation = 'spawn' | 'addMaterial' | 'remove' | 'field' | 'cut' | 'link' | 'setMotorSpeed';
 
+/** What the mouse spring holds. */
+export interface Held {
+  readonly body: number;
+  /** kg, of everything that hangs together with it. */
+  readonly mass: number;
+  readonly rotation: Quat;
+  /** World position of the held point. */
+  readonly point: Vec3;
+  /** N, and as a share of the most the spring gives. */
+  readonly force: number;
+  readonly strain: number;
+}
+
+/** A point between two actions, see Past.mark(). */
+export interface Mark { readonly tick: number }
+
+/**
+ * The last seconds of a world. While one of them is on show the world stands still, picks and draws as it was then. The next step or edit goes on
+ * from there: the later ticks are forgotten, and everything that had broken, appeared or gone since is as it was. Solver parameters are not
+ * part of the past, so the same moment can be solved again in another way.
+ */
+export interface Past {
+  /** Oldest and latest tick that can be shown. */
+  readonly first: number;
+  readonly last: number;
+  /** The moment on show, in ticks and fractions of them, or null in the present. */
+  readonly at: number | null;
+  /** Where that lies between render.posesPrev and render.posesCurr. */
+  readonly alpha: number;
+  show(at: number): void;
+  /** Goes on from the moment on show, or rather from the end of the tick it falls into. Returns that tick. */
+  resume(): number;
+  /** Remembers this very moment, between two edits even while nothing runs. */
+  mark(): Mark;
+  /** Whether a mark can still be reached: not yet forgotten, nor in a future that has been given up. */
+  holds(mark: Mark): boolean;
+  /** Goes back to a mark and on from there. False when it is out of reach. */
+  revert(mark: Mark): boolean;
+}
+
 export interface SimWorld {
   /** Operations this world does not offer; calling one throws. Absent when it offers all of them. */
   readonly unsupported?: ReadonlySet<SimOperation>;
@@ -148,6 +188,8 @@ export interface SimWorld {
   /** Where the bodies were that the camera follows (scene/shots.ts), when `stats` was measured. Empty before that. */
   readonly watched?: ReadonlyMap<number, Vec3>;
   setParams(patch: Partial<SolverParams>): void;
+  /** Time has to wait a moment, because something new in the world needs a kernel that is still being compiled. step() does nothing then. */
+  readonly pending?: boolean;
   /** Records and submits one tick (params.substeps substeps). */
   step(): void;
   pick(origin: Vec3, direction: Vec3): Promise<PickHit | null>;
@@ -155,6 +197,10 @@ export interface SimWorld {
   grab(body: number, local: Vec3, target: Vec3): void;
   moveGrab(target: Vec3): void;
   releaseGrab(): void;
+  /** Turns the grabbed body this way and keeps it so; null lets it swing. */
+  turnGrab?(rotation: Quat | null): void;
+  /** A few frames old. Null while nothing is held, or nothing is known about it yet. */
+  readonly held?: Held | null;
   /** Returns the body index. Recycles the oldest spawned body when headroom runs out. */
   spawn(spec: SpawnSpec): number;
   addMaterial(material: MaterialDesc): number;
@@ -173,6 +219,8 @@ export interface SimWorld {
   watchImpacts?(wanted: { picture: boolean; report: boolean }): void;
   /** What happened since the last call, a few frames late. */
   takeImpacts?(): readonly Impact[];
+  /** Absent in worlds that cannot go back. */
+  readonly past?: Past;
   /** Brings render.bvh up to the latest poses. Call before frames that trace rays or draw the tree. Absent where there is no tree. */
   refreshTree?(): void;
   /** Tests and tools only: waits for the GPU and copies the state back. */

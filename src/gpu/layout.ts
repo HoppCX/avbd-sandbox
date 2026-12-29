@@ -45,6 +45,7 @@ export const PARAMS = {
   pairCapacity: 20, manifoldCapacity: 21, hashMask: 22, tick: 23, frictionScale: 24, linearDamping: 25, angularDamping: 26,
   bvhLeafCount: 27, adjStaticOffsets: 28, adjStaticEntries: 29, adjContactOffsets: 30, adjContactEntries: 31,
   grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, adjExcludeOffsets: 39, grabTarget: 40, adjExcludeEntries: 43, contactAlpha: 44,
+  grabTurnX: 45, grabTurnY: 46, grabTurnZ: 47,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yq: 12, inertia: 16, radius: 19, flags: 20 } as const;
 export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16 } as const;
@@ -310,6 +311,17 @@ export function packScene(scene: SceneDesc, h: number): PackedScene {
     poses, velocities, bodies, colliders, colliderCount: solid.length, planes, planeCount: flat.length,
     joints, springs, tets, tetCount: liveTets.length, liveTets,
   };
+}
+
+/** Words of Params that describe the buffers of one engine and not the world in them. */
+const ENGINE_WORDS: ReadonlySet<number> = new Set([
+  PARAMS.pairCapacity, PARAMS.manifoldCapacity, PARAMS.hashMask, PARAMS.adjStaticOffsets, PARAMS.adjStaticEntries, PARAMS.adjContactOffsets,
+  PARAMS.adjContactEntries, PARAMS.adjExcludeOffsets, PARAMS.adjExcludeEntries,
+]);
+
+/** Takes over counts, solver parameters and the grab from another engine or an earlier moment. */
+export function adoptParams(to: Uint32Array, from: Uint32Array): void {
+  for (let i = 0; i < PARAMS_WORDS; i++) if (!ENGINE_WORDS.has(i)) to[i] = from[i]!;
 }
 
 /** Writes the solver-parameter half of the uniform; the owner fills in counts, capacities and adjacency offsets. */

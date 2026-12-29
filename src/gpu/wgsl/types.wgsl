@@ -49,6 +49,10 @@ struct Params {
   grabTarget: vec3f,       // world
   adjExcludeEntries: u32,
   contactAlpha: f32,       // alpha of contacts; `alpha` is that of joints, ropes and rods
+  // Orientation in which the grabbed body is held: x, y, z of a quaternion with w >= 0. An x of 2 lets it swing.
+  grabTurnX: f32,
+  grabTurnY: f32,
+  grabTurnZ: f32,
 }
 
 const PF_VBD: u32 = 1u;
