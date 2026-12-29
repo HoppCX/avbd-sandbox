@@ -8,6 +8,7 @@ import { compiled } from '../../src/gpu/compile.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
 import type { ColliderDesc, MaterialDesc, Quat, SceneDesc, Shape, SpringMode, Vec3, VisualShape } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
+import { hullRadius } from '../../src/math/hull.ts';
 import { srgbToLinear } from '../../src/render/color.ts';
 import type { RenderSurface, RenderWorld } from '../../src/sim/types.ts';
 
@@ -98,13 +99,14 @@ function packPoses(world: SyntheticWorld, previous: boolean): Float32Array<Array
   return out;
 }
 
-const SHAPE_CODE = { box: 0, sphere: 1, capsule: 2, plane: 3, cylinder: 4, torus: 5 } as const;
+const SHAPE_CODE = { box: 0, sphere: 1, capsule: 2, plane: 3, cylinder: 4, torus: 5, hull: 7 } as const;
 const dimsOf = (s: VisualShape): number[] => {
   switch (s.type) {
     case 'box': return s.half;
     case 'sphere': return [s.radius];
     case 'capsule': case 'cylinder': return [s.radius, s.halfLength];
     case 'torus': return [s.radius, s.tube];
+    case 'hull': return [0, hullRadius(s.points), 1];
     case 'plane': return [];
   }
 };

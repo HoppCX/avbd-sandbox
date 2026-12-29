@@ -54,7 +54,9 @@ function surfacePoints(c: ColliderDesc, r: () => number): Vec3[] {
   const s = c.shape, out: Vec3[] = [];
   if (s.type === 'plane') return out;
   for (let k = 0; k < 24; k++) {
-    if (s.type === 'box') out.push([s.half[0] * (k & 1 ? 1 : -1), s.half[1] * (k & 2 ? 1 : -1), s.half[2] * (k & 4 ? 1 : -1)]);
+    if (s.type === 'hull') out.push(s.points[k % s.points.length]!);
+    else if (s.type === 'cylinder') out.push([s.radius * Math.cos(k), k & 1 ? s.halfLength : -s.halfLength, s.radius * Math.sin(k)]);
+    else if (s.type === 'box') out.push([s.half[0] * (k & 1 ? 1 : -1), s.half[1] * (k & 2 ? 1 : -1), s.half[2] * (k & 4 ? 1 : -1)]);
     else {
       const d = rotate(randomQuat(r), [0, s.radius, 0]);
       out.push(s.type === 'sphere' ? d : add(d, [0, k & 1 ? s.halfLength : -s.halfLength, 0]));

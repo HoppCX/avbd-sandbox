@@ -1,4 +1,5 @@
 // Ray casting against the bodies of a figure, on the poses the page already has.
+import { hullRadius } from '../math/hull.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import type { Quat, SceneDesc, Shape, Vec3 } from '../scene/types.ts';
@@ -76,6 +77,9 @@ function rayShape(o: Vec3, d: Vec3, s: Shape, grow: number): LocalHit | null {
     case 'box': return rayBox(o, d, [s.half[0] + grow, s.half[1] + grow, s.half[2] + grow]);
     case 'sphere': return raySphere(o, d, [0, 0, 0], s.radius + grow);
     case 'capsule': return rayCapsule(o, d, s.radius + grow, s.halfLength);
+    // No figure of the Lab has any. Their bounding capsule and sphere will do.
+    case 'cylinder': return rayCapsule(o, d, s.radius + grow, s.halfLength);
+    case 'hull': return raySphere(o, d, [0, 0, 0], hullRadius(s.points) + grow);
     case 'plane': return d[1] < -1e-9 && o[1] >= 0 ? { t: -o[1] / d[1], n: [0, 1, 0] } : null;
   }
 }

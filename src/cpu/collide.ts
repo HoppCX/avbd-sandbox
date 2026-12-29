@@ -7,12 +7,18 @@
 // Feature ids name the geometric features that meet (vertex, clipped edge, edge pair). They stay the same while two
 // shapes rest on or slide over each other, so the solver can match contacts between steps for warm starting.
 
+import type { Hull } from '../math/hull.ts';
+import { collideConvex } from './convex.ts';
+
 export const SOLID_BOX = 0;
 export const SOLID_SPHERE = 1;
 export const SOLID_CAPSULE = 2;
 /** Half space y <= 0 of its own frame. */
 export const SOLID_PLANE = 3;
-export type SolidKind = typeof SOLID_BOX | typeof SOLID_SPHERE | typeof SOLID_CAPSULE | typeof SOLID_PLANE;
+/** Around local Y, with flat caps. This one and the hull are the business of convex.ts. */
+export const SOLID_CYLINDER = 4;
+export const SOLID_HULL = 5;
+export type SolidKind = typeof SOLID_BOX | typeof SOLID_SPHERE | typeof SOLID_CAPSULE | typeof SOLID_PLANE | typeof SOLID_CYLINDER | typeof SOLID_HULL;
 
 /** A collision shape placed in the world. */
 export interface Solid {
@@ -21,10 +27,12 @@ export interface Solid {
   p: Float64Array;
   /** World rotation, row-major; column i is local axis i. */
   R: Float64Array;
-  /** Box half extents; for a capsule, half[1] is the half length of its core segment (local Y). */
+  /** Box half extents; for a capsule, half[1] is the half length of its core segment (local Y), for a cylinder that of the whole. */
   half: Float64Array;
-  /** Sphere and capsule radius. */
+  /** Sphere, capsule and cylinder radius. */
   radius: number;
+  /** Corners, faces and edges of a hull, in its own frame. */
+  hull?: Hull;
 }
 
 export const MAX_CONTACTS = 4;
@@ -74,6 +82,7 @@ export class ContactSet {
 /** Fills `out` with up to four contacts between a and b. Returns the number of contacts. */
 export function collide(a: Solid, b: Solid, margin: number, out: ContactSet): number {
   out.count = 0;
+  if (a.kind >= SOLID_CYLINDER || b.kind >= SOLID_CYLINDER) return collideConvex(a, b, margin, out);
   // Each routine below handles one order of the pair; the other order is the same contact with A and B exchanged.
   if (a.kind === SOLID_PLANE) {
     if (b.kind !== SOLID_PLANE) {
