@@ -9,19 +9,24 @@ declare global {
   var gpuAtStart: Promise<EarlyGpu> | undefined;
 }
 
-/** Never rejects. Larger buffers and timestamps are requested where they are offered; the rest is the portable baseline. */
+/** What is asked for where it is offered: larger buffers, and timestamps. The rest is the portable baseline. */
+const wishes = ({ limits, features }: GPUAdapter): GPUDeviceDescriptor => ({
+  requiredFeatures: features.has('timestamp-query') ? ['timestamp-query'] : [],
+  requiredLimits: { maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize, maxBufferSize: limits.maxBufferSize },
+});
+
+/** Never rejects. Not every driver gives what it promises, so there is a second attempt without any wishes, and with a new adapter: it gives one device. */
 export async function requestGpu(): Promise<EarlyGpu> {
-  let adapter: GPUAdapter | null = null;
-  try {
-    adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) return { adapter, device: null };
-    const { limits, features } = adapter;
-    const device = await adapter.requestDevice({
-      label: 'avbd', requiredFeatures: features.has('timestamp-query') ? ['timestamp-query'] : [],
-      requiredLimits: { maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize, maxBufferSize: limits.maxBufferSize },
-    });
-    return { adapter, device };
-  } catch (failure) {
-    return { adapter, device: null, failure };
+  let result: EarlyGpu = { adapter: null, device: null };
+  for (const modest of [false, true]) {
+    try {
+      const adapter = await navigator.gpu.requestAdapter(modest ? {} : { powerPreference: 'high-performance' });
+      if (!adapter) continue;
+      result = { adapter, device: null };
+      return { adapter, device: await adapter.requestDevice({ label: 'avbd', ...(modest ? {} : wishes(adapter)) }) };
+    } catch (failure) {
+      result = { ...result, failure };
+    }
   }
+  return result;
 }
