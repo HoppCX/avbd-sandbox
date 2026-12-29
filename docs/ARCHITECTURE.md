@@ -528,7 +528,7 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 | Heavy pendulum | 51 | 12 | 4.5 | 51 | 12 | 4.5 |
 | Two weights on a chain | 52 | 12 | 4.5 | 52 | 12 | 4.5 |
 | Growing stack | 7 | 12 | 4.4 | 9 | 12 | 4.4 |
-| Friction ramp | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
+| Sliding blocks | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
 | Chain mail | 478 | 21 | 8.7 | 2,130 | 87 | 37 |
 | Breakable wall | 813 | 8.5 | 2.8 | 1,818 | 14 | 5.0 |
 | Rain on a sheet | 11,964 | 74 | 27 | 57,464 | 328 | 123 |
