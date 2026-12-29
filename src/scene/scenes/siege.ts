@@ -402,7 +402,7 @@ export const siege: SceneDef = {
       for (const blow of winds) blow(rt);
     });
     b.params({ substeps: 2 });
-    b.camera({ target: [0, 2, 3.5], distance: 24, yaw: 0.6, pitch: 0.2 });
+    b.camera({ target: [-0.4, 2, 5], distance: 21.5, yaw: 0.62, pitch: 0.19 });
     return b.build();
   },
 };
