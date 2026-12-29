@@ -1090,7 +1090,7 @@ export class App {
     if (!mark || !this.clock.undo(mark)) this.state.notice.value = { text: 'There is nothing to take back.', tone: 'info' };
     else {
       this.referee.undone(mark);
-      this.worlds.built();
+      this.built();
     }
   }
 
