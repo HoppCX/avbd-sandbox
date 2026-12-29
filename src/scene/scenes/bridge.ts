@@ -52,11 +52,12 @@ export const bridge: SceneDef = {
     const crates = read(options, CRATES);
     const b = new SceneBuilder();
     floor(b);
-    const wood = paints(b, ['sienna', 'umber', 'ochre'], { roughness: 0.8, pattern: 1 });
+    // Weathered timber, quiet enough for the crates to be seen on it.
+    const wood = ([[0.68, 0.56, 0.42], [0.62, 0.5, 0.37], [0.73, 0.61, 0.47], [0.65, 0.54, 0.42]] as Vec3[]).map((tone) => paint(b, tone, { roughness: 0.8, pattern: 1 }));
     const stone = paint(b, 'slate', { roughness: 0.95, pattern: 3 });
     const rope = paint(b, 'bone', { roughness: 0.9 });
     const post = paint(b, 'umber', { roughness: 0.8, pattern: 1 });
-    const boxes = paints(b, ['vermilion', 'verdigris', 'prussian', 'ochre'], { roughness: 0.6, pattern: 1 });
+    const boxes = paints(b, ['vermilion', 'verdigris', 'prussian', 'oxblood'], { roughness: 0.6, pattern: 1 });
 
     const abutments = [-1, 1].map((side) => b.box([0.8, (DECK + THICKNESS / 2) / 2, WIDTH + 0.2], {
       at: [side * (SPAN / 2 + 0.85), (DECK + THICKNESS / 2) / 2, 0],

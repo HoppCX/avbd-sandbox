@@ -30,7 +30,7 @@ export const demolition: SceneDef = {
     const columns = paints(b, ['bone', 'chalk'], { roughness: 0.85, pattern: 3 });
     const slabs = paints(b, ['slate', 'verdigris', 'slate', 'sienna'], { roughness: 0.9, pattern: 3 });
     const steel = paint(b, 'ochre', { roughness: 0.45, metalness: 0.5 });
-    const iron = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.85 });
+    const iron = paint(b, 'iron', { roughness: 0.45, metalness: 0.7 });
 
     const storey = COLUMN + SLAB + 0.0012;
     const height = floors * storey;

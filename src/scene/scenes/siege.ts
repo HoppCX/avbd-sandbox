@@ -380,7 +380,7 @@ export const siege: SceneDef = {
 
     const inner = GATE + TOWER.radius;
     const wallFrom = GATE + 2 * TOWER.radius + 0.04;
-    const iron = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.8 });
+    const iron = paint(b, 'iron', { roughness: 0.45, metalness: 0.7 });
     const pole = paint(b, 'umber', { roughness: 0.8 });
     const cloths = paints(b, ['vermilion', 'prussian'], { roughness: 0.85 });
     const winds: ((rt: SceneRuntime) => void)[] = [];

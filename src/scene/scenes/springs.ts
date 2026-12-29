@@ -18,7 +18,7 @@ export const springs: SceneDef = {
   title: 'Stiff and soft springs',
   category: 'paper',
   figure: 'Fig. 4',
-  caption: 'Ten blocks joined by springs that alternate between soft and very stiff. At five iterations AVBD holds the line close to straight.',
+  caption: 'Ten blocks joined by springs that alternate between soft and very stiff. At five iterations AVBD lets the line sag only as far as its weight calls for.',
   hint: 'Switch the method to VBD: within a few seconds the soft springs give way. Lower the ratio until both methods agree.',
   options: [RATIO],
   build(options) {

@@ -30,7 +30,7 @@ export const chainmail: SceneDef = {
     const rng = createRng(5);
     floor(b, [0.74, 0.77, 0.8]);
     const mats = paints(b, ['plum', 'verdigris', 'ochre', 'slate', 'rose', 'sage'], { roughness: 0.3, metalness: 0.75 });
-    const pinned = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.8 });
+    const pinned = paint(b, 'iron', { roughness: 0.4, metalness: 0.8 });
 
     const x = (i: number): number => (i - (side - 1) / 2) * SPACING;
     const ring = { radius: RING, tube: WIRE, segments: 8, density: 500 };

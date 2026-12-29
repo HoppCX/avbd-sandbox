@@ -26,7 +26,7 @@ export const chains: SceneDef = {
     floor(b);
     const bar = paint(b, 'blush', { roughness: 0.4 });
     const link = paint(b, 'vermilion', { roughness: 0.4, metalness: 0.3 });
-    const weight = paint(b, 'charcoal', { roughness: 0.45, metalness: 0.5, pattern: 3 });
+    const weight = paint(b, 'iron', { roughness: 0.4, metalness: 0.7 });
 
     b.capsule(BAR, 0.9, { at: [0, BAR_HEIGHT, 0], rot: [0, 0, Math.SQRT1_2, Math.SQRT1_2], motion: 'static', material: bar, friction: 0.3 });
 

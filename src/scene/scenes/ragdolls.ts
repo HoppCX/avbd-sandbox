@@ -56,7 +56,8 @@ export const ragdolls: SceneDef = {
     }
 
     b.headroom(512);
-    b.camera({ target: [0, 1.6, 0], distance: 10, yaw: 1.05, pitch: 0.28 });
+    // The first row is in the picture from head to foot, and so is the floor where all of them end up.
+    b.camera({ target: [0, 2.5, 0.3], distance: 13.5, yaw: 1.05, pitch: 0.26 });
     return b.build();
   },
 };

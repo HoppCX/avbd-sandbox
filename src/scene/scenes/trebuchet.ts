@@ -35,7 +35,7 @@ export const trebuchet: SceneDef = {
     const b = new SceneBuilder();
     floor(b, [0.68, 0.7, 0.55], 0.6);
     const timber = paints(b, ['umber', 'sienna'], { roughness: 0.85, pattern: 1 });
-    const iron = paint(b, 'charcoal', { roughness: 0.4, metalness: 0.8 });
+    const iron = paint(b, 'iron', { roughness: 0.45, metalness: 0.7 });
     const stone = paint(b, 'slate', { roughness: 0.9, pattern: 3 });
     const rim = paint(b, 'bone', { roughness: 0.7 });
     const crates = paints(b, ['vermilion', 'bone', 'ochre', 'verdigris'], { roughness: 0.7, pattern: 1 });
@@ -78,11 +78,11 @@ export const trebuchet: SceneDef = {
     b.visual(arm, { type: 'torus', radius: 0.12, tube: 0.022 }, { pos: [-half, -0.1, beside], material: rim });
     b.visual(arm, { type: 'box', half: [0.04, 0.02, 0.09] }, { pos: [-half, -0.1, 0.13], material: rim });
 
-    // The counterweight stands on a block that later slides out. It starts sunk by the contact slop, so that the block
+    // The counterweight stands on a prop that is later knocked away. It starts sunk by the contact slop, so that the prop
     // takes the load from the first step and the arm does not move (and jolt the stone joint) before it is loosed.
     const underside = elbow[1] - HANG - 0.3;
-    const prop = b.box([0.2, 0.08, 0.42], {
-      at: [elbow[0], underside - 0.08 + 0.002, 0], motion: 'kinematic', friction: 0, material: timber[0]!,
+    const prop = b.box([0.09, (underside + 0.002) / 2, 0.42], {
+      at: [elbow[0], (underside + 0.002) / 2, 0], motion: 'kinematic', friction: 0, material: timber[0]!,
     });
 
     for (const [stack, [, x]] of THROWS.entries()) {
@@ -102,7 +102,7 @@ export const trebuchet: SceneDef = {
     const loose = (rt: SceneRuntime): void => {
       if (stop.loosed >= 0) return;
       stop.loosed = rt.tick;
-      rt.setBodyVelocity(prop, [0, 0, 6]);
+      rt.setBodyVelocity(prop, [6, 0, 0]);
     };
     const manual = onAction(loose);
     b.script((rt) => {
@@ -112,8 +112,8 @@ export const trebuchet: SceneDef = {
     });
 
     b.params({ substeps: 4, iterations: 10 });
-    // From behind the machine and to one side, so that the whole range fits the picture.
-    b.camera({ target: [5.5, 2.8, 0], distance: 19, yaw: -0.65, pitch: 0.24 });
+    // From behind the machine and to one side, so that the whole range fits the picture, and the ten metres that the stone rises.
+    b.camera({ target: [5.5, 4.3, 0], distance: 22, yaw: -0.65, pitch: 0.24 });
     return b.build();
   },
 };
