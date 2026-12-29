@@ -53,4 +53,12 @@ for (const figure of document.querySelectorAll<HTMLElement>('figure[id]')) near.
 // Letters on a canvas do not change by themselves when their font arrives.
 document.fonts.addEventListener('loadingdone', repaintAll);
 
-if (!('gpu' in navigator)) document.querySelector<HTMLElement>('#no-webgpu')!.hidden = false;
+// Before the reader is sent to the sandbox: can it run here? Asked only now, because the question may wake the graphics card.
+new IntersectionObserver((entries, self) => {
+  if (!entries.some((e) => e.isIntersecting)) return;
+  self.disconnect();
+  void (async () => {
+    const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+    document.querySelector<HTMLElement>('#no-webgpu')!.hidden = !!adapter;
+  })();
+}, { rootMargin: '900px' }).observe(document.querySelector('#results')!);
