@@ -5,6 +5,7 @@ import { areCompiled, compileNow } from './compile.ts';
 import type { Kernel } from './kernel.ts';
 import { PARAMS } from './layout.ts';
 import type { ManifoldSlot } from './passes/adjacency.ts';
+import { AirPass } from './passes/air.ts';
 import { Broadphase } from './passes/broadphase.ts';
 import { FieldPass } from './passes/fields.ts';
 import type { ImpactPass } from './passes/impacts.ts';
@@ -36,6 +37,8 @@ export class Engine {
   readonly solver: Solver;
   readonly stats: StatsPass;
   readonly fields: FieldPass;
+  /** Null in a scene in which nothing feels the air. */
+  readonly air: AirPass | null;
   readonly links: LinkEditor;
   readonly rays: Raycaster;
   readonly surfacePicker: SurfacePicker;
@@ -48,13 +51,14 @@ export class Engine {
     this.stats = StatsPass.create(device, buffers);
     this.fields = FieldPass.create(device, buffers);
     this.links = LinkEditor.create(device, buffers);
+    this.air = AirPass.create(device, buffers, scene);
     this.broadphase = Broadphase.create(device, buffers);
     this.narrowphase = Narrowphase.create(device, buffers);
     this.solver = Solver.create(device, buffers, Scan.create(device));
   }
 
   /** What a tick takes with the links and planes that are there now. */
-  tickNeeds(): Kernel[] { return [...this.broadphase.needs(), ...this.narrowphase.needs(), ...this.solver.needs()]; }
+  tickNeeds(): Kernel[] { return [...this.broadphase.needs(), ...this.narrowphase.needs(), ...this.solver.needs(), ...(this.air?.needs() ?? [])]; }
 
   /** What finding the body under the cursor takes. */
   pickNeeds(): Kernel[] { return [...this.broadphase.treeNeeds(), ...this.rays.needs(), ...this.surfacePicker.needs()]; }
@@ -69,10 +73,10 @@ export class Engine {
       record(pass);
       if (!shared) pass.end();
     };
-    const { broadphase, narrowphase, solver } = this;
+    const { air, broadphase, narrowphase, solver } = this;
     for (let s = 0; s < params.substeps; s++) {
       const slot: ManifoldSlot = this.slot === 0 ? 1 : 0;
-      phase('broadphase', (pass) => broadphase.encode(pass));
+      phase('broadphase', (pass) => { air?.encode(pass); broadphase.encode(pass); });
       phase('narrowphase', (pass) => narrowphase.encode(pass, slot));
       phase('coloring', (pass) => { solver.encodeAdjacency(pass, slot); solver.encodeColoring(pass, slot); });
       phase('init', (pass) => solver.encodeInit(pass, slot));
@@ -143,6 +147,7 @@ export class Engine {
 
   destroy(): void {
     for (const part of [this.broadphase, this.solver, this.stats, this.fields, this.links, this.rays, this.surfacePicker, this.buffers]) part.destroy();
+    this.air?.destroy();
     this.impacts?.destroy();
   }
 }

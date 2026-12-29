@@ -58,6 +58,7 @@ function begin(def: SceneDef, canvas: HTMLCanvasElement) {
       bodies.w.set(angular, 3 * body);
     },
     setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
+    setWind: (wind) => world.setParams({ wind }),
     spawn: nothing,
     field: nothing,
     input: { x: 0, y: 0, action: false },

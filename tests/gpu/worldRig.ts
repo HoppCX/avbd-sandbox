@@ -42,7 +42,7 @@ export async function run(world: GpuWorld, ticks: number, input: SceneRuntime['i
     const tick = from + i;
     world.scene.update?.({
       tick, time: tick * world.params.dt, input, watched: world.watched, field: (e) => world.field(e), spawn: (s) => void world.spawn(s),
-      setBodyVelocity: (b, l, a) => world.setBodyVelocity(b, l, a), setMotorSpeed: (j, s) => world.setMotorSpeed(j, s),
+      setBodyVelocity: (b, l, a) => world.setBodyVelocity(b, l, a), setMotorSpeed: (j, s) => world.setMotorSpeed(j, s), setWind: (w) => world.setWind(w),
     });
     world.step();
     if (i % 4 === 3 || i === ticks - 1) await queue.onSubmittedWorkDone();

@@ -90,7 +90,7 @@ describe('a world that is saved while it runs', () => {
 describe('the script of a saved world', () => {
   it('finds its bodies and joints under their new numbers, and its place in time', () => {
     const watched = new Map<number, Vec3>([[2, [7, 0, 0]], [1, [8, 0, 0]]]);
-    const rt = { watched, time: 1, tick: 60, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    const rt = { watched, time: 1, tick: 60, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn(), setWind: vi.fn() };
     const seen: number[] = [];
     const script = (r: SceneRuntime): void => {
       seen.push(r.tick, r.time);
@@ -122,7 +122,7 @@ describe('the script of a saved world', () => {
 
   it('is left out when it does not get along with them', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const script = vi.fn(() => { throw new Error('lost'); }), rt = { time: 0, tick: 0, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    const script = vi.fn(() => { throw new Error('lost'); }), rt = { time: 0, tick: 0, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn(), setWind: vi.fn() };
     const update = resume(script, { scene: 's', options: {}, tick: 0, bodies: [], joints: [], memory: '' }, 1 / 60);
     update(rt);
     update(rt);

@@ -255,6 +255,7 @@ export class LabClient {
         setBodyVelocity: (body, linVel, angVel) => this.setBodyVelocity(variant, body, linVel, angVel),
         setMotorSpeed: missing('drive motors'),
         field: missing('apply fields'),
+        setWind: missing('change the wind'),
         spawn: missing('add bodies'),
       };
       v.scene.update(runtime);

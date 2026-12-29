@@ -17,7 +17,7 @@ it('every stage sets off the next, and the stone breaks the crate', () => {
   const fallen = (): number => Array.from({ length: BALLS }, (_, i) => world.bodies.position(scene.bodies.length - 1 - i)).filter((p) => p[1] < 2).length;
   while ((times.length < cues.length || fallen() < BALLS / 2) && world.time < latest) {
     scene.update!({
-      tick: world.tick, time: world.time, input: { x: 0, y: 0, action: false }, field: () => {}, spawn: () => {},
+      tick: world.tick, time: world.time, input: { x: 0, y: 0, action: false }, field: () => {}, spawn: () => {}, setWind: () => {},
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
     });
     world.step();

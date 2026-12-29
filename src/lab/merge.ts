@@ -104,7 +104,7 @@ function append(to: SceneDesc, from: SceneDesc, offset: Vec3): void {
 
 /** Variants differ in one or two materials at most; the others are stored once. Returns the new index of an old one. */
 function shareMaterials(to: MaterialDesc[], from: readonly MaterialDesc[]): (index: number) => number {
-  const key = (m: MaterialDesc): string => [...m.color, m.roughness, m.metalness, m.emissive, m.pattern].join();
+  const key = (m: MaterialDesc): string => [...m.color, m.roughness, m.metalness, m.emissive, m.pattern, m.sheer].join();
   const known = new Map(to.map((m, i) => [key(m), i]));
   const map = from.map((m) => known.get(key(m)) ?? to.push(m) - 1);
   // A hidden spring may carry any material index, also in a scene without materials.

@@ -134,6 +134,7 @@ export function resume(script: NonNullable<SceneDesc['update']>, origin: Origin,
     if (lost) return;
     const runtime: SceneRuntime = {
       time: rt.time + origin.tick * dt, tick: rt.tick + origin.tick, input: rt.input, spawn: (spec) => rt.spawn(spec), field: (event) => rt.field(event),
+      setWind: (wind) => rt.setWind(wind),
       setBodyVelocity: (body, lin, ang) => { const now = bodies.get(body); if (now !== undefined) rt.setBodyVelocity(now, lin, ang); },
       setMotorSpeed: (joint, speed) => { const now = joints.get(joint); if (now !== undefined) rt.setMotorSpeed(now, speed); },
       ...(rt.watched && { watched: new Map([...rt.watched].flatMap(([now, at]) => { const body = origin.bodies[now] ?? -1; return body < 0 ? [] : [[body, at] as const]; })) }),
