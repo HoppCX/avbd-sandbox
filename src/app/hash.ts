@@ -1,6 +1,6 @@
 // The address bar as a save game: #scene=cards&o.levels=12&p.iterations=20&c=0,1,0,9,0.4,0.2
 import type { CameraDesc, SceneOption, SolverParams, Vec3 } from '../scene/types.ts';
-import { MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
+import { MOST_GRAVITY, MOST_WIND, PARAM_LIMITS } from '../sim/defaults.ts';
 
 export interface HashState {
   scene: string | null;
@@ -42,6 +42,7 @@ export function decodeHash(hash: string): HashState {
 function readParam(params: Partial<SolverParams>, name: string, text: string, values: number[]): void {
   if (name === 'method' && (text === 'avbd' || text === 'vbd')) params.method = text;
   else if (name === 'gravity' && values.length === 3) params.gravity = values.map((g) => Math.min(MOST_GRAVITY, Math.max(-MOST_GRAVITY, g))) as Vec3;
+  else if (name === 'wind' && values.length === 3) params.wind = values.map((v) => Math.min(MOST_WIND, Math.max(-MOST_WIND, v))) as Vec3;
   else for (const key of FLAGS) if (key === name && (text === '0' || text === '1')) params[key] = text === '1';
   for (const key of Object.keys(PARAM_LIMITS) as (keyof typeof PARAM_LIMITS)[]) {
     if (key !== name || values.length !== 1) continue;
