@@ -102,9 +102,9 @@ try {
     await page.mouse.click(x, y);
     await answer(page);
     await runs(page);
-    const { scene, bodies, sketches } = await page.evaluate(() => ({ scene: window.__avbd.state.scene.value.id, bodies: window.__avbd.app.world.bodyCount, sketches: document.querySelectorAll('.sketch:not(.is-done)').length }));
+    const { scene, thrown, sketches } = await page.evaluate(() => ({ scene: window.__avbd.state.scene.value.id, thrown: window.__avbd.app.world.bodyCount - window.__avbd.app.world.scene.bodies.filter((b) => b.motion === 'dynamic').length, sketches: document.querySelectorAll('.sketch:not(.is-done)').length }));
     assert.equal(await page.evaluate(() => window.__avbd.app.world.params.iterations), 7, 'the slider was moved in vain');
-    assert.deepEqual({ scene, bodies, sketches }, { scene: 'stack', bodies: 9, sketches: 0 });
+    assert.deepEqual({ scene, thrown, sketches }, { scene: 'stack', thrown: 1, sketches: 0 });
     return page;
   });
 
