@@ -712,7 +712,6 @@ export class App {
     // The same moment from the same angle, but of another world.
     this.shown = '';
     old?.destroy();
-    if (world.watchImpacts) world.onTick = (enc) => { if (this.dusty) this.renderer?.tick(enc); };
     this.sound.clear();
     this.marks.clear();
     this.watchImpacts();
@@ -931,8 +930,11 @@ export class App {
 
   /** Impacts cost the graphics card a little, so the world only looks for them while somebody watches or listens. */
   private watchImpacts(): void {
+    const { world } = this;
+    if (!world?.watchImpacts) return;
+    world.onTick = (enc) => { if (this.dusty) this.renderer?.tick(enc); };
     if (this.dusty) this.renderer?.prepareParticles();
-    this.world?.watchImpacts?.({ picture: this.dusty, report: this.state.sound.peek() });
+    world.watchImpacts({ picture: this.dusty, report: this.state.sound.peek() });
   }
 
   // -------------------------------------------------------------------------------------------------------------------- frame
@@ -1343,10 +1345,17 @@ export class App {
         }
         const world = this.sides.part();
         if (!world) return;
+        // Two worlds with another setting may be on their way.
+        if (this.wanted?.def === request.def) {
+          this.loads++;
+          this.wanted = null;
+          state.loading.value = null;
+        }
         this.world = world;
         this.request = { ...request, rival: null };
         this.renderer?.setWorld(world.render, extentOf(world.scene));
         this.shown = '';
+        this.watchImpacts();
         this.remember();
       },
       moveDivider: (at) => {
