@@ -92,8 +92,8 @@ export class Renderer {
   private compiling: Promise<void> | null = null;
   /** The latest frame asked for traced lighting, but its pipelines were not ready. */
   private awaitsTracing = false;
-  /** The latest frame lacks something, because its pipelines were not ready. */
-  private incomplete = false;
+  /** What the latest frame lacks, because it was not compiled. */
+  private awaited: Pending[] = [];
   /** The frame being recorded has cloths and skins in it. */
   private withSurfaces = false;
   /** Compiling the traced lighting has failed. */
@@ -170,8 +170,11 @@ export class Renderer {
    */
   get settleFrames(): number {
     if (this.traced?.active) return this.traced.settleFrames;
-    return this.awaitsTracing || this.incomplete ? Infinity : 2;
+    return this.awaitsTracing ? Infinity : 2;
   }
+
+  /** Pipelines still being compiled that the latest frame did without. With each that arrives the picture may change. */
+  get missing(): number { return this.awaited.filter((p) => !p.compiled).length; }
 
   /** Compiles the traced lighting mode. Its first use does the same, and shows raster lighting until the pipelines are there. */
   prepareTracing(): Promise<void> {
@@ -198,7 +201,7 @@ export class Renderer {
     if (this.canvas.height !== h) this.canvas.height = h;
   }
 
-  /** Returns false if nothing can be drawn yet. What is only partly compiled is drawn without the missing part, and settleFrames is Infinity. */
+  /** Returns false if nothing can be drawn yet. What is only partly compiled is drawn without that part; see `missing`. */
   render(asked: FrameInput): boolean {
     const { device } = this.gpu;
     const { instances, surfaces, visibility, source, post, overlay } = this.stages;
@@ -296,16 +299,16 @@ export class Renderer {
     return [...surfaces.needs(), scene[samples].depth.surface, scene[samples].lit.surface, shadow.surface];
   }
 
-  /** Whether these can be used in this frame. If not, they are compiled next, and the frame counts as incomplete. */
+  /** Whether these can be used in this frame. If not, they are compiled next, and the frame does without. */
   private has(list: readonly Pending[]): boolean {
     if (areCompiled(list)) return true;
-    this.incomplete = true;
+    this.awaited.push(...list);
     void compileNow(list).catch(() => {});
     return false;
   }
 
   private plan({ view, ...input }: FrameInput, traced: boolean): Plan | null {
-    this.incomplete = false;
+    this.awaited = [];
     const wanted = view.antialias ? 4 : 1, other = view.antialias ? 1 : 4;
     const samples = this.has(this.basics(wanted)) ? wanted : areCompiled(this.basics(other)) ? other : null;
     if (samples === null) return null;

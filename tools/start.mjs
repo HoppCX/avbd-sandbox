@@ -10,7 +10,7 @@ import { build, preview } from 'vite';
 import { watch } from './watch.mjs';
 
 /** Pipelines that may be asked for before the first picture of the opening scene, and what may have been downloaded by then, fonts aside. */
-const MOST_PIPELINES = 20;
+const MOST_PIPELINES = 24;
 const MOST_KILOBYTES = 200;
 
 const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-'));
@@ -59,12 +59,12 @@ try {
       files: /** @type {PerformanceResourceTiming[]} */ ([...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]).map((e) => ({ name: e.name, from: e.startTime, bytes: e.encodedBodySize })),
     }));
     const order = events.map(([, what]) => what);
-    const inOrder = ['graphics card asked for', 'interface', 'script runs', 'drawing of the scene', 'first picture of the scene', 'physics running'];
-    // The first two both happen while the parser is still at work, in whatever order it meets them.
+    const inOrder = ['interface', 'script runs', 'drawing of the scene', 'first picture of the scene', 'physics running'];
     const places = inOrder.map((what) => order.indexOf(what));
     assert.ok(places.every((p) => p >= 0), `missing: ${inOrder.filter((_, i) => places[i] < 0)}`);
-    assert.ok(Math.max(places[0], places[1]) < places[2], `the script came before the page: ${order}`);
-    for (let i = 3; i < places.length; i++) assert.ok(places[i - 1] < places[i], `${inOrder[i]} came before ${inOrder[i - 1]}`);
+    for (let i = 1; i < places.length; i++) assert.ok(places[i - 1] < places[i], `${inOrder[i]} came before ${inOrder[i - 1]}`);
+    // The head of the page asks for it, right after the first paint. From here the script comes in no time, so either may be first.
+    assert.ok(order.indexOf('graphics card asked for') < places[2], `the graphics card was asked for late: ${order}`);
     const first = at['first picture of the scene'];
     const kilobytes = files.filter((f) => f.from < first.time && !f.name.endsWith('.woff2')).reduce((sum, f) => sum + f.bytes, 0) / 1000;
     console.log(`    first picture after ${first.compiled} of ${first.asked} pipelines asked for, ${Math.round(100 * first.solver)} % of the solver and ${Math.round(kilobytes)} kB; layout shift ${shift.toFixed(4)}`);

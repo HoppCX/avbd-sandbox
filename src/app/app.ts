@@ -201,7 +201,10 @@ export class App {
   }
 
   /** True when the picture is up to date and nothing in it moves. */
-  get resting(): boolean { return this.repeats > Math.max(REPEATS, this.renderer?.settleFrames ?? 0); }
+  get resting(): boolean { return this.still && !this.renderer?.missing; }
+
+  /** Drawing the same once more would change nothing, at least until another pipeline has been compiled. */
+  private get still(): boolean { return this.repeats > Math.max(REPEATS, this.renderer?.settleFrames ?? 0); }
 
   /** Simulates exactly one tick, scene script included. */
   tick(): void {
@@ -556,10 +559,10 @@ export class App {
     const { quality } = this.governor;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, quality, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
+    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, quality, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
     this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
     this.shown = picture;
-    if (this.resting) {
+    if (this.still) {
       // With nothing else to do, some browsers take their time to hand over the answer to a pick. See loop.ts.
       if (this.tools.waiting) this.gpu?.device.queue.submit([]);
       return false;
