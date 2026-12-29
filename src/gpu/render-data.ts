@@ -7,6 +7,9 @@ import { Words } from './layout.ts';
 export const VISUAL_WORDS = 16;
 export const MATERIAL_WORDS = 8;
 
+/** Of fabric that says nothing else. */
+export const DEFAULT_SHEER = 0.42;
+
 const SHAPE_CODE: Record<VisualShape['type'], number> = { box: 0, sphere: 1, capsule: 2, plane: 3, cylinder: 4, torus: 5 };
 
 function dims(s: VisualShape): number[] {
@@ -29,6 +32,7 @@ export function packVisual(w: Words, at: number, v: VisualDesc): void {
 export function packMaterial(w: Words, at: number, m: MaterialDesc): void {
   w.f.set([...m.color.map(srgbToLinear), m.roughness ?? 0.6, m.metalness ?? 0, m.emissive ?? 0], at);
   w.u[at + 6] = m.pattern ?? 0;
+  w.f[at + 7] = m.sheer ?? DEFAULT_SHEER;
 }
 
 export function uploadSurface(device: GPUDevice, s: SurfaceDesc): RenderSurface {
@@ -40,6 +44,6 @@ export function uploadSurface(device: GPUDevice, s: SurfaceDesc): RenderSurface 
   return {
     triangles: upload('surface.triangles', s.triangles), triangleCount: s.triangles.length / 3,
     tearSprings: s.tearSprings ? upload('surface.tears', s.tearSprings) : null, uvs: s.uvs ? upload('surface.uvs', s.uvs) : null,
-    material: s.material, doubleSided: s.doubleSided,
+    size: s.size, material: s.material, doubleSided: s.doubleSided,
   };
 }

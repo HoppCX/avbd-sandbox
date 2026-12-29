@@ -52,7 +52,7 @@ struct Draw {
   _p0: u32, _p1: u32,
 }
 
-struct MaterialData { color: vec3f, roughness: f32, metalness: f32, emissive: f32, pattern: u32, _p: u32 }
+struct MaterialData { color: vec3f, roughness: f32, metalness: f32, emissive: f32, pattern: u32, sheer: f32 }
 
 /// World point seen at a normalised device position and view depth.
 fn worldAt(ndc: vec2f, depth: f32) -> vec3f {

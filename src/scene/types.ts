@@ -30,6 +30,8 @@ export interface MaterialDesc {
   emissive?: number; // default 0, multiplies color
   /** Procedural surface: 0 plain, 1 wood grain, 2 brick speckle, 3 concrete, 4 checker, 5 stripes (shows spin). */
   pattern?: 0 | 1 | 2 | 3 | 4 | 5;
+  /** Share of the light that passes through a thin surface. */
+  sheer?: number;
 }
 
 export type Motion = 'dynamic' | 'static' | 'kinematic';

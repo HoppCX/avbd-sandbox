@@ -48,6 +48,8 @@ export interface RenderSurface {
   /** Three spring indices per triangle, or null. */
   readonly tearSprings: GPUBuffer | null;
   readonly uvs: GPUBuffer | null;
+  /** SurfaceDesc.size: metres that the UVs 0..1 span. */
+  readonly size?: readonly [number, number] | undefined;
   readonly material: number;
   readonly doubleSided: boolean;
 }

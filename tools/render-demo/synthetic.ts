@@ -7,6 +7,7 @@ import { WorldBuffers, planCapacities } from '../../src/gpu/buffers.ts';
 import { compiled } from '../../src/gpu/compile.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
 import type { ColliderDesc, MaterialDesc, Quat, SceneDesc, Shape, SpringMode, Vec3, VisualShape } from '../../src/scene/types.ts';
+import { DEFAULT_SHEER } from '../../src/gpu/render-data.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import { srgbToLinear } from '../../src/render/color.ts';
 import type { RenderSurface, RenderWorld } from '../../src/sim/types.ts';
@@ -29,7 +30,7 @@ export const random = (seed: number): (() => number) => {
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
 };
 
-interface SheetDesc { triangles: number[]; uvs?: number[]; tears?: number[]; material: number; doubleSided: boolean }
+interface SheetDesc { triangles: number[]; uvs?: number[]; tears?: number[]; size?: [number, number]; material: number; doubleSided: boolean }
 export interface ContactDesc { a: number; b: number; n: Vec3; points: { rA: Vec3; force: number }[] }
 
 export class SyntheticWorld {
@@ -83,6 +84,22 @@ export class SyntheticWorld {
     }
     this.sheets.push({ triangles, material, doubleSided, ...(uvs ? { uvs: uv } : {}) });
     return first;
+  }
+
+  /** Hidden springs along all edges of the latest sheet, a grid of nu cells across, broken where `broken` says so of two vertices (i, j). */
+  weave(nu: number, size: [number, number], broken: (a: [number, number], b: [number, number]) => boolean): void {
+    const sheet = this.sheets.at(-1)!, first = Math.min(...sheet.triangles), known = new Map<string, number>();
+    const at = (body: number): [number, number] => [(body - first) % (nu + 1), Math.floor((body - first) / (nu + 1))];
+    sheet.size = size;
+    sheet.tears = sheet.triangles.map((a, i) => {
+      const b = sheet.triangles[i % 3 === 2 ? i - 2 : i + 1]!, key = [Math.min(a, b), Math.max(a, b)].join();
+      let spring = known.get(key);
+      if (spring === undefined) {
+        known.set(key, (spring = this.spring(a, b, 0, sheet.material)));
+        this.springs[spring]!.broken = broken(at(a), at(b));
+      }
+      return spring;
+    });
   }
 
   build(device: GPUDevice): SyntheticRenderWorld { return new SyntheticRenderWorld(device, this); }
@@ -155,6 +172,7 @@ export class SyntheticRenderWorld implements RenderWorld {
     w.materials.forEach((m, i) => {
       materials.f.set([...m.color.map(srgbToLinear), m.roughness ?? 0.6, m.metalness ?? 0, m.emissive ?? 0], i * 8);
       materials.u[i * 8 + 6] = m.pattern ?? 0;
+      materials.f[i * 8 + 7] = m.sheer ?? DEFAULT_SHEER;
     });
     this.materials = this.upload('materials', materials.f);
     this.materialCount = w.materials.length;
@@ -172,7 +190,7 @@ export class SyntheticRenderWorld implements RenderWorld {
     this.surfaces = w.sheets.map((s) => ({
       triangles: this.upload('triangles', new Uint32Array(s.triangles)), triangleCount: s.triangles.length / 3,
       tearSprings: s.tears ? this.upload('tears', new Uint32Array(s.tears)) : null,
-      uvs: s.uvs ? this.upload('uvs', new Float32Array(s.uvs)) : null, material: s.material, doubleSided: s.doubleSided,
+      uvs: s.uvs ? this.upload('uvs', new Float32Array(s.uvs)) : null, size: s.size, material: s.material, doubleSided: s.doubleSided,
     }));
 
     const joints = new Words(Math.max(1, w.joints.length) * JOINT_WORDS);
