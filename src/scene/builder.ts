@@ -756,7 +756,7 @@ export class SceneBuilder {
       this.tets.push({ bodies: tet.map((n) => bodies[n]!) as TetDesc['bodies'], mu: o.mu, lambda: o.lambda, damping: o.damping ?? 0 });
     }
     const skin = this.latticeSkin(o.cells, at, o.material);
-    if (o.solid) skin.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: false };
+    if (o.solid) skin.solid = { radius: o.radius, friction: o.friction ?? DEFAULT_FRICTION, family, self: false, stiffness: 0 };
     this.surfaces.push(skin);
     return { family, bodies, at };
   }
@@ -1135,6 +1135,7 @@ export function validateScene(scene: SceneDesc): void {
     if (s.solid) {
       finite([s.solid.radius, s.solid.friction], `${what} radius or friction`);
       positive(s.solid.radius, `${what} radius`);
+      if (!((s.solid.stiffness ?? 0) >= 0 && (s.solid.stiffness ?? 0) <= 1e9)) fail(`${what} stiffness is out of range`);
       if (s.solid.friction < 0) fail(`${what} friction is negative`);
       if (!Number.isInteger(s.solid.family) || s.solid.family < 0) fail(`${what} family must be a non-negative integer`);
       if (s.solid.self && !(s.size && s.uvs)) fail(`${what} needs size and UVs to tell where it may touch itself`);

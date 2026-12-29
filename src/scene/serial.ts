@@ -286,6 +286,7 @@ function* writeSurface(w: Writer, s: SurfaceDesc, material: (index: number) => n
   if (solid) {
     w.f32(solid.radius, solid.friction);
     w.count(solid.family);
+    w.f32(solid.stiffness ?? 0);
   }
 }
 
@@ -599,7 +600,7 @@ function* readSurface(r: Reader, bodies: readonly BodyDesc[], springs: number, m
   if (flags & SURFACE.SOLID) {
     const self = (flags & SURFACE.SELF) !== 0;
     r.check(!self || (surface.size !== undefined && surface.uvs !== undefined), 'a surface that touches itself has no measure');
-    surface.solid = { radius: readSize(r), friction: r.f32(0, 100, 'friction'), family: r.count(2 ** 31, 'a family'), self };
+    surface.solid = { radius: readSize(r), friction: r.f32(0, 100, 'friction'), family: r.count(2 ** 31, 'a family'), self, stiffness: r.f32(0, 1e9, 'a stiffness') };
   }
   if (flags & SURFACE.AIR) surface.air = true;
   return surface;
