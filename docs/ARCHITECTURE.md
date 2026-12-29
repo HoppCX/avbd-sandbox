@@ -532,7 +532,7 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 | Scene | Moving bodies | Buffers, MB | The largest one, MB | Bodies at the largest settings | Buffers, MB | The largest one, MB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Ring wall | 6,017 | 36 | 14 | 110,081 | 375 | 134 |
-| Rows of pyramids | 8,010 | 46 | 18 | 200,020 | 439 | 134 |
+| Rows of pyramids | 8,010 | 46 | 18 | 200,020 | 440 | 134 |
 | Stiff and soft springs | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
 | Flag on a bending pole | 1,520 | 21 | 7.6 | 1,520 | 21 | 7.6 |
 | Card tower | 126 | 12 | 4.6 | 301 | 13 | 5.0 |
@@ -540,51 +540,44 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 | Two weights on a chain | 52 | 12 | 4.5 | 52 | 12 | 4.5 |
 | Growing stack | 7 | 12 | 4.4 | 9 | 12 | 4.4 |
 | Sliding blocks | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
-| Chain mail | 478 | 21 | 8.7 | 2,130 | 87 | 37 |
-| Breakable wall | 813 | 8.5 | 2.8 | 1,818 | 14 | 5.0 |
+| Chain mail | 478 | 22 | 8.7 | 2,130 | 87 | 37 |
+| Breakable wall | 813 | 8.7 | 2.8 | 1,818 | 15 | 5.0 |
 | Rain on a sheet | 11,964 | 74 | 27 | 57,464 | 328 | 123 |
 | Masonry arch | 19 | 12 | 4.4 | 31 | 12 | 4.5 |
 | Plank bridge | 32 | 12 | 4.6 | 40 | 12 | 4.6 |
-| Block tower | 54 | 12 | 4.5 | 150 | 12 | 4.7 |
-| Wrecking ball | 78 | 12 | 4.5 | 169 | 12 | 4.7 |
-| Domino spiral | 421 | 5.7 | 2.0 | 3,001 | 19 | 7.5 |
+| Block tower | 54 | 12 | 4.5 | 150 | 13 | 4.7 |
+| Wrecking ball | 78 | 12 | 4.5 | 169 | 13 | 4.7 |
+| Siege | 1,555 | 20 | 7.7 | 10,393 | 68 | 27 |
+| Domino spiral | 421 | 5.9 | 2.0 | 3,001 | 19 | 7.5 |
+| Chain reaction | 701 | 18 | 6.8 | 3,301 | 32 | 12 |
 | Rover | 23 | 12 | 4.6 | 23 | 12 | 4.6 |
+| Beach animals | 672 | 17 | 6.4 | 1,296 | 22 | 8.4 |
 | Trebuchet | 45 | 12 | 4.5 | 45 | 12 | 4.5 |
-| Tumbling drum | 320 | 5.3 | 1.8 | 4,000 | 25 | 9.6 |
+| Tumbling drum | 320 | 5.5 | 1.8 | 4,000 | 25 | 9.6 |
 | Tensegrity tower | 13 | 12 | 4.4 | 25 | 12 | 4.4 |
-| Jelly and crates | 1,006 | 8.2 | 2.8 | 1,006 | 8.2 | 2.8 |
+| Jelly and crates | 1,006 | 8.4 | 2.8 | 1,006 | 8.4 | 2.8 |
 | Trampoline | 1,557 | 22 | 8.0 | 1,821 | 23 | 8.6 |
 | Curtain to cut | 3,096 | 32 | 11 | 11,749 | 86 | 29 |
-| Stairs | 99 | 4.2 | 1.3 | 880 | 8.6 | 3.0 |
-| Hopper | 3,000 | 19 | 7.6 | 60,000 | 317 | 129 |
+| Stairs | 99 | 4.4 | 1.3 | 880 | 8.8 | 3.0 |
+| Hopper | 3,000 | 20 | 7.6 | 60,000 | 317 | 129 |
 | N boxes | 10,000 | 55 | 22 | 200,000 | 439 | 134 |
-| The comparisons of the Lab, computed on the CPU | up to 357 | under 1 | 0.4 | | | |
+| Blank plate | 0 | 12 | 4.4 | 0 | 12 | 4.4 |
+| The comparisons of the Lab, computed on the CPU | up to 357 | 1.0 | 0.4 | | | |
+
+The last seconds of a scene, to go back to, are not in the table: `historyBudget` grants them 96 MB, or 256 MB on cards with buffers of 1 GB.
 
 The picture comes on top, with 4x antialiasing. Large windows get 6 million pixels, and up to 16 million if the visitor raises the resolution
 (`internalSize` in `src/render/math.ts`):
 
 | Window | Million pixels drawn | Raster lighting, MB | Traced lighting, MB |
 | --- | ---: | ---: | ---: |
-| Phone, 390 × 844 at 3× | 1.3 | 168 | 194 |
-| Tablet, 1024 × 1366 at 2× | 5.6 | 550 | 826 |
-| 1280 × 800 | 1.0 | 142 | 151 |
-| 1920 × 1080 | 2.1 | 236 | 306 |
-| 2560 × 1440 | 3.7 | 380 | 544 |
-| Laptop, 1512 × 982 at 2× | 5.9 | 581 | 876 |
-| 3840 × 2160 | 6.0 | 586 | 885 |
-
-## Small screens and fingers
-
-- `src/ui/media.ts` has the breakpoints, `src/ui/styles/small.css` everything about small screens, `touch.css` everything about fingers on any screen.
-  Below 720 px of width or 520 px of height there is one column: running head and title above, all controls in the dock below. A phone on its side has a
-  dock of one row and panels at its right edge.
-- Panels are sheets (`src/ui/sheet.tsx`): `useSheet` lets an element be dragged by whatever has the class `sheet-hold`, or pulled down by its text. It rests
-  at the height the style sheet gives it, at that of its content, or closes. The scene moves out of the way of a sheet up to two thirds of the window
-  (`src/app/clearance.ts`).
-- The caption lies over the scene and folds by itself (`src/ui/caption.ts`), so it takes no room from the scene and nothing moves when it goes.
-- `src/app/framing.ts` trims a scene's opening view to what stands in it when the window is upright.
-- Sliders follow the way of a finger instead of jumping to it, and a held body hangs a little above the finger that holds it.
-- `node tools/icons.mjs` draws the icons that `public/manifest.webmanifest` names from `public/favicon.svg`.
+| Phone, 390 × 844 at 3× | 1.3 | 173 | 200 |
+| Tablet, 1024 × 1366 at 2× | 5.6 | 573 | 848 |
+| 1280 × 800 | 1.0 | 146 | 155 |
+| 1920 × 1080 | 2.1 | 244 | 314 |
+| 2560 × 1440 | 3.7 | 394 | 559 |
+| Laptop, 1512 × 982 at 2× | 5.9 | 605 | 900 |
+| 3840 × 2160 | 6.0 | 610 | 909 |
 
 ## Testing
 

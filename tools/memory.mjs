@@ -1,5 +1,6 @@
 // How much graphics memory the application asks for: every scene, and the picture in windows of many sizes. On a graphics card made of paper
 // (fake-gpu.mjs), so the numbers are exactly the buffers and textures requested; drivers round up, and the browser adds the canvas.
+// The past of a scene (src/gpu/history.ts) is left out: it takes as much as it is granted.
 //   node tools/memory.mjs      prints the tables of docs/ARCHITECTURE.md; fails if something is beyond what every graphics card has
 import { withPaperGpu } from './paper.mjs';
 
@@ -13,13 +14,14 @@ const MB = (bytes) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
 
 await withPaperGpu({}, async (open) => {
   const page = await open('scene=wall');
+  await page.evaluate(() => { window.__avbd.state.adaptive.value = false; });
   const rows = await page.evaluate(async () => {
     const { actions, app, ready, advance } = window.__avbd;
     const { live } = /** @type {any} */ (window).__fake;
     const measure = async () => {
       await advance(2);
       for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
-      const sizes = [...live].filter((r) => r.format === undefined).map((r) => r.bytes);
+      const sizes = [...live].filter((r) => r.format === undefined && !r.label?.startsWith('history')).map((r) => r.bytes);
       return { bodies: app.world?.bodyCount ?? 0, bytes: sizes.reduce((a, b) => a + b, 0), largest: Math.max(...sizes) };
     };
     const out = [];
@@ -47,14 +49,15 @@ for (const [name, width, height, deviceScaleFactor] of WINDOWS) {
   await withPaperGpu({ width, height, deviceScaleFactor }, async (open) => {
     const page = await open('scene=pendulum');
     const [pixels, raster, traced] = await page.evaluate(async () => {
-      const { actions } = window.__avbd;
+      const { actions, state } = window.__avbd;
       const { live } = /** @type {any} */ (window).__fake;
       /** @param {'raster' | 'traced'} lighting */
       const measure = async (lighting) => {
         actions.setView('lighting', lighting);
-        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+        await new Promise((r) => setTimeout(r, 1500)); // its pipelines come one by one, and its textures after them
         return [...live].filter((r) => r.format !== undefined).reduce((sum, r) => sum + r.bytes, 0);
       };
+      state.adaptive.value = false; // or a slow computer gets fewer pixels
       const raster = await measure('raster');
       const depth = [...live].find((r) => r.label === 'linear depth');
       return [depth.width * depth.height, raster, await measure('traced')];
