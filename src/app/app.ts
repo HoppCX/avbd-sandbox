@@ -917,7 +917,7 @@ export class App {
   private runtime(world: SimWorld, dt: number): SceneRuntime {
     const { grips, tickCount } = this;
     return {
-      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive, ...(world.watched && { watched: world.watched }),
+      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive, ...(this.request && { options: this.request.options }), ...(world.watched && { watched: world.watched }),
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
       setReelSpeed: (spring, speed) => world.setReelSpeed?.(spring, speed),
       grip: (hold, holder, spec) => grips?.grip(hold, holder, spec, tickCount), release: (hold) => grips?.release(hold),
@@ -1248,7 +1248,10 @@ export class App {
         // Shown at once, so that a slider being dragged does not jump back while the scene is built.
         const option = request.def.options?.find((o) => o.id === id);
         state.options.value = { ...state.options.value, [id]: option ? snap(option, value) : value };
-        void this.load({ ...request, options: { ...state.options.value }, size: id === sizeOption(request.def)?.id ? 'person' : request.size });
+        if (option?.live) {
+          request.options = { ...state.options.value };
+          this.remember();
+        } else void this.load({ ...request, options: { ...state.options.value }, size: id === sizeOption(request.def)?.id ? 'person' : request.size });
       },
       setParam: (key, value) => setParams({ [key]: value }),
       resetParams: () => setParams(permitted(this.request?.def ?? state.scene.value!, state.plateParams.value)),
@@ -1391,7 +1394,7 @@ export class App {
     return encodeHash({
       scene: request.def.id, options, params: request.overrides,
       camera: withCamera && !this.referee.active ? this.camera.describe() : null, compare: request.rival && { rival: request.rival, at: this.sides.at },
-    }) + (beat === null ? '' : rivalHash(beat));
+    }, request.def.options?.filter((o) => o.kind === 'word').map((o) => o.id)) + (beat === null ? '' : rivalHash(beat));
   }
 
   /**

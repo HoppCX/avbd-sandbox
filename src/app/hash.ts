@@ -1,5 +1,6 @@
 // The address bar as a save game: #scene=cards&o.levels=12&p.iterations=20&c=0,1,0,9,0.4,0.2
 import type { CameraDesc, SceneOption, SolverParams, Vec3 } from '../scene/types.ts';
+import { numberToWord, wordToNumber } from '../scene/glyphs.ts';
 import { MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
 import type { Rival } from './compare.ts';
 
@@ -15,10 +16,17 @@ export interface HashState {
 const FLAGS = ['stiffnessRescaling', 'postStabilize'] as const satisfies readonly (keyof SolverParams)[];
 const short = (x: number): string => String(Number(x.toPrecision(5)));
 
-/** `params` should hold only what differs from the scene's own values. */
-export function encodeHash(s: HashState): string {
+/** Words are written out, w.word=HAPPY-2027: nobody would click on a number. Blanks and hearts need signs that survive in an address. */
+const wordToLink = (value: number): string => numberToWord(value).replaceAll(' ', '-').replaceAll('\u2665', '*');
+const linkToWord = (text: string): number => wordToNumber(text.replaceAll('-', ' '));
+
+/** `params` should hold only what differs from the scene's own values. `words`: options whose value stands for a word. */
+export function encodeHash(s: HashState, words: readonly string[] = []): string {
   const parts = s.scene === null ? [] : [`scene=${encodeURIComponent(s.scene)}`];
-  for (const [id, value] of Object.entries(s.options)) parts.push(`o.${encodeURIComponent(id)}=${short(value)}`);
+  for (const [id, value] of Object.entries(s.options)) {
+    const word = words.includes(id);
+    parts.push(`${word ? 'w' : 'o'}.${encodeURIComponent(id)}=${word ? wordToLink(value) : short(value)}`);
+  }
   for (const [key, value] of Object.entries(s.params)) {
     const text = Array.isArray(value) ? value.map(short).join(',') : typeof value === 'number' ? short(value) : typeof value === 'boolean' ? (value ? '1' : '0') : value;
     parts.push(`p.${key}=${text}`);
@@ -37,6 +45,7 @@ export function decodeHash(hash: string): HashState {
     const finite = text !== '' && values.every(Number.isFinite);
     if (key === 'scene') out.scene = text;
     else if (key.startsWith('o.') && finite) out.options[key.slice(2)] = values[0]!;
+    else if (key.startsWith('w.')) out.options[key.slice(2)] = linkToWord(text);
     else if (key === 'c' && finite && values.length === 6 && values[3]! > 0) {
       out.camera = { target: values.slice(0, 3) as Vec3, distance: values[3]!, yaw: values[4]!, pitch: values[5]! };
     } else if (key.startsWith('p.')) readParam(out.params, key.slice(2), text, finite ? values : []);
@@ -82,6 +91,7 @@ export function changed<T extends object>(now: Readonly<T>, base: Readonly<Parti
 
 /** The value of an option that its slider would give, for links and numbers typed by hand. */
 export function snap(o: SceneOption, value: number): number {
+  if (o.kind === 'word') return Math.min(o.max, Math.max(o.min, Math.round(value)));
   const stepped = o.scale === 'log' ? (Number.isInteger(o.step) ? Math.round(value) : value) : o.min + Math.round((value - o.min) / o.step) * o.step;
   return Math.min(o.max, Math.max(o.min, Number(stepped.toPrecision(12))));
 }

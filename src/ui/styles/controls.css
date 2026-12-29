@@ -69,6 +69,9 @@
 }
 .number input:hover { border-bottom-color: var(--rule-strong); }
 .number input:focus { outline: 0; border-bottom-color: var(--accent); }
+.word input { width: 11ch; padding: 2px 0; border: 0; border-bottom: 1px solid var(--rule-strong); background: none; text-align: right; letter-spacing: 0.06em; }
+.word input:hover { border-bottom-color: var(--ink-2); }
+.word input:focus { outline: 0; border-bottom-color: var(--accent); }
 .number .unit { font-size: var(--t-small); color: var(--ink-3); white-space: nowrap; }
 
 .check { display: flex; align-items: center; gap: 9px; min-height: var(--hit); cursor: pointer; }

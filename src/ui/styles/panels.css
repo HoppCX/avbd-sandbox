@@ -28,6 +28,7 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .caption-options .param-name { overflow-wrap: anywhere; white-space: normal; line-height: 1.2; }
 .caption-options .param.is-option .slider { grid-area: auto; order: 1; height: var(--hit); margin: 0; }
 .caption-options .param.is-option .number { order: 2; }
+.caption-options .word input { grid-column: 2 / 4; justify-self: end; }
 .caption-options .number input { width: 3.4em; }
 .caption-options .aside { order: 3; grid-column: 2 / 4; margin-top: -5px; padding-left: 6px; }
 

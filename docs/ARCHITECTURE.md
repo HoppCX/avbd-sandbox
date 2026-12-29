@@ -485,6 +485,10 @@ until `SimWorld.watchImpacts` asks for them, and the kernels are compiled only t
 
 ### A scene that leads the camera
 
+An option of a scene is a number, so that links, saved worlds and sliders need to know only one kind. With `kind: 'word'` it stands for a word
+(`src/scene/glyphs.ts` counts them off and knows the letters as shapes; links write them out, `w.word=HAPPY-2027`). With `live` the scene's script
+follows it through `SceneRuntime.options` while it runs; any other change builds the scene anew.
+
 A scene may list `shots` (`SceneBuilder.shot`): a view, fixed or travelling with a body, and a cue, which is a body that has moved some way from where it was
 built. The world copies the positions of these bodies (`src/scene/shots.ts`, at most 16) into its regular measurement and offers them as `SimWorld.watched`.
 `src/app/director.ts` picks the latest shot whose cue has come and swings the camera over. Cues lie in the scene and not on the clock, so the camera keeps up with

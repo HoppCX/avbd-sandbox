@@ -14,6 +14,7 @@ This is an independent implementation written from the paper. It is not by the p
 ## What you can do
 
 - Pick a plate from the index (`P`): scenes from the paper, structures, machines, cloth and soft bodies, large piles.
+- Write a word of up to ten letters. It is built in bricks and shot to pieces, and the link in the address bar shows it to whoever gets it.
 - Get your hands in: grab, throw, spawn, blast, cut, link and remove bodies. Some scenes drive with `W A S D` or act on `Space`.
 - Build a world of your own on the blank plate: while time stands still, blocks snap together, a stroke sets a row or a tower, and links join
   what you point at. Save any scene as it is at this moment to a file, put a small one into a link, and find your last few in the index.

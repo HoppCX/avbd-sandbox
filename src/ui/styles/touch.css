@@ -5,7 +5,7 @@ html { overscroll-behavior: none; touch-action: pan-x pan-y; -webkit-tap-highlig
 div.plate, .notice { touch-action: none; }
 div.plate .scroll { touch-action: pan-y; }
 .plate, .notice, #view, .index { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.number input, .filter input { -webkit-user-select: text; user-select: text; }
+.number input, .filter input, .word input { -webkit-user-select: text; user-select: text; }
 
 @media (pointer: coarse) {
   :root { --hit: 44px; }
