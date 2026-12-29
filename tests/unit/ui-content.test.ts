@@ -8,13 +8,14 @@ import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import { ALGORITHM, ALGORITHM_GROUPS } from '../../src/ui/algorithm.tsx';
 import { MOCK_CATALOG } from '../../src/ui/mock/catalog.ts';
 import { PARAMS, SWITCHES } from '../../src/ui/params.tsx';
-import { filterScenes, neighbourEntry, sectionOf } from '../../src/ui/plates.ts';
+import { filterKept, filterScenes, neighbourEntry, sectionOf } from '../../src/ui/plates.ts';
 import { loadNeighbour, matchShortcut, SHORTCUTS, type KeyPress } from '../../src/ui/shortcuts.ts';
 
 const actionStub = (): AppActions => ({
   loadScene: vi.fn(), prepareScene: vi.fn(), setOption: vi.fn(), setParam: vi.fn(), resetParams: vi.fn(), setView: vi.fn(), setTool: vi.fn(), setToolOptions: vi.fn(),
   togglePlay: vi.fn(), step: vi.fn(), slowDown: vi.fn(), rewind: vi.fn(), scrub: vi.fn(), stepBack: vi.fn(), undo: vi.fn(), saveReplay: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
-  toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(),
+  toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(), holdWorld: vi.fn(), releaseWorld: vi.fn(), saveWorld: vi.fn(), copyWorld: vi.fn(), openWorld: vi.fn(),
+  openKept: vi.fn(), removeKept: vi.fn(), renameWorld: vi.fn(), turnPiece: vi.fn(), copyPiece: vi.fn(),
 });
 
 describe('Algorithm 1', () => {
@@ -117,6 +118,12 @@ describe('index of plates', () => {
     expect(new Set(numbers).size).toBe(numbers.length);
     expect(FIGURES.every((f) => sectionOf({ id: f.id, category: 'paper' }) === 'lab')).toBe(true);
   });
+  it('finds the worlds of the visitor by their titles', () => {
+    const worlds = [{ title: 'Tall tower' }, { title: 'Bridge no. 2' }];
+    expect(filterKept(worlds, 'TOWER')).toEqual([worlds[0]]);
+    expect(filterKept(worlds, 'your plates')).toEqual(worlds);
+    expect(filterKept(worlds, '')).toEqual(worlds);
+  });
   it('moves by rows and columns', () => {
     // Two rows of three, then a new section with one entry.
     const boxes = [0, 1, 2, 3, 4, 5].map((i) => ({ left: (i % 3) * 200, top: Math.floor(i / 3) * 150 })).concat({ left: 0, top: 500 });
@@ -144,6 +151,6 @@ it('presents a scene in one update: caption, options and marks together, plots c
 it('changes one tool option without touching the others', () => {
   const state = createState();
   stateActions(state).setToolOptions('spawn', { material: 'steel', density: SPAWN_MATERIALS.steel.density });
-  expect(state.toolOptions.value.spawn).toEqual({ shape: 'box', size: 0.5, material: 'steel', density: 7800 });
+  expect(state.toolOptions.value.spawn).toEqual({ shape: 'box', size: 0.5, material: 'steel', density: 7800, fixed: false, copy: null });
   expect(state.toolOptions.value.throw.speed).toBe(25);
 });

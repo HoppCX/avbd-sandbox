@@ -42,7 +42,7 @@ export function CaptureButtons(): JSX.Element {
   const shots = useSignal(0);
   return (
     <div class="capture">
-      <IconButton icon="share" label="Copy a link" onClick={() => actions.shareLink()} />
+      <IconButton icon="share" label="Save or share" onClick={() => void (state.ui.overlay.value = 'keep')} />
       <IconButton icon="camera" label="Save a picture" onClick={() => { shots.value++; actions.saveImage(); }} />
       <IconButton icon={seconds === null ? 'record' : 'stop'} label={seconds === null ? 'Record video' : 'Stop recording'} pressed={seconds !== null} class={seconds === null ? '' : 'is-recording'} onClick={() => actions.toggleRecording()}>
         {seconds !== null && <span class="clock">{formatClock(seconds)}</span>}

@@ -21,7 +21,7 @@ await mkdir(directory, { recursive: true });
 
 await withApp(SIZE, async (open) => {
   const first = await open('scene=stack');
-  const catalog = await first.evaluate(() => window.__avbd.state.catalog.value.map((d) => ({ id: d.id, options: (d.options ?? []).map((o) => ({ id: o.id, value: o.value })) })));
+  const catalog = await first.evaluate(() => window.__avbd.state.catalog.value.filter((d) => d.category !== 'own').map((d) => ({ id: d.id, options: (d.options ?? []).map((o) => ({ id: o.id, value: o.value })) })));
   await first.close();
   for (const { id, options } of catalog) {
     if (wanted.length > 0 && !wanted.includes(id)) continue;

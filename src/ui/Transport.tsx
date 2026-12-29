@@ -2,7 +2,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { SPAWN_MATERIALS, SPEEDS, type SpawnMaterialId, type Speed, type ToolId, type ToolOptions } from '../app/state.ts';
 import { useUi } from './context.ts';
-import { Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
+import { Check, Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
 import type { IconName } from './icons.tsx';
 import { coarsePointer, narrow } from './media.ts';
 import { SheetGrip, useSheet } from './sheet.tsx';
@@ -15,19 +15,25 @@ interface ToolInfo {
   shortcut: string;
   /** What to do with it. Also the instruction in the options slip. */
   use: string;
+  /** The same for while time stands still, if that makes a difference. */
+  still?: string;
 }
 
 export const TOOLS: readonly ToolInfo[] = [
-  { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly. The wheel brings it closer, the right button turns it.' },
+  { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly. The wheel brings it closer, the right button turns it.', still: 'Drag a body to where it should be, with all that hangs on it. It snaps to what is there. Hold Shift to place it freely.' },
   { id: 'throw', name: 'Throw', shortcut: 'T', use: 'Click to throw a ball at what is under the pointer. Hold to throw it harder.' },
-  { id: 'spawn', name: 'Spawn', shortcut: 'S', use: 'Click a surface to set a body on it. Hold to pour.' },
+  { id: 'spawn', name: 'Spawn', shortcut: 'S', use: 'Click a surface to set a body on it. Hold to pour.', still: 'Click to set a piece, drag for a row or a tower. Pieces snap to each other. Hold Shift to place them freely, press D to copy one.' },
   { id: 'blast', name: 'Blast', shortcut: 'B', use: 'Click to push, pull or stir everything inside the radius.' },
   { id: 'cut', name: 'Cut', shortcut: 'X', use: 'Draw a line across cloth, ropes, springs and joints. Everything marked comes apart when you let go.' },
-  { id: 'link', name: 'Link', shortcut: 'L', use: 'Drag from one body to another, or to empty space to pin it there.' },
+  { id: 'link', name: 'Link', shortcut: 'L', use: 'Drag from one body to another, or to empty space to pin it there. A hinge turns about the face you begin on.' },
   { id: 'remove', name: 'Remove', shortcut: 'Del', use: 'Click a body to take it out of the scene.' },
 ];
 
-const instruction = ({ use }: ToolInfo): string => (coarsePointer.value ? use.replace(/^Click/, 'Tap') : use);
+/** Fingers have no Shift key. */
+const instruction = ({ use, still = use }: ToolInfo, playing: boolean): string => {
+  const text = playing ? use : still;
+  return coarsePointer.value ? text.replace(/^Click/, 'Tap').replace(/ Hold Shift [^.]*\./, '') : text;
+};
 
 /** 1/8 as a proper case fraction: the fonts have no single glyph for it. */
 export function SpeedLabel({ speed }: { speed: Speed }): JSX.Element {
@@ -49,7 +55,7 @@ export function Transport(): JSX.Element {
     // On a small screen the options would cover what the tool is for. The first tap says how to use it, the second one opens them.
     if (narrow.value && id !== tool) {
       ui.toolOptionsOpen.value = false;
-      state.notice.value = { text: instruction(TOOLS.find((t) => t.id === id)!), tone: 'info' };
+      state.notice.value = { text: instruction(TOOLS.find((t) => t.id === id)!, playing), tone: 'info' };
     } else {
       ui.toolOptionsOpen.value = id === tool ? !open : true;
       // The options begin with the same words.
@@ -126,23 +132,26 @@ function SpeedControl(): JSX.Element {
 }
 
 function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElement | null } }): JSX.Element {
-  const { ui } = useUi().state;
+  const { ui, playing } = useUi().state, inspecting = ui.inspector.value !== null;
   const ref = useSheet<HTMLDivElement>(true, () => void (ui.toolOptionsOpen.value = false));
-  // Sit above the tool's own button, without leaving the dock.
+  // At the right edge, because what one works on is in the middle. Where a panel is open there, above the tool's own button.
   useLayoutEffect(() => {
-    const button = dock.current?.querySelector<HTMLElement>('.transport-tools [aria-pressed="true"]');
-    const slip = ref.current;
-    if (!button || !slip || !dock.current) return;
-    const box = dock.current.getBoundingClientRect();
-    const target = button.getBoundingClientRect();
-    const centred = target.left + target.width / 2 - box.left - slip.offsetWidth / 2;
-    slip.style.left = `${Math.max(-1, Math.min(centred, box.width - slip.offsetWidth - 1))}px`;
-  }, []);
+    const place = (): void => {
+      const button = dock.current?.querySelector<HTMLElement>('.transport-tools [aria-pressed="true"]'), slip = ref.current;
+      if (!button || !slip || !dock.current) return;
+      const box = dock.current.getBoundingClientRect(), target = button.getBoundingClientRect(), width = slip.offsetWidth;
+      const centred = target.left + target.width / 2 - box.left - width / 2, margin = window.innerHeight - box.bottom;
+      slip.style.left = `${inspecting ? Math.max(-1, Math.min(centred, box.width - width - 1)) : window.innerWidth - margin - width - box.left}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [inspecting]);
   return (
     <div class="tool-slip slip" ref={ref} role="group" aria-label={`${info.name} options`}>
       <SheetGrip />
       <h3 class="sheet-hold">{info.name}</h3>
-      <p>{instruction(info)}</p>
+      <p>{instruction(info, playing.value)}</p>
       <ToolForm tool={info.id} />
     </div>
   );
@@ -166,13 +175,14 @@ const RADIUS_SCALE = logScale(0.2, 50);
 const STRENGTH_SCALE = logScale(0.5, 100);
 
 const shapes: readonly Choice<ToolOptions['spawn']['shape']>[] = [
-  { value: 'box', label: 'Box', icon: 'box' }, { value: 'sphere', label: 'Sphere', icon: 'sphere' }, { value: 'capsule', label: 'Capsule', icon: 'capsule' },
+  { value: 'box', label: 'Cube', icon: 'box' }, { value: 'brick', label: 'Brick', icon: 'brick' }, { value: 'plank', label: 'Plank', icon: 'plank' },
+  { value: 'plate', label: 'Plate', icon: 'plate' }, { value: 'sphere', label: 'Sphere', icon: 'sphere' }, { value: 'capsule', label: 'Capsule', icon: 'capsule' },
 ];
 const fields: readonly Choice<ToolOptions['blast']['kind']>[] = [
   { value: 'blast', label: 'Blast', icon: 'blast' }, { value: 'attract', label: 'Attract', icon: 'attract' },
   { value: 'vortex', label: 'Vortex', icon: 'vortex' }, { value: 'wind', label: 'Wind', icon: 'wind' },
 ];
-const links: readonly Choice<ToolOptions['link']['kind']>[] = ([['ball', 'Ball'], ['weld', 'Weld'], ['rope', 'Rope'], ['spring', 'Spring']] as const)
+const links: readonly Choice<ToolOptions['link']['kind']>[] = ([['ball', 'Ball'], ['hinge', 'Hinge'], ['weld', 'Weld'], ['rope', 'Rope'], ['spring', 'Spring']] as const)
   .map(([value, label]) => ({ value, label, icon: value satisfies IconName }));
 const materials = (Object.keys(SPAWN_MATERIALS) as SpawnMaterialId[]).map((value) => ({ value, label: SPAWN_MATERIALS[value].label }));
 
@@ -190,10 +200,15 @@ function ToolForm({ tool }: { tool: ToolId }): ComponentChildren {
     case 'spawn':
       return (
         <>
-          <Choices look="tiles" label="Shape" value={all.spawn.shape} choices={shapes} onChange={(shape) => actions.setToolOptions('spawn', { shape })} />
-          <Choices label="Material" value={all.spawn.material} choices={materials} onChange={(material) => actions.setToolOptions('spawn', { material, density: SPAWN_MATERIALS[material].density })} />
+          <Choices look="tiles" label="Shape" value={all.spawn.copy ? null : all.spawn.shape} choices={shapes} onChange={(shape) => actions.setToolOptions('spawn', { shape, copy: null })} />
+          <Choices label="Material" value={all.spawn.copy ? null : all.spawn.material} choices={materials} onChange={(material) => actions.setToolOptions('spawn', { material, density: SPAWN_MATERIALS[material].density, copy: null })} />
           <Field label="Size" value={all.spawn.size} scale={SIZE_SCALE} unit="m" onChange={(size) => actions.setToolOptions('spawn', { size })} />
           <Field label="Density" value={all.spawn.density} scale={DENSITY_SCALE} unit="kg/m³" onChange={(density) => actions.setToolOptions('spawn', { density })} />
+          <div class="piece-row">
+            <Check label="Fixed in place" checked={all.spawn.fixed} onChange={(fixed) => actions.setToolOptions('spawn', { fixed })} />
+            <button type="button" class="link" onClick={() => actions.turnPiece(false)}>Turn <kbd>E</kbd></button>
+            <button type="button" class="link" onClick={() => actions.turnPiece(true)}>Tip <kbd>Shift E</kbd></button>
+          </div>
         </>
       );
     case 'blast':

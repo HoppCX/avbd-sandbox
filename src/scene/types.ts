@@ -230,6 +230,8 @@ export interface SceneRuntime {
 
 export interface SpawnSpec {
   shape: Exclude<Shape, { type: 'plane' }>;
+  /** Default: dynamic. */
+  motion?: 'dynamic' | 'static';
   pos: Vec3;
   rot?: Quat;
   linVel?: Vec3;
@@ -274,7 +276,8 @@ export interface SceneOption {
   scale?: 'linear' | 'log';
 }
 
-export type SceneCategory = 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
+/** 'own': what visitors build themselves. */
+export type SceneCategory = 'own' | 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
 
 export interface SceneDef {
   id: string;
@@ -289,5 +292,7 @@ export interface SceneDef {
   /** Keys the scene's script reads through SceneRuntime.input: 'w', 'a', 's', 'd' to steer, ' ' for its action. */
   keys?: readonly string[];
   options?: SceneOption[];
+  /** Opens with time standing still. */
+  still?: boolean;
   build(options: Record<string, number>): SceneDesc;
 }

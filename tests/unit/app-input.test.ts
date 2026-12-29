@@ -21,7 +21,7 @@ const page = () => {
   for (const name of ['HTMLTextAreaElement', 'HTMLSelectElement']) vi.stubGlobal(name, class {});
   const canvas = new FakeElement(), state = createState(), camera = new OrbitCamera(), focusAt = vi.fn();
   camera.resize(1000, 700);
-  const tools = { begin: vi.fn(async () => true), move: vi.fn(), end: vi.fn(), cancel: vi.fn(), point: vi.fn(), reel: vi.fn(), turn: vi.fn(), holding: false };
+  const tools = { begin: vi.fn(async () => true), move: vi.fn(), end: vi.fn(), cancel: vi.fn(), point: vi.fn(), reel: vi.fn(), turn: vi.fn(), setFree: vi.fn(), holding: false };
   const input = new Input(canvas as unknown as HTMLCanvasElement, state, camera, tools as unknown as Tools, focusAt);
   const finger = (type: 'down' | 'move' | 'up', pointerId: number, offsetX: number, offsetY: number): void => {
     canvas.dispatchEvent(Object.assign(new Event(`pointer${type}`), { pointerId, pointerType: 'touch', button: 0, offsetX, offsetY }));

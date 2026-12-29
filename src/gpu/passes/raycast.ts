@@ -5,13 +5,15 @@ import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { BF, NONE } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 
-const ANSWER_BYTES = 64;
+const ANSWER_BYTES = 80;
 /** Queries in flight. The GPU normally trails by two or three frames, so a hover query per frame uses about three. */
 const RING = 8;
 
 export interface CastOptions {
   /** Metres. Default 1e6. */
   maxDistance?: number;
+  /** A body to look through. */
+  except?: number;
   /** For hover queries that will be asked again next frame: resolves to null at once, instead of queueing, when the ring is full. */
   droppable?: boolean;
 }
@@ -65,6 +67,7 @@ export class Raycaster {
     words.set(origin, 0);
     words[3] = Math.min(options.maxDistance ?? 1e6, 1e15);
     words.set(direction.map((x) => x / length), 4);
+    new Uint32Array(words.buffer)[7] = options.except ?? NONE;
     const slot = this.free.pop() ?? (this.slots.length < RING ? this.addSlot() : undefined);
     if (!slot && options.droppable) return Promise.resolve(null);
     return new Promise((resolve) => {
@@ -130,5 +133,6 @@ function decode(bytes: ArrayBuffer): PickHit | null {
     local: [f[8]!, f[9]!, f[10]!],
     collider: u[11]!,
     dynamic: (u[12]! & BF.DYNAMIC) !== 0,
+    rotation: [f[16]!, f[17]!, f[18]!, f[19]!],
   };
 }

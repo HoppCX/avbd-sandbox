@@ -6,10 +6,12 @@
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import type { FrameInput } from '../render/types.ts';
-import type { Quat, SpawnSpec, Vec3 } from '../scene/types.ts';
+import { solidProperties } from '../scene/builder.ts';
+import type { ColliderDesc, Quat, SpawnSpec, Vec3 } from '../scene/types.ts';
 import type { Mark, PickHit, SimWorld } from '../sim/types.ts';
 import { ACCENTS } from '../ui/palette.ts';
 import { aim, evenly, flight } from './ballistics.ts';
+import { bodyAt, extentOfSolid, placeOn, rowTowards, solidOf, type Place, type Solid } from './building.ts';
 import type { OrbitCamera, Ray } from './camera.ts';
 import { Gizmos } from './gizmos.ts';
 import { DEFAULT_TOOL_OPTIONS, SPAWN_MATERIALS, type AppState, type ConfigurableTool, type ToolId, type ToolOptions } from './state.ts';
@@ -33,6 +35,8 @@ const SHORTEST_CUT = 6;
 const CUT_ANSWER = 1.5;
 /** Radians per CSS pixel when a held body is turned. */
 const TURN_RATE = 0.012;
+/** Radians by which a piece is turned at a time. */
+const TURN_STEP = Math.PI / 12;
 /** Actions that can be taken back. */
 const REMEMBERED = 50;
 
@@ -81,6 +85,13 @@ interface Grabbed {
   turn: Quat | null;
 }
 
+/** A body on its way to another place while time stands still. */
+interface Carried {
+  body: number;
+  collider: ColliderDesc;
+  shape: Solid;
+}
+
 const two = (v: number): number => Number(v.toPrecision(2));
 
 /**
@@ -113,6 +124,7 @@ export class Tools {
   private seen: { at: Point; hit: PickHit | null } | null = null;
   private hoverBusy = false;
   private grabbed: Grabbed | null = null;
+  private carried: Carried | null = null;
   private picks = 0;
   /** Clicks on the drawing of a scene that is still on its way. */
   private early: { x: number; y: number }[] = [];
@@ -123,9 +135,17 @@ export class Tools {
   private readonly marks: Mark[] = [];
   /** How the next body will lie. Decided beforehand, so that what is shown is what comes. */
   private lay = this.throwDice();
+  /** How a piece has been turned by hand, from upright and along what is under it. */
+  private turned: Quat = quat.identity();
+  /** Pieces go where the pointer is and not in steps. */
+  private free = false;
 
   /** `act` is called before every stroke: whoever acts on a moment of the past makes it the present. */
-  constructor(private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null, private readonly act: () => void = () => {}) {}
+  constructor(
+    private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null, private readonly act: () => void = () => {},
+    /** Something has been built: a body or a link was made or taken away. */
+    private readonly built: () => void = () => {},
+  ) {}
 
   get lines(): FrameInput['lines'] { return this.gizmos.lines; }
   get spheres(): FrameInput['spheres'] { return this.gizmos.spheres; }
@@ -159,17 +179,23 @@ export class Tools {
     if (tool === 'cut' || tool === 'throw') return true;
     // Until the solver is there nothing can be pulled, and the camera is all there is to play with.
     if (tool === 'grab' && world.progress < 1) return this.nothing(stroke);
-    const known = seen?.hit && near(seen.at, stroke) ? seen.hit : null;
+    const known = seen?.hit && near(seen.at, stroke) ? seen.hit : null, building = this.still && !this.state.lab.value;
     this.seen = null;
     const hit = known ?? await (finger && ['grab', 'link', 'remove'].includes(tool) ? this.feel(world, x, y) : this.pick(world, ray));
     if (world !== this.world() || stroke.cancelled) return false;
     stroke.start = hit;
     stroke.hit = hit;
     stroke.hitRay = ray;
-    if (!hit || (!hit.dynamic && (tool === 'grab' || tool === 'remove'))) return this.nothing(stroke);
+    if (!hit || (tool === 'grab' && !(building ? this.isPiece(world, hit) : hit.dynamic)) || (tool === 'remove' && !this.isPiece(world, hit))) return this.nothing(stroke);
     // Quicker than the graphics card could tell what was under the hand.
     if (stroke.ended && tool === 'link') void this.link(world, stroke, hit);
     if (stroke.ended && (tool === 'grab' || tool === 'link')) return true;
+    // Nothing falls while time stands still, so pieces can be set and moved with care. That happens when the button is let go, see end().
+    if (building && tool === 'spawn') {
+      if (stroke.ended) this.setRow(world, stroke);
+      return true;
+    }
+    if (building && tool === 'grab' && this.pickUp(world, hit)) return true;
     if (tool !== 'link') this.remember(world);
     switch (tool) {
       case 'grab': {
@@ -181,7 +207,10 @@ export class Tools {
       }
       case 'spawn': this.spawn(world, hit); break;
       case 'blast': if (this.state.toolOptions.value.blast.kind === 'blast') this.blast(world, hit.point); break;
-      case 'remove': world.remove(hit.body); break;
+      case 'remove':
+        world.remove(hit.body);
+        this.built();
+        break;
       default: break;
     }
     return true;
@@ -202,11 +231,13 @@ export class Tools {
   end(): void {
     const world = this.world(), { stroke } = this;
     this.stroke = null;
+    if (world && stroke) this.setDown(world, stroke);
     this.drop();
     if (!stroke) return;
     stroke.ended = true;
     if (!world) return;
     if (stroke.tool === 'link' && stroke.start) void this.link(world, stroke, stroke.start);
+    if (stroke.tool === 'spawn' && stroke.start && this.still) this.setRow(world, stroke);
     if (stroke.tool === 'throw') {
       this.remember(world);
       this.throwBall(world, stroke);
@@ -287,11 +318,11 @@ export class Tools {
     if (world && stroke) {
       stroke.held += dt;
       if (stroke.tool === 'grab') this.follow(world); // the camera may have moved under a still pointer
-      if (stroke.tool === 'spawn' && stroke.hit && stroke.held >= stroke.nextPour) {
+      if (stroke.tool === 'spawn' && !this.still && stroke.hit && stroke.held >= stroke.nextPour) {
         stroke.nextPour = Math.max(stroke.held, stroke.nextPour) + POUR_EVERY;
         this.spawn(world, this.slide(stroke.hit, stroke.ray));
       }
-      if (stroke.tool === 'throw' || (stroke.start && stroke.tool !== 'grab')) void this.track(world, stroke);
+      if (stroke.tool === 'throw' || (stroke.start && !this.grabbed)) void this.track(world, stroke);
     }
     if (world && !stroke && this.hover && this.state.tool.value !== 'cut' && !this.hoverBusy) void this.look(world, this.hover);
     if (world && this.severed) this.countSevered(world, this.severed, dt);
@@ -317,7 +348,7 @@ export class Tools {
   private async pick(world: SimWorld, ray: Ray): Promise<PickHit | null> {
     this.picks++;
     try {
-      return await world.pick(ray.origin, ray.direction);
+      return await world.pick(ray.origin, ray.direction, this.carried?.body);
     } finally {
       this.picks--;
     }
@@ -349,6 +380,7 @@ export class Tools {
   private drop(): void {
     if (this.grabbed) this.world()?.releaseGrab();
     this.grabbed = null;
+    this.carried = null;
   }
 
   /** Where a ball would start, how fast, and where it is meant to go: it leaves the hand below the eye and hits what is under the pointer. */
@@ -373,20 +405,92 @@ export class Tools {
     world.spawn({ shape: { type: 'sphere', radius }, pos: from, linVel: velocity, density: BALL_DENSITY, friction: 0.5, material: { color: RED, roughness: 0.3, pattern: 5 } });
   }
 
-  /** What the spawn tool would set on a surface, and exactly where. */
-  private piece(hit: PickHit): { shape: SpawnSpec['shape']; pos: Vec3; rot: Quat } {
-    const o = this.state.toolOptions.value.spawn, half = o.size / 2, { turn, aside } = this.lay;
-    const shape: SpawnSpec['shape'] = o.shape === 'box' ? { type: 'box', half: [half, half, half] }
-      : o.shape === 'sphere' ? { type: 'sphere', radius: half }
-        : { type: 'capsule', radius: half * 0.45, halfLength: half * 0.55 };
-    const pos = v3.add(v3.addScaled(hit.point, hit.normal, half * 1.1), [aside[0] * o.size, half * 0.5, aside[1] * o.size]);
-    return { shape, pos, rot: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] };
+  /** Time stands still, and nothing else than building goes on. */
+  private get still(): boolean { return !this.state.playing.value; }
+
+  /** What one may take away or move. Fixed parts of a scene stay, unless they have been put there by a visitor. */
+  private isPiece(world: SimWorld, hit: PickHit): boolean {
+    const part = hit.dynamic ? null : world.part?.(hit.collider);
+    return hit.dynamic || (!!part && (part.added || this.state.scene.value?.category === 'own'));
+  }
+
+  private pickUp(world: SimWorld, hit: PickHit): boolean {
+    const collider = world.part?.(hit.collider)?.collider;
+    if (!collider || collider.shape.type === 'plane' || !world.move) return false;
+    this.carried = { body: hit.body, collider, shape: collider.shape };
+    this.turned = quat.normalize(quat.mul(hit.rotation ?? quat.identity(), collider.rot));
+    return true;
+  }
+
+  /** Where the piece in the hand would go, or null while it is where it was. */
+  private berth(world: SimWorld, stroke: Stroke): Place | null {
+    const { carried } = this;
+    if (!carried || !stroke.hit || stroke.hit.body === carried.body || Math.hypot(stroke.x - stroke.from.x, stroke.y - stroke.from.y) < SHORTEST_CUT) return null;
+    return placeOn(this.slide(stroke.hit, stroke.ray), world.part?.(stroke.hit.collider)?.collider ?? null, carried.shape, this.turned, this.free);
+  }
+
+  private setDown(world: SimWorld, stroke: Stroke): void {
+    const { carried } = this, place = this.berth(world, stroke);
+    if (!carried || !place) return;
+    const { pos, rot } = bodyAt(place, carried.collider);
+    this.remember(world);
+    void world.move!(carried.body, pos, rot).then(() => this.built());
+  }
+
+  /** What the spawn tool makes at the moment, wherever it goes. */
+  private get piece(): Omit<SpawnSpec, 'pos'> & { shape: SpawnSpec['shape'] } {
+    const o = this.state.toolOptions.value.spawn, { friction, look } = o.copy ?? SPAWN_MATERIALS[o.material];
+    return { shape: solidOf(o), density: o.density, friction, material: look, motion: o.fixed ? 'static' : 'dynamic' };
+  }
+
+  /** Where it would go on a surface. While time runs, a little off it and out of true. */
+  private place(world: SimWorld, hit: PickHit): Place {
+    const { shape } = this.piece;
+    if (this.still) return placeOn(hit, world.part?.(hit.collider)?.collider ?? null, shape, this.turned, this.free);
+    const { turn, aside } = this.lay, size = extentOfSolid(shape), upright = this.turned[3] === 1;
+    const { pos, rot } = placeOn(hit, null, shape, upright ? [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] : this.turned, true);
+    return { pos: v3.add(v3.addScaled(pos, hit.normal, 0.05 * size), [aside[0] * size, 0.25 * size, aside[1] * size]), rot };
   }
 
   private spawn(world: SimWorld, hit: PickHit): void {
-    const o = this.state.toolOptions.value.spawn, { friction, look } = SPAWN_MATERIALS[o.material];
-    world.spawn({ ...this.piece(hit), density: o.density, friction, material: look });
+    world.spawn({ ...this.piece, ...this.place(world, hit) });
     this.lay = this.throwDice();
+    this.built();
+  }
+
+  /** The pieces that a stroke with standing time sets: one for a click, a row for more. */
+  private row(world: SimWorld, stroke: Stroke): Place[] {
+    const start = stroke.start!, first = this.place(world, start);
+    if (Math.hypot(stroke.x - stroke.from.x, stroke.y - stroke.from.y) < SHORTEST_CUT) return [first];
+    return rowTowards(first, this.piece.shape, start, world.part?.(start.collider)?.collider ?? null, stroke.ray);
+  }
+
+  private setRow(world: SimWorld, stroke: Stroke): void {
+    this.remember(world);
+    for (const place of this.row(world, stroke)) world.spawn({ ...this.piece, ...place });
+    this.built();
+  }
+
+  /** Turns the next piece about the vertical, or tips it over onto its next side. */
+  turnPiece(tip: boolean): void {
+    this.turned = quat.normalize(quat.mul(tip ? quat.fromAxisAngle([0, 0, 1], Math.PI / 2) : quat.fromAxisAngle([0, 1, 0], TURN_STEP), this.turned));
+  }
+
+  /** For as long as a key is held. */
+  setFree(free: boolean): void { this.free = free; }
+
+  /** Makes the next piece like the one under the pointer. Returns false when there is none. */
+  copyPiece(): boolean {
+    const hit = this.seen?.hit, part = hit && this.world()?.part?.(hit.collider), shape = part?.collider.shape;
+    if (!hit || !part?.alone || !shape || shape.type === 'plane') return false;
+    const { collider, body, material } = part, size = extentOfSolid(shape);
+    const density = body.mass > 0 ? body.mass / solidProperties(shape).volume : this.state.toolOptions.value.spawn.density;
+    this.turned = quat.normalize(quat.mul(hit.rotation ?? quat.identity(), collider.rot));
+    const fixed = body.motion !== 'dynamic';
+    this.state.toolOptions.value = {
+      ...this.state.toolOptions.value, spawn: { ...this.state.toolOptions.value.spawn, size, density, fixed, copy: { shape, size, density, friction: collider.frictionStatic, look: material } },
+    };
+    return true;
   }
 
   /** A little aside and out of true, so that a poured heap does not grow into a pillar. */
@@ -431,7 +535,8 @@ export class Tools {
     if (hit && hit.body === a.body && v3.distance(hit.point, a.point) < 0.02 * this.camera.focusDistance) return; // a click, not a stroke
     const end = hit ?? this.inAir(a, ray);
     this.remember(world);
-    if (world.link(a, end, kind) < 0) {
+    if (world.link(a, end, kind) >= 0) this.built();
+    else {
       this.marks.pop();
       const text = hit?.body === a.body ? 'A link needs two different bodies.' : !a.dynamic && !end.dynamic ? 'At least one end has to be able to move.' : 'No room for more links.';
       this.state.notice.value = { text, tone: 'info' };
@@ -465,7 +570,10 @@ export class Tools {
       stroke.hit = hit;
       stroke.hitRay = ray;
     }
-    if (stroke.tool === 'remove' && hit?.dynamic) world.remove(hit.body);
+    if (stroke.tool === 'remove' && hit?.dynamic) {
+      world.remove(hit.body);
+      this.built();
+    }
   }
 
   private async look(world: SimWorld, at: Point): Promise<void> {
@@ -487,12 +595,9 @@ export class Tools {
     const hit = stroke ? stroke.hit : this.seen?.hit ?? null;
     if (world && ray) {
       if (tool === 'grab') tag = this.drawGrab(world, hit);
-      if (tool === 'remove' && hit?.dynamic) this.highlight = hit.body;
+      if (tool === 'remove' && hit && this.isPiece(world, hit)) this.highlight = hit.body;
       if (tool === 'throw' && (stroke || hit)) tag = this.drawThrow(world, ray, hit, stroke);
-      if (tool === 'spawn' && hit && !stroke) {
-        const { shape, pos, rot } = this.piece(this.slide(hit, ray));
-        gizmos.outline(shape, pos, rot, accent, 1.6, 0.85);
-      }
+      if (tool === 'spawn') tag = this.drawPiece(world, ray, hit, stroke);
       if (tool === 'blast' && hit) {
         const { radius } = state.toolOptions.value.blast, at = this.slide(hit, ray).point;
         gizmos.sphere(at, radius, COOL, stroke ? 0.3 : 0.16);
@@ -507,13 +612,33 @@ export class Tools {
       gizmos.line(t.a, t.b, accent, 3.5 * left, { alpha: left });
     }
     this.trace = this.trace.filter((t) => t.age < TRACE_LIFE);
-    this.cursor = this.grabbed ? 'grabbing' : tool === 'grab' && hit?.dynamic && !stroke ? 'grab' : tool === 'remove' && hit?.dynamic ? 'pointer' : CURSORS[tool];
+    this.cursor = this.grabbed || this.carried ? 'grabbing' : tool === 'grab' && hit?.dynamic && !stroke ? 'grab' : tool === 'remove' && this.highlight >= 0 ? 'pointer' : CURSORS[tool];
     this.label(tag);
+  }
+
+  private drawPiece(world: SimWorld, ray: Ray, hit: PickHit | null, stroke: Stroke | null): string {
+    const { gizmos, accent, piece: { shape } } = this;
+    if (!stroke) {
+      if (!hit) return '';
+      const { pos, rot } = this.place(world, this.slide(hit, ray));
+      gizmos.outline(shape, pos, rot, accent, 1.6, 0.85);
+      return '';
+    }
+    if (!stroke.start || !this.still) return '';
+    const row = this.row(world, stroke);
+    for (const { pos, rot } of row) gizmos.outline(shape, pos, rot, accent, 1.6, 0.85);
+    return row.length > 1 ? String(row.length) : '';
   }
 
   /** The elastic between the held point and the hand: thinner and redder the harder it pulls. Returns what it says next to the pointer. */
   private drawGrab(world: SimWorld, hit: PickHit | null): string {
-    const { gizmos, grabbed, accent } = this;
+    const { gizmos, grabbed, carried, accent } = this;
+    if (carried && this.stroke) {
+      this.highlight = carried.body;
+      const place = this.berth(world, this.stroke);
+      if (place) gizmos.outline(carried.shape, place.pos, place.rot, accent, 1.8, 0.95);
+      return '';
+    }
     if (!grabbed) {
       if (hit?.dynamic && !this.stroke) this.highlight = hit.body;
       return '';

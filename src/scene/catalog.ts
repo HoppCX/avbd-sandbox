@@ -31,6 +31,7 @@ import { curtain } from './scenes/curtain.ts';
 import { ragdolls } from './scenes/ragdolls.ts';
 import { avalanche } from './scenes/avalanche.ts';
 import { stress } from './scenes/stress.ts';
+import { blank } from './scenes/blank.ts';
 
 export const SCENES: readonly SceneDef[] = [
   pile, piles, springs, flag, cards, pendulum, chains, stack, friction, chainmail, wall, clothrain,
@@ -38,6 +39,7 @@ export const SCENES: readonly SceneDef[] = [
   contraption, rover, walker, trebuchet, drum, tensegrity,
   jelly, trampoline, curtain, ragdolls,
   avalanche, stress,
+  blank,
 ];
 
 export function findScene(id: string): SceneDef | undefined {

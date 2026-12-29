@@ -15,6 +15,8 @@ This is an independent implementation written from the paper. It is not by the p
 
 - Pick a plate from the index (`P`): scenes from the paper, structures, machines, cloth and soft bodies, large piles.
 - Get your hands in: grab, throw, spawn, blast, cut, link and remove bodies. Some scenes drive with `W A S D` or act on `Space`.
+- Build a world of your own on the blank plate: while time stands still, blocks snap together, a stroke sets a row or a tower, and links join
+  what you point at. Save any scene as it is at this moment to a file, put a small one into a link, and find your last few in the index.
 - Change the solver while it runs: iterations, substeps, `alpha`, `beta`, `gamma`, and a switch from AVBD to plain VBD (`V`).
 - Compare methods side by side in the Lab figures: AVBD, VBD, XPBD and sequential impulse on the same problem, with a plot of the error.
 - Look inside: colour by solver colour, speed, load or constraint error, draw contacts, joints and the broadphase tree, read the time each
@@ -52,6 +54,7 @@ persists. Both are carried over to the next step, so a few iterations per step a
   2025. [doi:10.1145/3731195](https://doi.org/10.1145/3731195), [project page](https://graphics.cs.utah.edu/research/projects/avbd/).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the formulation and the passes on the GPU.
 - [docs/NUMERICS.md](docs/NUMERICS.md): the experiments behind the choices the paper leaves open, and the known limits.
+- [docs/WORLDS.md](docs/WORLDS.md): saved worlds, byte by byte, and how pieces are placed.
 - [docs/FIDELITY.md](docs/FIDELITY.md): Algorithm 1 and the equations checked line by line.
 
 ## What is and is not reproduced

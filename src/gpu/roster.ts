@@ -67,7 +67,7 @@ export class Roster {
   private latest: RosterState | null = null;
 
   /** `extended` is the scene with the world body at the end; `spare` the number of spawn slots. */
-  constructor(private readonly scene: SceneDesc, extended: SceneDesc, private readonly firstCollider: number, private readonly spare: number, private readonly tets: readonly TetDesc[]) {
+  constructor(private readonly scene: SceneDesc, extended: SceneDesc, readonly firstCollider: number, private readonly spare: number, private readonly tets: readonly TetDesc[]) {
     this.bodies = [...extended.bodies];
     this.joints = [...scene.joints];
     this.springs = [...scene.springs];
@@ -112,7 +112,7 @@ export class Roster {
     this.order.push(slot);
     this.bodies[this.firstBody + slot] = spawned.desc;
     this.removed.delete(this.firstBody + slot);
-    this.live++;
+    if (spawned.desc.motion === 'dynamic') this.live++;
     this.latest = null;
   }
 

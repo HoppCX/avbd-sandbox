@@ -6,7 +6,7 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
-import type { FieldEvent, GpuPhase, Held, Impact, ImpactSide, Mark, Past, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld, Snapshot } from '../sim/types.ts';
+import type { FieldEvent, GpuPhase, Held, Impact, ImpactSide, LinkKind, Mark, Part, Past, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld, Snapshot } from '../sim/types.ts';
 import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
 import { areCompiled, compileNow } from './compile.ts';
 import type { GpuContext } from './device.ts';
@@ -84,6 +84,9 @@ export class GpuWorld implements SimWorld {
   private readonly roster: Roster;
   private readonly history: History;
   private readonly motorSpeeds = new Map<number, number>();
+  /** Colliders of the scene without its planes, as picks count them, and what has been asked about them. */
+  private solids: ColliderDesc[] | null = null;
+  private readonly parts = new Map<number, Part>();
   /** Changes since the last tick. */
   private edits: Edit[] = [];
   /** The moment of the past on show: its place in time, and the tick at whose end the buffers are. */
@@ -597,7 +600,7 @@ export class GpuWorld implements SimWorld {
 
   // ------------------------------------------------------------------------------------------------------------------ handling
 
-  async pick(origin: Vec3, direction: Vec3): Promise<PickHit | null> {
+  async pick(origin: Vec3, direction: Vec3, except = NONE): Promise<PickHit | null> {
     const length = Math.hypot(...direction);
     if (this.destroyed || !(length > 0)) return null;
     const unit: Vec3 = [direction[0] / length, direction[1] / length, direction[2] / length];
@@ -606,7 +609,7 @@ export class GpuWorld implements SimWorld {
     if (this.destroyed) return null;
     this.flushParams();
     this.engine.refreshTree();
-    const [solid, skin] = await Promise.all([this.engine.rays.cast(origin, unit), this.engine.surfacePicker.cast(origin, unit, 1e6)]);
+    const [solid, skin] = await Promise.all([this.engine.rays.cast(origin, unit, { except }), this.engine.surfacePicker.cast(origin, unit, 1e6)]);
     // Cloth vertices are spheres just outside the skin, so the two agree to within a radius wherever both are hit.
     const hit = !solid || (skin && skin.distance < solid.distance) ? skin : solid;
     return hit && { ...hit, dynamic: this.roster.isDynamic(hit.body) };
@@ -687,7 +690,7 @@ export class GpuWorld implements SimWorld {
     const { volume, moments } = solidProperties(shape);
     const density = spec.density ?? 1000, friction = spec.friction ?? 0.6;
     const desc: BodyDesc = {
-      pos: spec.pos, rot: spec.rot ?? [0, 0, 0, 1], linVel: spec.linVel ?? [0, 0, 0], angVel: spec.angVel ?? [0, 0, 0], motion: 'dynamic',
+      pos: spec.pos, rot: spec.rot ?? [0, 0, 0, 1], linVel: spec.linVel ?? [0, 0, 0], angVel: spec.angVel ?? [0, 0, 0], motion: spec.motion ?? 'dynamic',
       mass: density * volume, inertia: [density * moments[0], density * moments[1], density * moments[2]], gravityScale: 1,
     };
     const solid: ColliderDesc = {
@@ -783,26 +786,74 @@ export class GpuWorld implements SimWorld {
     }, this.engine.links.needs());
   }
 
-  link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number {
+  async move(body: number, pos: Vec3, rot: Quat): Promise<void> {
     this.settle();
-    const { roster, solverParams } = this;
-    const bodyA = a.body, bodyB = b && b.body >= 0 ? b.body : roster.worldBody;
-    const at: Vec3 = b ? (b.body >= 0 ? b.local : b.point) : a.point;
+    const { roster, tick, returns } = this, { queue } = this.device;
+    if (!roster.isRemovable(body)) return;
+    const members = roster.assembly(body), { poses } = await this.readState();
+    // Only while it stands still does anybody know where things are.
+    if (this.destroyed || this.tick !== tick || this.returns !== returns || this.shown) return;
+    const place = (i: number): Vec3 => [poses[i * POSE_WORDS]!, poses[i * POSE_WORDS + 1]!, poses[i * POSE_WORDS + 2]!];
+    const lie = (i: number): Quat => [...poses.subarray(i * POSE_WORDS + 4, i * POSE_WORDS + 8)] as Quat;
+    const from = place(body), turn = quat.mul(rot, quat.conj(lie(body)));
+    const moved = members.map((i) => {
+      const pose = new Float32Array(POSE_WORDS);
+      packPose(pose, 0, v3.add(pos, quat.rotate(turn, v3.sub(place(i), from))), quat.normalize(quat.mul(turn, lie(i))));
+      return { i, pose };
+    });
+    this.edit((engine) => {
+      const { buffers } = engine, rest = new Float32Array(VELOCITY_WORDS);
+      for (const { i, pose } of moved) {
+        for (const b of [buffers.poses, this.posesPrev, this.posesCurr]) queue.writeBuffer(b, i * POSE_WORDS * 4, pose);
+        queue.writeBuffer(buffers.velocities, i * VELOCITY_WORDS * 4, rest);
+      }
+      engine.invalidateTree();
+    });
+  }
+
+  part(collider: number): Part | null {
+    const { roster, scene } = this;
+    if (collider < 0 || collider >= roster.colliderCount) return null;
+    const spawned = roster.spawned[collider - roster.firstCollider];
+    if (spawned) return { collider: spawned.solid, body: spawned.desc, material: this.material(spawned.material), alone: true, added: true };
+    let part = this.parts.get(collider);
+    if (!part) {
+      this.solids ??= scene.colliders.filter((c) => c.shape.type !== 'plane');
+      const solid = this.solids[collider]!, material = scene.visuals.find((v) => v.body === solid.body)?.material ?? 0;
+      part = { collider: solid, body: scene.bodies[solid.body]!, material: this.material(material), alone: this.solids.filter((c) => c.body === solid.body).length === 1, added: false };
+      this.parts.set(collider, part);
+    }
+    return part;
+  }
+
+  private material(index: number): MaterialDesc {
+    const key = [...this.materialSlots].find(([, slot]) => slot === index)?.[0];
+    return key ? JSON.parse(key) as MaterialDesc : { color: [0.7, 0.7, 0.7] };
+  }
+
+  link(from: PickHit, to: PickHit | null, kind: LinkKind): number {
+    this.settle();
+    const { roster, solverParams } = this, hinge = kind === 'hinge';
+    // A joint is fastened where its body B says. A hinge belongs to the point where the hand began.
+    const air: PickHit = { ...from, body: roster.worldBody, local: from.point };
+    const end = !to || to.body < 0 ? { ...(to ?? air), body: roster.worldBody, local: (to ?? air).point } : to;
+    const [a, b] = hinge ? [end, from] : [from, end];
+    const bodyA = a.body, bodyB = b.body, at = b.local;
     const descA = roster.bodies[bodyA], descB = roster.bodies[bodyB];
     if (!descA || !descB || bodyA === bodyB || (!roster.isDynamic(bodyA) && !roster.isDynamic(bodyB))) return -1;
     if (roster.removed.has(bodyA) || roster.removed.has(bodyB)) return -1;
-    const joint = kind === 'ball' || kind === 'weld', links = joint ? 'joints' : 'springs';
+    const joint = kind === 'ball' || kind === 'weld' || hinge, links = joint ? 'joints' : 'springs';
     const { index, spoils } = roster.linkSlot(links, this.engine.buffers.caps[links], this.history.first);
     if (index < 0) return -1;
     if (spoils) this.history.clear();
 
     const h = solverParams.dt / solverParams.substeps;
-    const w = new Words(joint ? JOINT_WORDS : SPRING_WORDS);
+    const w = new Words(joint ? JOINT_WORDS : SPRING_WORDS), frame = hinge ? quat.fromTo([1, 0, 0], from.normal) : quat.identity();
     if (joint) {
-      const rigid = kind === 'weld' && !isParticle(descA) && !isParticle(descB);
+      const rigid = kind !== 'ball' && !isParticle(descA) && !isParticle(descB);
       const desc: JointDesc = {
         bodyA, bodyB, anchorA: a.local, anchorB: at, frameA: [0, 0, 0, 1], frameB: [0, 0, 0, 1], linear: [true, true, true],
-        angular: { type: rigid ? 'fixed' : 'free' }, linearStiffness: Infinity, angularStiffness: Infinity, breakForce: Infinity, breakTorque: Infinity,
+        angular: { type: rigid ? (hinge ? 'hinge' : 'fixed') : 'free' }, linearStiffness: Infinity, angularStiffness: Infinity, breakForce: Infinity, breakTorque: Infinity,
         collide: kind === 'ball',
       };
       roster.join('joints', index, desc);
@@ -822,7 +873,7 @@ export class GpuWorld implements SimWorld {
     this.flushParams();
     this.edit(({ buffers, links: editor }) => {
       this.device.queue.writeBuffer(buffers[links], index * w.f.byteLength, w.f);
-      if (joint) editor.attachJoint(index);
+      if (joint) editor.attachJoint(index, frame);
       else editor.attachSpring(index);
       buffers.uploadStaticAdjacency(roster.joints, roster.springs);
       editor.settleExclusions();

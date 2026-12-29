@@ -1,4 +1,4 @@
-import type { Vec3 } from '../../scene/types.ts';
+import type { Quat, Vec3 } from '../../scene/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
 import { bind, computeLayout, kernel, readBuffer, type Kernel } from '../kernel.ts';
 import { JF, JOINT, JOINT_WORDS, PARAMS, SF, SPRING, SPRING_WORDS, Words } from '../layout.ts';
@@ -41,8 +41,8 @@ export class LinkEditor {
   /** Breaks everything attached to a body marked BF.DEAD. */
   reap(): void { this.sweep('reapJoints', 'reapSprings'); }
 
-  /** Completes a joint that has just been written with bodyA, bodyB and rB. */
-  attachJoint(index: number): void { this.attach('attachJoint', index); }
+  /** Completes a joint that has just been written with bodyA, bodyB and rB. `frame`: the axes of the joint in the world. */
+  attachJoint(index: number, frame: Quat): void { this.attach('attachJoint', index, frame); }
 
   /** Sets the rest length of a spring that has just been written to its present length. */
   attachSpring(index: number): void { this.attach('attachSpring', index); }
@@ -87,9 +87,10 @@ export class LinkEditor {
     this.run([[joints, Math.ceil(u[PARAMS.jointCount]! / 64)], [springs, Math.ceil(u[PARAMS.springCount]! / 64)]]);
   }
 
-  private attach(entry: Entry, index: number): void {
+  private attach(entry: Entry, index: number, frame: Quat = [0, 0, 0, 1]): void {
     const words = new Words(12);
     words.u[3] = index;
+    words.f.set(frame, 4);
     this.device.queue.writeBuffer(this.edit, 0, words.f);
     this.run([[entry, 1]]);
   }

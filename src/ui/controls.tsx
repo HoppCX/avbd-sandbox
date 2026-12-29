@@ -154,7 +154,8 @@ export interface Choice<T extends string | number> {
 
 /** One of a few, all visible. Radio buttons, set side by side like the columns of a table. */
 export function Choices<T extends string | number>({ label, value, choices, onChange, look = 'row' }: {
-  label: string; value: T; choices: readonly Choice<T>[]; onChange(value: T): void; look?: 'row' | 'tiles';
+  /** Null: none of them. */
+  label: string; value: T | null; choices: readonly Choice<T>[]; onChange(value: T): void; look?: 'row' | 'tiles';
 }): JSX.Element {
   const group = useId();
   return (

@@ -134,3 +134,79 @@ describe('the knife', () => {
 it('writes weights and forces the way one says them', () => {
   expect([quantity(0.02, 'kg'), quantity(3.21, 'kg'), quantity(48.2, 'kg'), quantity(1234, 'kg'), quantity(4567, 'N')]).toEqual(['20\u2009g', '3.2\u2009kg', '48\u2009kg', '1.2\u2009t', '4.6\u2009kN']);
 });
+
+describe('building while time stands still', () => {
+  const BOX = { body: 7, shape: { type: 'box' as const, half: [0.5, 0.5, 0.5] as Vec3 }, pos: [0, 0, 0] as Vec3, rot: [0, 0, 0, 1] as [number, number, number, number], frictionStatic: 0.4, frictionDynamic: 0.4, group: 1, mask: 1, family: 0 };
+  const GROUND: PickHit = { body: 0, collider: 0x40000000, point: [0.04, 0, 0.03], normal: [0, 1, 0], distance: 10, local: [0, 0, 0], dynamic: false, rotation: [0, 0, 0, 1] };
+  const TOP: PickHit = { body: 7, collider: 0, point: [0.1, 1, 0], normal: [0, 1, 0], distance: 10, local: [0.1, 0.5, 0], dynamic: true, rotation: [0, 0, 0, 1] };
+
+  const site = (tool: ToolId, hit: PickHit) => {
+    const all = setup(tool, hit), move = vi.fn(async () => {});
+    all.state.playing.value = false;
+    all.camera.frame({ target: [0, 0, 0], distance: 10, yaw: 0, pitch: 0.5 }, true);
+    const material = { color: [1, 0, 0] as Vec3 }, body = { mass: 700, motion: 'dynamic' };
+    Object.assign(all.world, { move, part: vi.fn((collider: number) => (collider === 0 ? { collider: BOX, body, material, alone: true, added: false } : null)) });
+    const at = (p: Vec3): [number, number] => {
+      // Where a point of the world is on the screen, found by halving.
+      const { right, up } = all.camera.basis(), away = (x: number, y: number): Vec3 => { const { origin, direction } = all.camera.ray(x, y); const to = v3.sub(p, origin); return v3.sub(to, v3.scale(direction, v3.dot(to, direction))); };
+      let x = 500, y = 350;
+      for (let i = 0; i < 60; i++) { const d = away(x, y); x += 30 * v3.dot(d, right); y -= 30 * v3.dot(d, up); }
+      return [x, y];
+    };
+    return { ...all, move, at };
+  };
+  const spawned = (world: { spawn: { mock: { calls: unknown[][] } } }): { pos: Vec3; motion: string; density: number; shape: unknown }[] => world.spawn.mock.calls.map((c) => c[0] as never);
+
+  it('sets one piece for a click, when the button is let go, and takes it back as one', async () => {
+    const { tools, world, state } = site('spawn', GROUND);
+    state.toolOptions.value = { ...state.toolOptions.value, spawn: { ...state.toolOptions.value.spawn, fixed: true } };
+    expect(await tools.begin(500, 350)).toBe(true);
+    expect(world.spawn).not.toHaveBeenCalled();
+    tools.end();
+    expect(spawned(world)).toHaveLength(1);
+    expect(spawned(world)[0]).toMatchObject({ pos: [0, 0.25, 0], motion: 'static' });
+    expect(tools.takeBack()).toBeDefined();
+    expect(tools.takeBack()).toBeUndefined();
+  });
+
+  it('sets a row for a stroke', async () => {
+    const { tools, world, at } = site('spawn', GROUND);
+    await tools.begin(500, 350);
+    tools.move(...at([1.5, 0.25, 0]));
+    tools.update(0.016);
+    expect(tools.lines).toHaveLength(4 * 12);
+    tools.end();
+    expect(spawned(world).map((s) => s.pos[0])).toEqual([0, 0.5, 1, 1.5].map((x) => expect.closeTo(x, 5)));
+    expect(world.past.mark).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies the piece under the pointer, down to its weight', async () => {
+    const { tools, world, state, answer } = site('spawn', TOP);
+    expect(tools.copyPiece()).toBe(false);
+    tools.point({ x: 500, y: 350 });
+    tools.update(0.016);
+    await answer();
+    expect(tools.copyPiece()).toBe(true);
+    expect(state.toolOptions.value.spawn).toMatchObject({ size: 1, density: 700, copy: { friction: 0.4, look: { color: [1, 0, 0] } } });
+    await tools.begin(500, 350);
+    tools.end();
+    expect(spawned(world)[0]).toMatchObject({ pos: [0, 1.5, 0], density: 700, shape: BOX.shape });
+  });
+
+  it('carries a body to another place instead of pulling at it', async () => {
+    const { tools, world, move, answer } = site('grab', TOP);
+    await tools.begin(500, 350);
+    expect(world.grab).not.toHaveBeenCalled();
+    world.pick.mockResolvedValue({ ...GROUND, point: [3.04, 0, 0.02] });
+    tools.move(700, 350);
+    tools.update(0.016);
+    await answer();
+    expect(world.pick).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 7);
+    tools.end();
+    expect(move).toHaveBeenCalledTimes(1);
+    const [body, pos] = move.mock.calls[0] as unknown as [number, Vec3];
+    expect(body).toBe(7);
+    expect(pos[1]).toBeCloseTo(0.5);
+    expect(pos[0] * 2).toBeCloseTo(Math.round(pos[0] * 2));
+  });
+});

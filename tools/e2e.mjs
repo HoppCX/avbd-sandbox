@@ -182,6 +182,42 @@ async function walkThrough(open) {
     await advance(page, 8);
     assert.ok((await stats(page)).brokenJoints > 10);
   });
+  await step('a world is built, kept, passed on in a link and as a file', async () => {
+    const scene = () => world(() => ({ title: window.__avbd.state.scene.value.title, bodies: window.__avbd.app.world.bodyCount, still: !window.__avbd.state.playing.value }));
+    const load = async (act, argument) => {
+      await page.evaluate(act, argument);
+      await page.waitForTimeout(200);
+      await page.evaluate(() => window.__avbd.ready());
+    };
+    const blank = () => load(() => window.__avbd.actions.loadScene('blank'));
+    await blank();
+    await press('s');
+    await page.mouse.move(width * 0.5, height * 0.62);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.__avbd.app.tools.lines.length > 0, undefined, { timeout: 60_000 });
+    await page.mouse.move(width * 0.6, height * 0.62, { steps: 3 });
+    await page.mouse.up();
+    const { bodies } = await scene();
+    assert.ok(bodies > 1, 'no row was set');
+    await page.waitForFunction(() => location.hash.startsWith('#mine=') && window.__avbd.state.shelf.value.length === 1, undefined, { timeout: 60_000 });
+    const built = { title: 'Untitled world', bodies, still: true };
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(() => { window.__avbd.state.notice.value = null; window.__avbd.actions.copyWorld(); });
+    await page.waitForFunction(() => window.__avbd.state.notice.value?.text.startsWith('Link copied'), undefined, { timeout: 60_000 });
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), press('Control+s')]);
+    assert.equal(file.suggestedFilename(), 'untitled-world.avbd');
+    await blank();
+    assert.equal((await scene()).bodies, 0);
+    await load((hash) => { location.hash = hash; }, new URL(link).hash);
+    assert.deepEqual(await scene(), built);
+    await blank();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press('Control+o')]);
+    await chooser.setFiles(await file.path());
+    await page.waitForFunction(() => window.__avbd.app.world.bodyCount > 0, undefined, { timeout: 60_000 });
+    await page.evaluate(() => window.__avbd.ready());
+    assert.deepEqual(await scene(), built);
+  });
   await step('pictures and films are saved', async () => {
     const saved = async (act) => {
       const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), page.evaluate(act)]);

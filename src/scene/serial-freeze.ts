@@ -103,6 +103,24 @@ export function* freeze(s: Snapshot, { title, camera, still, origin }: View): Ge
   };
 }
 
+/** Gives a script that has just been built the notes of another run. Only what is of the same kind is taken over: the notes may come from a stranger. */
+export function recall(memory: object[], saved: string): void {
+  const take = (into: object, from: unknown): void => {
+    if (typeof from !== 'object' || from === null) return;
+    const now = into as Record<string, unknown>, then = from as Record<string, unknown>;
+    for (const key of Object.keys(now)) {
+      const own = now[key], other = Object.hasOwn(then, key) ? then[key] : undefined;
+      if (typeof own === 'object' && own !== null) take(own, other);
+      else if (typeof own === typeof other && (typeof other !== 'number' || Number.isFinite(other))) now[key] = other;
+    }
+  };
+  try {
+    take(memory, JSON.parse(saved));
+  } catch {
+    // Without notes it starts afresh.
+  }
+}
+
 /** Lets the script of `original` run in a saved world: same clock, same bodies and joints under their new numbers, and nothing for those that are gone. */
 export function resume(script: NonNullable<SceneDesc['update']>, origin: Origin, dt: number): NonNullable<SceneDesc['update']> {
   const reverse = (list: ArrayLike<number>): Map<number, number> => {
@@ -111,12 +129,21 @@ export function resume(script: NonNullable<SceneDesc['update']>, origin: Origin,
     return map;
   };
   const bodies = reverse(origin.bodies), joints = reverse(origin.joints);
+  let lost = false;
   return (rt) => {
+    if (lost) return;
     const runtime: SceneRuntime = {
       time: rt.time + origin.tick * dt, tick: rt.tick + origin.tick, input: rt.input, spawn: (spec) => rt.spawn(spec), field: (event) => rt.field(event),
       setBodyVelocity: (body, lin, ang) => { const now = bodies.get(body); if (now !== undefined) rt.setBodyVelocity(now, lin, ang); },
       setMotorSpeed: (joint, speed) => { const now = joints.get(joint); if (now !== undefined) rt.setMotorSpeed(now, speed); },
+      ...(rt.watched && { watched: new Map([...rt.watched].flatMap(([now, at]) => { const body = origin.bodies[now] ?? -1; return body < 0 ? [] : [[body, at] as const]; })) }),
     };
-    script(runtime);
+    try {
+      script(runtime);
+    } catch (e) {
+      // It cannot make sense of its notes. The world does without it.
+      lost = true;
+      console.error(e);
+    }
   };
 }

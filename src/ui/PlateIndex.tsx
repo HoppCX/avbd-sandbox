@@ -1,13 +1,14 @@
 import { useSignal } from '@preact/signals';
 import type { JSX } from 'preact';
 import { useRef } from 'preact/hooks';
+import type { ShelfCard } from '../app/state.ts';
 import type { SceneDef } from '../scene/types.ts';
 import { useUi } from './context.ts';
 import { IconButton, Modal } from './controls.tsx';
-import { figureLabel } from './format.ts';
+import { figureLabel, formatCount } from './format.ts';
 import { Icon } from './icons.tsx';
 import { coarsePointer } from './media.ts';
-import { SECTIONS, filterScenes, neighbourEntry, sectionOf } from './plates.ts';
+import { SECTIONS, filterKept, filterScenes, neighbourEntry, sectionOf } from './plates.ts';
 
 /** The scene gallery, laid out as a journal's list of figures. */
 export function PlateIndex(): JSX.Element {
@@ -16,11 +17,17 @@ export function PlateIndex(): JSX.Element {
   const body = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const catalog = state.catalog.value;
-  const found = filterScenes(catalog, query.value);
+  const found = filterScenes(catalog, query.value), kept = filterKept(state.shelf.value, query.value);
   const close = () => void (state.ui.overlay.value = null);
+  const present = state.scene.value?.id;
   const open = (def: SceneDef) => {
     close();
     actions.loadScene(def.id);
+  };
+
+  const openKept = (world: ShelfCard) => {
+    close();
+    actions.openKept(world.id);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -35,7 +42,8 @@ export function PlateIndex(): JSX.Element {
       if (to === from && e.key === 'ArrowUp') input.current?.focus();
       else entries[to]!.focus();
     } else if (inInput && e.key === 'Enter') {
-      if (found[0]) open(found[0]);
+      if (kept[0] && query.value) openKept(kept[0]);
+      else if (found[0]) open(found[0]);
     } else if (!inInput && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'Backspace' || (e.key.length === 1 && e.key !== ' '))) {
       // Typing anywhere goes to the filter; the key itself lands there because focus moves before it is inserted.
       input.current?.focus();
@@ -53,35 +61,58 @@ export function PlateIndex(): JSX.Element {
           </label>
           <IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} />
         </header>
-        <p class="visually-hidden" role="status">{found.length} plates</p>
+        <p class="visually-hidden" role="status">{found.length + kept.length} plates</p>
         {SECTIONS.map((section) => {
           const scenes = found.filter((d) => sectionOf(d) === section.id);
-          if (scenes.length === 0) return null;
+          const own = section.id === 'own';
+          if (scenes.length === 0 && !(own && kept.length > 0)) return null;
           return (
             <section key={section.id} class="index-section">
               <div class="index-section-head">
                 <h3>{section.title}</h3>
                 <p>{section.note}</p>
+                {own && <button type="button" class="link" onClick={() => { close(); actions.openWorld(); }}>Open a file</button>}
               </div>
               <ul>
                 {scenes.map((def) => (
                   <li key={def.id}>
-                    <button type="button" class="plate" aria-current={def.id === state.scene.value?.id ? 'true' : undefined} onPointerEnter={() => actions.prepareScene(def.id)} onFocus={() => actions.prepareScene(def.id)} onClick={() => open(def)}>
-                      <Thumbnail id={def.id} label={figureLabel(def, catalog)} />
+                    <button type="button" class="plate" aria-current={def.id === present ? 'true' : undefined} onPointerEnter={() => actions.prepareScene(def.id)} onFocus={() => actions.prepareScene(def.id)} onClick={() => open(def)}>
+                      {own ? <span class="thumb"><span class="thumb-blank" aria-hidden="true"><Icon name="spawn" size={44} /></span></span> : <Thumbnail id={def.id} label={figureLabel(def, catalog)} />}
                       <span class="plate-text">
-                        <span class="plate-title"><b>{figureLabel(def, catalog)}.</b> <i>{def.title}</i></span>
+                        <span class="plate-title">{!own && <b>{figureLabel(def, catalog)}. </b>}<i>{def.title}</i></span>
                         <span class="plate-caption">{def.caption}</span>
                       </span>
                     </button>
                   </li>
                 ))}
+                {own && kept.map((world) => <Kept key={world.id} world={world} current={present === `mine-${world.id}`} onOpen={() => openKept(world)} onRemove={() => actions.removeKept(world.id)} />)}
               </ul>
             </section>
           );
         })}
-        {found.length === 0 && <p class="index-empty">No plate matches “{query.value}”.</p>}
+        {found.length + kept.length === 0 && <p class="index-empty">No plate matches “{query.value}”.</p>}
       </div>
     </Modal>
+  );
+}
+
+/** A world of the visitor. Taking it away needs a second press, because nobody else has it. */
+function Kept({ world, current, onOpen, onRemove }: { world: ShelfCard; current: boolean; onOpen(): void; onRemove(): void }): JSX.Element {
+  const asked = useSignal(false);
+  const day = new Date(world.made).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  return (
+    <li class="kept">
+      <button type="button" class="plate" aria-current={current ? 'true' : undefined} onClick={onOpen}>
+        <span class="thumb">{world.picture && <img src={world.picture} alt="" class="is-loaded" />}</span>
+        <span class="plate-text">
+          <span class="plate-title"><i>{world.title}</i></span>
+          <span class="plate-caption">{day}, {formatCount(world.bodies)} {world.bodies === 1 ? 'body' : 'bodies'}</span>
+        </span>
+      </button>
+      <button type="button" class={`link kept-remove${asked.value ? ' is-asked' : ''}`} aria-label={`Delete ${world.title}`} onClick={() => { if (asked.value) onRemove(); else asked.value = true; }} onBlur={() => void (asked.value = false)} onMouseLeave={() => void (asked.value = false)}>
+        {asked.value ? 'Really delete?' : 'Delete'}
+      </button>
+    </li>
   );
 }
 

@@ -58,6 +58,9 @@ export const SHORTCUTS: readonly Shortcut[] = [
   tool('L', 'link', 'Link two bodies'),
   tool('Del', 'remove', 'Remove a body', ['delete', 'backspace']),
 
+  { keys: 'E', what: 'Turn the next piece; with Shift, tip it over', group: 'Tools', match: ['e'], run: (_, a, key) => a.turnPiece(key === 'E') },
+  { keys: 'D', what: 'Copy the piece under the pointer', group: 'Tools', match: ['d'], run: (_, a) => a.copyPiece() },
+
   { keys: 'I', what: 'Show or hide the inspector', group: 'Panels', match: ['i'], run: (s) => void (s.ui.inspector.value = s.ui.inspector.value ? null : 'solver') },
   { keys: 'M', what: 'Enlarge the measurements', group: 'Panels', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
   { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
@@ -77,6 +80,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   },
   { keys: '?', what: 'This sheet', group: 'Panels', match: ['?'], run: (s) => void (s.ui.overlay.value = 'help') },
 
+  { keys: 'Ctrl S', what: 'Save the world as it is, as a file', group: 'Plates', match: ['s'], ctrl: true, run: (_, a) => a.saveWorld() },
+  { keys: 'Ctrl O', what: 'Open a saved world', group: 'Plates', match: ['o'], ctrl: true, run: (_, a) => a.openWorld() },
   { keys: 'P', what: 'Open the index of plates', group: 'Plates', match: ['p'], run: (s) => void (s.ui.overlay.value = 'plates') },
   { keys: '[  ]', what: 'Previous, next plate', group: 'Plates', match: ['[', ']'], run: (s, a, key) => loadNeighbour(s, a, key === ']' ? 1 : -1) },
   {

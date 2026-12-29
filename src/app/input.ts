@@ -185,6 +185,7 @@ export class Input {
   }
 
   private readonly onMove = (e: PointerEvent): void => {
+    this.tools.setFree(e.shiftKey);
     const at = { x: e.offsetX, y: e.offsetY };
     if (e.pointerType === 'mouse') {
       this.mouse = at;

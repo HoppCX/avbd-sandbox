@@ -270,6 +270,17 @@ export class Renderer {
     });
   }
 
+  /** The latest frame without what belongs to the tools, cut around the point (x, y), which is given in shares of the canvas. */
+  thumbnail(width: number, height: number, x: number, y: number): Promise<ImageBitmap> | null {
+    const { last, canvas } = this;
+    if (!last) return null;
+    this.render({ ...last, lines: [], spheres: [], highlight: -1, blade: null });
+    this.last = last;
+    const share = 0.92 * Math.min(canvas.width / width, canvas.height / height), w = share * width, h = share * height;
+    const from = (at: number, size: number, cut: number): number => Math.max(0, Math.min(size - cut, at * size - cut / 2));
+    return createImageBitmap(canvas, from(x, canvas.width, w), from(y, canvas.height, h), w, h, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+  }
+
   destroy(): void {
     const { instances, surfaces, visibility, post, overlay } = this.stages;
     for (const stage of [instances, surfaces, visibility, post, overlay]) stage.destroy();

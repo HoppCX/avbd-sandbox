@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SceneBuilder, validateScene } from '../../src/scene/builder.ts';
 import { defaultOptions, findScene } from '../../src/scene/catalog.ts';
-import { freeze, resume, type View } from '../../src/scene/serial-freeze.ts';
+import { freeze, recall, resume, type View } from '../../src/scene/serial-freeze.ts';
 import { readWorld, writeWorld, type Origin, type SavedWorld } from '../../src/scene/serial.ts';
-import type { SceneDesc, SceneRuntime } from '../../src/scene/types.ts';
+import type { SceneDesc, SceneRuntime, Vec3 } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import type { Snapshot } from '../../src/sim/types.ts';
 
@@ -24,7 +24,7 @@ function snapshotOf(scene: SceneDesc): Snapshot & { removed: Set<number>; joints
 }
 const build = (id: string): SceneDesc => { const def = findScene(id)!; return def.build(defaultOptions(def)); };
 const view = (scene: SceneDesc, origin: Origin | null = null): View => ({ title: 'x', camera: scene.camera, still: false, origin });
-const itself = (scene: SceneDesc): Origin => ({ scene: 's', options: {}, tick: 0, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i) });
+const itself = (scene: SceneDesc): Origin => ({ scene: 's', options: {}, tick: 0, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i), memory: '[]' });
 const kept = (world: SavedWorld): SavedWorld => run(readWorld(run(writeWorld(world))));
 
 describe('a world that is saved while it runs', () => {
@@ -89,18 +89,43 @@ describe('a world that is saved while it runs', () => {
 
 describe('the script of a saved world', () => {
   it('finds its bodies and joints under their new numbers, and its place in time', () => {
-    const rt = { time: 1, tick: 60, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    const watched = new Map<number, Vec3>([[2, [7, 0, 0]], [1, [8, 0, 0]]]);
+    const rt = { watched, time: 1, tick: 60, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
     const seen: number[] = [];
     const script = (r: SceneRuntime): void => {
       seen.push(r.tick, r.time);
+      expect([...r.watched!]).toEqual([[6, [7, 0, 0]]]);
       r.setBodyVelocity(5, [1, 0, 0]);
       r.setBodyVelocity(6, [2, 0, 0]);
       r.setMotorSpeed(1, 9);
       r.setMotorSpeed(0, 8);
     };
-    resume(script, { scene: 's', options: {}, tick: 30, bodies: [0, -1, 6], joints: [1] }, 0.5)(rt);
+    resume(script, { scene: 's', options: {}, tick: 30, bodies: [0, -1, 6], joints: [1], memory: '[]' }, 0.5)(rt);
     expect(seen).toEqual([90, 16]);
     expect(rt.setBodyVelocity.mock.calls).toEqual([[2, [2, 0, 0], undefined]]);
     expect(rt.setMotorSpeed.mock.calls).toEqual([[0, 9]]);
+  });
+
+  it('gets its notes back, but only what fits them', () => {
+    const fresh = () => [{ phase: 'ready', shots: 0, manned: false, speeds: [0, 0] }, [{ joint: 3, speed: 0 }]];
+    const notes = fresh(), later = [{ phase: 'wind', shots: 3, manned: true, speeds: [1, 2] }, [{ joint: 3, speed: 9 }]];
+    recall(notes, JSON.stringify(later));
+    expect(notes).toEqual(later);
+    const strange = fresh();
+    recall(strange, '[{"phase":7,"shots":1e999,"manned":null,"speeds":[5,"x",6],"more":1,"__proto__":{"a":1}},[{"joint":{},"speed":4},{"joint":1}]]');
+    expect(strange).toEqual([{ phase: 'ready', shots: 0, manned: false, speeds: [5, 0] }, [{ joint: 3, speed: 4 }]]);
+    for (const damaged of ['', '[', 'null', '7', '{}', '[[[[]]]]']) {
+      recall(strange, damaged);
+      expect(strange).toHaveLength(2);
+    }
+  });
+
+  it('is left out when it does not get along with them', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const script = vi.fn(() => { throw new Error('lost'); }), rt = { time: 0, tick: 0, input: { x: 0, y: 0, action: false }, setBodyVelocity: vi.fn(), setMotorSpeed: vi.fn(), spawn: vi.fn(), field: vi.fn() };
+    const update = resume(script, { scene: 's', options: {}, tick: 0, bodies: [], joints: [], memory: '' }, 1 / 60);
+    update(rt);
+    update(rt);
+    expect(script).toHaveBeenCalledTimes(1);
   });
 });

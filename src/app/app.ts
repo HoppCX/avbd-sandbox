@@ -1,6 +1,6 @@
 // The application: owns the device, the running world, the renderer, the camera and the tools, and answers the interface.
-import { effect } from '@preact/signals';
-import { Sound, rememberSound, soundRemembered } from '../audio/sound.ts';
+import { batch, effect } from '@preact/signals';
+import { rememberSound, Sound, soundRemembered } from '../audio/sound.ts';
 import type { Ear } from '../audio/strikes.ts';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
 import type { GpuWorld } from '../gpu/world.ts';
@@ -31,7 +31,12 @@ import { Recorder, fileName, handOver } from './recorder.ts';
 import { Sketch } from './sketch.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
 import { Tools, fitted } from './tools.ts';
+import { Worlds, passOn, worldInHash } from './worlds.ts';
 
+/** How much larger the pieces are that somebody builds with, compared to those for throwing into a scene. */
+const BUILDING = 2.2;
+/** CSS pixels of the pictures in the index. */
+const CARD = { width: 480, height: 300 };
 /** Seconds between updates of the readouts. */
 const READOUT_PERIOD = 0.125;
 /** Seconds of missing contacts before a warning. */
@@ -77,6 +82,7 @@ export class App {
   readonly governor = new Governor();
   readonly sound = new Sound();
   readonly loop: Loop;
+  readonly worlds: Worlds;
   readonly clock: Clock;
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
@@ -142,8 +148,21 @@ export class App {
 
   constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
     this.clock = new Clock(state, { world: () => this.world, returned: (tick, phase) => this.returned(tick, phase) }, () => reducedMotion.matches);
-    this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle());
+    this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built());
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
+    this.worlds = new Worlds(state, {
+      world: () => this.world,
+      scene: () => this.request,
+      find: findDef,
+      tick: () => this.tickCount,
+      camera: () => this.camera.describe(),
+      picture: () => this.thumbnail(),
+      load: (def) => {
+        this.setClock(def);
+        return this.load(this.requestFor(def, {}, {}));
+      },
+      adopt: (def) => this.adopt(def),
+    });
     this.actions = this.makeActions();
     this.loop = new Loop({
       tickLength: () => state.params.value.dt,
@@ -167,6 +186,7 @@ export class App {
       this.watchImpacts();
     });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.returnedAt = performance.now(); });
+    this.worlds.listen(window);
     effect(() => {
       const { colorMode } = effectiveView(state);
       state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies);
@@ -179,13 +199,16 @@ export class App {
       this.giveUp(new WebGpuUnavailableError('no-api', 'This browser has no WebGPU, which the sandbox is built on.'));
       return;
     }
-    const link = decodeHash(location.hash), def = link.scene === null ? undefined : findDef(link.scene);
-    const request = def ? this.requestFor(def, link.options, link.params) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
-    if (!def) link.camera = null;
-    // The first thing the interface shows is the caption of the scene to come.
-    this.announce(request);
     const connecting = this.connect();
     connecting.catch(() => {}); // heard below
+    const link = decodeHash(location.hash), saved = worldInHash(location.hash);
+    const own = saved && await this.worlds.read(saved), def = own ?? (link.scene === null ? undefined : findDef(link.scene));
+    const request = def ? this.requestFor(def, link.options, link.params) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
+    if (!def) link.camera = null;
+    const why = this.state.notice.value;
+    // The first thing the interface shows is the caption of the scene to come.
+    this.setClock(request.def);
+    this.announce(request);
     // The processor builds the scene while the graphics card gets ready.
     await nextPaint();
     this.outline(request, link.camera);
@@ -200,6 +223,9 @@ export class App {
     // Somebody may have chosen another scene in the meantime.
     await this.load(this.wanted ?? request, this.wanted ? null : link.camera);
     if (link.scene !== null && request.def.id !== link.scene) this.missing(link.scene);
+    if (own) await this.worlds.arrived(own);
+    // Why it is not the world that was asked for.
+    else if (saved && why) this.state.notice.value = { ...why };
   }
 
   /** The scene is all there and its solver is compiled: time may pass. */
@@ -253,6 +279,19 @@ export class App {
     while (!this.world && ['starting', 'running'].includes(this.state.status.value.kind)) await new Promise((r) => setTimeout(r, 50));
     if (!this.renderer) throw new Error('There is nothing to take a picture of.');
     return this.renderer.capture();
+  }
+
+  /** A small picture of the scene for the index. */
+  private async thumbnail(): Promise<Blob | null> {
+    const { x, y } = this.camera.middle, { clientWidth, clientHeight } = this.canvas;
+    const small = await this.renderer?.thumbnail(CARD.width, CARD.height, x / clientWidth, y / clientHeight);
+    if (!small) return null;
+    // The next frame has to bring back what belongs to the tools.
+    this.shown = '';
+    const canvas = new OffscreenCanvas(CARD.width, CARD.height);
+    canvas.getContext('2d')!.drawImage(small, 0, 0);
+    small.close();
+    return canvas.convertToBlob({ type: 'image/webp', quality: 0.82 });
   }
 
   // ------------------------------------------------------------------------------------------------------------------- device
@@ -336,6 +375,28 @@ export class App {
     return { def, options: values, overrides };
   }
 
+  /** Somebody has changed what there is in the world. */
+  private built(): void {
+    this.shown = ''; // also while time stands still
+    this.worlds.built();
+  }
+
+  private setClock(def: SceneDef): void { this.state.playing.value = !def.still; }
+
+  /** The running world has been saved as it is, and is a scene of its own from now on. Nothing is built again. */
+  private adopt(def: SceneDef): void {
+    const { request, world, state } = this;
+    if (!request || !world) return;
+    this.request = { def, options: {}, overrides: {} };
+    this.prepared = null;
+    batch(() => {
+      state.scene.value = def;
+      state.options.value = {};
+      state.plateParams.value = world.params;
+    });
+    this.remember(true);
+  }
+
   private announce({ def, options, overrides }: Request): void {
     const params = { ...DEFAULT_PARAMS, ...overrides };
     presentScene(this.state, def, options, params, DEFAULT_PARAMS);
@@ -398,6 +459,8 @@ export class App {
   /** Builds a scene and swaps it in as soon as it can be drawn; the old one keeps running until then. */
   private async load(request: Request, camera: CameraDesc | null = null, arrive = true): Promise<void> {
     const { gpu, renderer, state } = this;
+    // What has been built on the present plate stays, whatever comes next.
+    void this.worlds.keep();
     this.wanted = request;
     if (!gpu || !renderer) {
       // start() or recover() will ask for it again.
@@ -447,13 +510,14 @@ export class App {
     const sameScene = this.request?.def === request.def && this.world !== null;
     this.request = request;
     this.wanted = null;
+    this.worlds.forgetChanges();
     this.tools.clear();
     const old = this.world;
     this.world = world;
     this.figure = lab;
     this.solvable = false;
-    // The same scene again is simply there, and so is every scene for those who want less motion.
-    const calm = sameScene || !arrive || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The same scene again is simply there, and so is a saved one, and every scene for those who want less motion.
+    const calm = sameScene || !arrive || request.def.category === 'own' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.revealed();
     this.reveal = calm ? Infinity : 0;
     if (!calm) void this.engine?.compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
@@ -487,7 +551,7 @@ export class App {
     }
     if (!sameScene) {
       const before = this.fittedTools;
-      state.toolOptions.value = this.fittedTools = fitted(state.toolOptions.value, before, world.scene.camera.distance);
+      state.toolOptions.value = this.fittedTools = fitted(state.toolOptions.value, before, world.scene.camera.distance * (request.def.category === 'own' ? BUILDING : 1));
     }
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, plate);
@@ -682,7 +746,8 @@ export class App {
     if (this.readoutAge < READOUT_PERIOD) return;
     this.readoutAge = 0;
     this.reportSolver();
-    if (world) state.stats.value = world.stats;
+    // Statistics come from the last tick, and somebody may have built since.
+    if (world) state.stats.value = world.stats.bodies === world.bodyCount ? world.stats : { ...world.stats, bodies: world.bodyCount };
     state.past.value = this.clock.reach;
     state.fps.value = 1 / Math.max(1e-3, this.frameTime);
     state.pixelsPerMetre.value = this.camera.pixelsPerMetre();
@@ -735,6 +800,7 @@ export class App {
     let mark = this.tools.takeBack();
     while (mark && !past?.holds(mark)) mark = this.tools.takeBack();
     if (!mark || !this.clock.undo(mark)) this.state.notice.value = { text: 'There is nothing to take back.', tone: 'info' };
+    else this.worlds.built();
   }
 
   /** Runs the last seconds once more, with the camera free to move, and films them. */
@@ -776,6 +842,7 @@ export class App {
       world.setParams(patch);
       state.params.value = world.params;
       request.overrides = changed(world.params, state.plateParams.value);
+      this.worlds.built();
       this.remember();
     };
     return {
@@ -783,7 +850,7 @@ export class App {
       loadScene: (id) => {
         const def = findDef(id);
         if (!def) return;
-        state.playing.value = true;
+        this.setClock(def);
         void this.load(this.requestFor(def, {}, {}));
       },
       prepareScene: (id) => {
@@ -810,7 +877,13 @@ export class App {
         state.sound.value = on;
         rememberSound(on);
       },
+      togglePlay: () => {
+        // As it was built, before anything falls.
+        if (!state.playing.value) void this.worlds.keep();
+        state.playing.value = !state.playing.value;
+      },
       step: () => {
+        void this.worlds.keep();
         state.playing.value = false;
         const { world } = this;
         this.finishReveal();
@@ -837,20 +910,22 @@ export class App {
           this.lab.reset();
           this.plotted = 0;
           state.history.clear();
-        } else if (this.request) void this.load(this.request);
+        } else {
+          void this.worlds.keep().then(() => {
+            if (!this.request) return;
+            if (this.request.def.still) this.setClock(this.request.def);
+            void this.load(this.request);
+          });
+        }
       },
       resetCamera: () => { if (this.lab) this.frameLab(); else this.camera.reset(); },
       shareLink: () => {
         const url = new URL(location.href);
         url.hash = this.link(true);
-        const copy = (): void => void navigator.clipboard.writeText(url.href).then(() => say('Link copied. It restores the scene, its settings and this view.'), () => {
-          history.replaceState(null, '', url.hash);
-          say('The link is in the address bar.');
+        void passOn(url).then((way) => {
+          if (way === 'copied') say('Link copied. It restores the scene, its settings and this view.');
+          else if (way === 'address') say('The link is in the address bar.');
         });
-        // On a phone a link is not copied but sent.
-        if (window.matchMedia('(pointer: coarse)').matches && navigator.share) {
-          navigator.share({ title: document.title, url: url.href }).catch((e: unknown) => { if (!(e instanceof DOMException && e.name === 'AbortError')) copy(); });
-        } else copy();
       },
       saveImage: () => {
         this.capture().then((png) => handOver(png, `${fileName(state.scene.value?.id ?? 'view', new Date())}.png`)).catch(() => say('The picture could not be saved.', 'warning'));
@@ -863,6 +938,19 @@ export class App {
         }
         this.film('', say);
       },
+      holdWorld: () => this.worlds.hold(),
+      releaseWorld: () => this.worlds.release(),
+      saveWorld: () => void this.worlds.saveFile(),
+      copyWorld: () => void this.worlds.copyLink(),
+      openWorld: () => this.worlds.chooseFile(),
+      openKept: (id) => void this.worlds.openKept(id),
+      removeKept: (id) => void this.worlds.remove(id),
+      renameWorld: (title) => void this.worlds.rename(title),
+      turnPiece: (tip) => this.tools.turnPiece(tip),
+      copyPiece: () => {
+        if (!this.tools.copyPiece()) return say('There is nothing under the pointer that can be copied. Only pieces of a single shape can.');
+        state.tool.value = 'spawn';
+      },
       drive: (x, y, action) => this.input.setPad(x, y, action),
       restart: () => location.reload(),
     };
@@ -871,6 +959,8 @@ export class App {
   private link(withCamera: boolean): string {
     const { request } = this;
     if (!request) return '';
+    const own = this.worlds.address(request.def);
+    if (own) return own;
     return encodeHash({
       scene: request.def.id, options: changed(request.options, defaultOptions(request.def)) as Record<string, number>, params: request.overrides,
       camera: withCamera ? this.camera.describe() : null,
@@ -879,21 +969,28 @@ export class App {
 
   /**
    * Keeps the address bar up to date, so that a reload brings the same scene back and the back button the one before it. Browsers limit how often
-   * this may happen, and whoever leafs through the plates does not want to come back to each of them.
+   * this may happen, and whoever leafs through the plates does not want to come back to each of them. `renamed`: it is the same world as before.
    */
-  private remember(): void {
+  private remember(renamed = false): void {
     clearTimeout(this.shareTimer);
     this.shareTimer = window.setTimeout(() => {
-      const { scene } = decodeHash(location.hash), another = scene !== null && scene !== this.request?.def.id;
-      history[another ? 'pushState' : 'replaceState'](null, '', this.link(false) || location.pathname);
+      const { scene } = decodeHash(location.hash), now = this.link(false);
+      const another = !renamed && (worldInHash(location.hash) ? location.hash !== now : scene !== null && scene !== this.request?.def.id);
+      history[another ? 'pushState' : 'replaceState'](null, '', now || location.pathname);
     }, 400);
   }
 
   /** Someone edited the address or followed a link to this page. */
   private followHash(): void {
+    const saved = worldInHash(location.hash);
+    if (saved) {
+      if (location.hash !== this.link(false)) void this.worlds.openHash(saved);
+      return;
+    }
     const link = decodeHash(location.hash);
     const def = link.scene === null ? undefined : findDef(link.scene);
     if (link.scene !== null && !def) this.missing(link.scene);
+    if (def?.still) this.setClock(def);
     if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params), link.camera);
   }
 

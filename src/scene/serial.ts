@@ -21,6 +21,8 @@ export interface Origin {
   /** For every body and joint of the world its index in that scene, or -1. */
   bodies: ArrayLike<number>;
   joints: ArrayLike<number>;
+  /** SceneDesc.memory as JSON, or nothing. See recall() in serial-freeze.ts. */
+  memory: string;
 }
 
 export interface SavedWorld {
@@ -35,7 +37,7 @@ export interface SavedWorld {
 /** The most that is opened. The first five leave the largest scenes of the catalogue some room. */
 export const MOST = {
   bodies: 262_144, colliders: 524_288, visuals: 524_288, joints: 262_144, springs: 524_288, tets: 524_288, triangles: 1_048_576,
-  surfaces: 4096, materials: 4096, spare: 65_536, title: 200,
+  surfaces: 4096, materials: 4096, spare: 65_536, title: 200, memory: 65_536,
   /** Bytes, compressed and not. */
   file: 32 * 2 ** 20, content: 128 * 2 ** 20,
 } as const;
@@ -305,6 +307,7 @@ export function* writeWorld({ title, scene, origin, still }: SavedWorld): Genera
     rest.count(origin.tick);
     yield* writeColumn(rest, origin.bodies.length, (i) => origin.bodies[i]! + 1);
     yield* writeColumn(rest, origin.joints.length, (i) => origin.joints[i]! + 1);
+    rest.text(origin.memory.length <= MOST.memory / 4 ? origin.memory : '');
   }
 
   const { camera } = scene;
@@ -627,7 +630,7 @@ export function* readWorld(content: Uint8Array): Generator<void, SavedWorld> {
     const whose = { bodies: new Int32Array(bodies.length), joints: new Int32Array(joints.length) };
     yield* readColumn(r, bodies.length, MOST.bodies, 'a body', (i, x) => { whose.bodies[i] = x - 1; });
     yield* readColumn(r, joints.length, MOST.joints, 'a joint', (i, x) => { whose.joints[i] = x - 1; });
-    origin = { scene, options, tick, ...whose };
+    origin = { scene, options, tick, ...whose, memory: r.text(MOST.memory, 'what the script had noted') };
   }
   r.check(r.left === 0, 'there is something after the end');
   const scene: SceneDesc = { bodies, colliders, visuals, materials, joints, springs, tets, surfaces, camera, params };

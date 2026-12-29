@@ -71,7 +71,8 @@ describe.each(SCENES.map((s) => [s.id, s] as const))('scene %s', (_id, def) => {
   it.each(['default', 'min', 'max'] as const)('builds a sound, interpenetration-free description at %s options', (setting) => {
     const scene = def.build(options(def, setting));
     expect(() => validateScene(scene)).not.toThrow();
-    expect(dynamicCount(scene)).toBeGreaterThan(0);
+    // What moves on a plate of one's own is up to its owner.
+    if (def.category !== 'own') expect(dynamicCount(scene)).toBeGreaterThan(0);
 
     for (const b of scene.bodies) {
       if (b.motion !== 'dynamic') continue;

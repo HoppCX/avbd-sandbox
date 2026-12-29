@@ -44,7 +44,7 @@
         const still = document.getElementById(small ? 'still-small' : innerWidth >= 1500 ? 'still-roomy' : 'still-wide');
         if (still && navigator.gpu) {
           // The caption is that of the opening scene.
-          if (/[#&]scene=/.test(location.hash)) {
+          if (/[#&](scene|world|mine)=/.test(location.hash)) {
             still.content.querySelector('.caption').style.visibility = 'hidden';
             still.content.querySelector('.caption-body')?.remove();
           }

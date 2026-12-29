@@ -10,6 +10,7 @@ export interface PlateSection {
 
 /** The parts of the index. Side-by-side figures stand apart, because some have the number of a scene. */
 export const SECTIONS: readonly PlateSection[] = [
+  { id: 'own', title: 'Your plates', note: 'Build on an empty sheet. The last few worlds you made stay here, in this browser and nowhere else.' },
   { id: 'paper', title: 'Figures from the paper', note: 'Reproduced from Giles, Diaz and Yuksel (2025), as scenes to pull, cut and throw things at.' },
   { id: 'lab', title: 'The Lab', note: 'The paper\u2019s comparisons: the same problem under several solvers or settings, side by side, with a plot of the error.' },
   { id: 'structures', title: 'Structures', note: 'Things that stand because friction and contact forces are right.' },
@@ -30,6 +31,12 @@ export function filterScenes(catalog: readonly SceneDef[], query: string): reado
     return words.every((w) => text.includes(w));
   });
 }
+
+/** The same for the worlds of the visitor. */
+export const filterKept = <T extends { title: string }>(worlds: readonly T[], query: string): readonly T[] => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return worlds.filter(({ title }) => words.every((w) => `your plates ${title}`.toLowerCase().includes(w)));
+};
 
 /** The entry to move to when an arrow key is pressed, from the entries' boxes on screen. */
 export function neighbourEntry(boxes: readonly { left: number; top: number }[], from: number, key: string): number {

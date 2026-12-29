@@ -11,6 +11,25 @@ that its script goes on: a rover still drives, a flag still blows.
 
 Not kept: the multipliers and stiffnesses of the last step. A loaded world finds them again as every scene does when it starts, within a few steps.
 
+## How a world gets there
+
+`SimWorld.snapshot` copies poses, velocities, joints and springs on the graphics card in one command buffer, and notes at the same moment who is in the
+world. `freeze` (`src/scene/serial-freeze.ts`) makes an ordinary `SceneDesc` of it, without what was removed, cut, torn or thrown out of reach. `encodeWorld`
+turns that into bytes. On the way back `decodeWorld` gives the `SceneDesc`, and `src/app/worlds.ts` wraps it into a scene of the catalogue whose builder
+returns it, so that loading, reset, camera and options work as for any other. `resume` lets the script of the scene it came from find its bodies again,
+and `recall` gives it back its notes (`SceneDesc.memory`, stored as JSON): a value counts only if the script has one of the same kind in the same place.
+
+Worlds of the category `own` are kept without being asked for: 1.2 seconds after the last change, before time starts to run, and when the page is hidden.
+They go to IndexedDB (`src/app/shelf.ts`), the last twelve of them, and to the index of plates. `#mine=` in the address names one in this browser. A
+world that came by a link keeps the link in the address until something is built on it.
+
+## Placing pieces
+
+While time stands still, `src/app/building.ts` decides where a piece goes. It lies along the box or plane under the pointer in the most upright of the 24
+ways, touches it, and moves in steps of half its own size from the middle of the face, or flush with an edge. A stroke sets a row of touching pieces along
+the axis that passes closest to the pointer on the screen: two along the surface, one away from it. Shift leaves the piece where the pointer is.
+The grab tool carries a body the same way, with all that hangs on it (`SimWorld.move`).
+
 ## The file
 
     "AVBD"    4 bytes
@@ -40,7 +59,7 @@ one before. A `table` is a `count` and that many entries; what occurs more than 
 | springs | the same, then f32 rest length each |
 | soft bodies | table: f32 mu, lambda, damping; count of corners, column of their bodies, f32 x, y, z at rest each; count of tetrahedra, column of kinds, column of corners |
 | surfaces | count; each: u8 flags (1 two-sided, 2 can tear, 4 has a texture), count material, count triangles, column of corners, column of springs plus 1, f32 texture coordinates |
-| origin | count 0, or 1 and: text scene, count of options (text, f64), count ticks, column of bodies plus 1, column of joints plus 1 |
+| origin | count 0, or 1 and: text scene, count of options (text, f64), count ticks, column of bodies plus 1, column of joints plus 1, text notes |
 
 The state of a body: 1 turned, 2 moving, 4 spinning, and from bit 3 which component of its quaternion is the largest. That one is positive and left out,
 the others are in steps of sqrt(1/2) / 32767, or 0.00002 radians.

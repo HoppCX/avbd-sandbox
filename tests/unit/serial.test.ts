@@ -87,7 +87,7 @@ describe('saved worlds', () => {
       b.linVel = [rng.range(-30, 30), rng.range(-30, 30), 0];
       b.angVel = [0, rng.range(-9, 9), 0];
     }
-    const origin = { scene: 'trebuchet', options: { a: 1.5 }, tick: 1234, bodies: scene.bodies.map((_, i) => (i % 3 ? i : -1)), joints: scene.joints.map((_, i) => i) };
+    const origin = { scene: 'trebuchet', options: { a: 1.5 }, tick: 1234, bodies: scene.bodies.map((_, i) => (i % 3 ? i : -1)), joints: scene.joints.map((_, i) => i), memory: '[]' };
     const back = trip({ title: '\u201cEin W\u00fcrfel\u201d \u2603', scene, origin, still: true });
     expect(back.title).toBe('\u201cEin W\u00fcrfel\u201d \u2603');
     expect(back.still).toBe(true);
@@ -152,7 +152,7 @@ describe('a file from a stranger', () => {
     const rng = createRng(77);
     const samples = ['rover', 'ragdolls', 'jelly', 'curtain', 'tensegrity'].map((id) => {
       const scene = build(id);
-      return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i) }, still: true }));
+      return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i), memory: '[]' }, still: true }));
     });
     let opened = 0;
     for (let round = 0; round < 1500; round++) {

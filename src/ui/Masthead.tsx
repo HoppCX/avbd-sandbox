@@ -77,12 +77,12 @@ const CaptionText = ({ def }: { def: SceneDef }): JSX.Element => (
 );
 
 function MastheadTools(): JSX.Element {
-  const { state, actions } = useUi();
+  const { state } = useUi();
   return (
     <div class="masthead-tools">
       {state.recording.value === null ? <RunningHead /> : <RecordingButton />}
       {sideways.value && document.fullscreenEnabled && <FullScreenButton />}
-      <IconButton icon="share" label="Share a link" tip="below" onClick={() => actions.shareLink()} />
+      <IconButton icon="share" label="Save or share" tip="below" onClick={() => void (state.ui.overlay.value = 'keep')} />
       <IconButton icon="help" label="Help" tip="below" onClick={() => void (state.ui.overlay.value = 'help')} />
     </div>
   );

@@ -1,5 +1,5 @@
 // What the app, UI and renderer may rely on, whichever solver is running underneath.
-import type { BodyDesc, JointDesc, MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, SpringDesc, Vec3 } from '../scene/types.ts';
+import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, Quat, SceneDesc, SolverParams, SpawnSpec, SpringDesc, Vec3 } from '../scene/types.ts';
 import type { Matter } from './matter.ts';
 
 /** GPU resources the renderer draws from. Everything here is read-only for the renderer. */
@@ -60,6 +60,22 @@ export interface PickHit {
   /** Hit point in the body frame. */
   local: Vec3;
   dynamic: boolean;
+  /** Orientation of the body, where the world tells it. */
+  rotation?: Quat;
+}
+
+export type LinkKind = 'ball' | 'hinge' | 'weld' | 'rope' | 'spring';
+
+/** The solid that a pick has hit. */
+export interface Part {
+  readonly collider: ColliderDesc;
+  /** As it was made; the pose is an old one. */
+  readonly body: BodyDesc;
+  readonly material: MaterialDesc;
+  /** The body has no other part, so it can be made again with spawn(). */
+  readonly alone: boolean;
+  /** Made at run time. */
+  readonly added: boolean;
 }
 
 /** Two bodies that struck each other, a joint that broke, a thread or rope that tore or was cut. */
@@ -206,7 +222,8 @@ export interface SimWorld {
   readonly pending?: boolean;
   /** Records and submits one tick (params.substeps substeps). */
   step(): void;
-  pick(origin: Vec3, direction: Vec3): Promise<PickHit | null>;
+  /** `except`: a body to look through. */
+  pick(origin: Vec3, direction: Vec3, except?: number): Promise<PickHit | null>;
   /** Soft spring between a point on a body and a world target. */
   grab(body: number, local: Vec3, target: Vec3): void;
   moveGrab(target: Vec3): void;
@@ -222,8 +239,15 @@ export interface SimWorld {
   field(event: FieldEvent): void;
   /** Breaks springs and joints whose segment crosses the triangle (a, b, c). */
   cut(a: Vec3, b: Vec3, c: Vec3): void;
-  /** Joins two picked points; null for b anchors a to the world. Returns the joint or spring index, -1 if full or pointless. */
-  link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number;
+  /**
+   * Joins two picked points; null for b anchors a to the world. Bodies stay where they are: a ball joint sits at the point on b, a hinge at the one on
+   * a and turns about the normal there. Returns the joint or spring index, -1 if full or pointless.
+   */
+  link(a: PickHit, b: PickHit | null, kind: LinkKind): number;
+  /** What `collider` of a pick is. Null for planes and skins. Absent where bodies cannot be made. */
+  part?(collider: number): Part | null;
+  /** Puts a body somewhere else, and with it all that hangs on it as one rigid piece, at rest. Takes a few frames. Absent where bodies cannot be made. */
+  move?(body: number, pos: Vec3, rot: Quat): Promise<void>;
   setMotorSpeed(joint: number, speed: number): void;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
   /**

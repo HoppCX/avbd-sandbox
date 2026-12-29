@@ -1,7 +1,7 @@
 // One picking ray against the tree and the planes.
 #import "raycast"
 
-struct Query { o: vec3f, tMax: f32, d: vec3f, _p: f32 }
+struct Query { o: vec3f, tMax: f32, d: vec3f, except: u32 }   // except: a body to look through
 struct Answer {
   point: vec3f,
   t: f32,
@@ -10,6 +10,7 @@ struct Answer {
   local: vec3f,            // hit point in the body frame
   collider: u32,           // NONE = miss; PLANE_BIT | index for planes
   flags: u32,              // BF_* of the body
+  rotation: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -24,7 +25,11 @@ struct Answer {
 
 fn rayNode(i: u32) -> Aabb { return bvh[i]; }
 fn rayLeaf(i: u32) -> u32 { return leaves[i]; }
-fn rayCollider(i: u32) -> Collider { return colliders[i]; }
+fn rayCollider(i: u32) -> Collider {
+  var c = colliders[i];
+  if (c.body == query.except) { c.shape = NONE; }
+  return c;
+}
 fn rayPose(body: u32) -> Pose { return poses[body]; }
 
 @compute @workgroup_size(1)
@@ -48,4 +53,5 @@ fn main() {
   answer.body = body;
   answer.local = qrotInv(poses[body].q, point - poses[body].p.xyz);
   answer.flags = bodies[body].flags;
+  answer.rotation = poses[body].q;
 }

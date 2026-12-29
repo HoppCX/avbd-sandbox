@@ -7,7 +7,7 @@
 
 struct Edit {
   a: vec3f, index: u32,    // cut: corners of the blade; attach: which joint or spring
-  b: vec3f, _p0: f32,
+  b: vec3f, d: f32,        // attach: b and d are the frame of the joint, a rotation in the world
   c: vec3f, _p1: f32,
 }
 
@@ -85,15 +85,16 @@ fn reapSprings(@builtin(global_invocation_id) gid: vec3u) {
   if (gid.x < params.springCount && (dead(springs[gid.x].bodyA) || dead(springs[gid.x].bodyB))) { springs[gid.x].flags |= SF_BROKEN; }
 }
 
-/// The joint arrives with B's anchor. A is held at the same world point, and with the frames parallel, so nothing jumps.
+/// The joint arrives with B's anchor. A is held at the same world point, and with the same frame, so nothing jumps.
 @compute @workgroup_size(1)
 fn attachJoint() {
   let a = joints[edit.index].bodyA;
   let b = joints[edit.index].bodyB;
   let r = (poses[b].p.xyz - poses[a].p.xyz) + qrot(poses[b].q, joints[edit.index].rB);
   joints[edit.index].rA = qrotInv(poses[a].q, r);
-  joints[edit.index].qA = qconj(poses[a].q);
-  joints[edit.index].qB = qconj(poses[b].q);
+  let frame = vec4f(edit.b, edit.d);
+  joints[edit.index].qA = qmul(qconj(poses[a].q), frame);
+  joints[edit.index].qB = qmul(qconj(poses[b].q), frame);
 }
 
 @compute @workgroup_size(1)

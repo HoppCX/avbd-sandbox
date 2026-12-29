@@ -46,6 +46,12 @@ button.plate:focus-visible { outline-offset: 6px; }
 .thumb img.is-loaded { opacity: 1; }
 button.plate[aria-current] .thumb, button.plate:hover .thumb { color: var(--accent); }
 button.plate[aria-current] .thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
+.index-section-head .link { margin-top: 8px; }
+.kept { align-self: start; }
+.kept-remove { margin-top: 2px; color: var(--ink-3); font-size: var(--t-small); opacity: 0; transition: opacity 0.15s; }
+.kept:hover .kept-remove, .kept-remove:focus-visible, .kept-remove.is-asked { opacity: 1; }
+.kept-remove.is-asked { color: var(--accent); }
+@media (pointer: coarse) { .kept-remove { opacity: 1; min-height: 32px; } }
 .index-empty { padding: 60px 0; color: var(--ink-2); font: italic 400 1.25rem / 1.4 var(--serif); }
 
 /* ------------------------------------------------------------------ sheets */
@@ -73,6 +79,23 @@ button.plate[aria-current] .thumb { outline: 2px solid var(--accent); outline-of
 .shortcuts kbd { font-family: var(--mono); font-size: var(--t-small); }
 .help-columns .aside { margin-top: 12px; }
 .sheet-foot { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--rule); }
+
+.is-keep { width: min(520px, 100vw); }
+.world-title { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 12px; margin-top: 10px; color: var(--ink-2); }
+.world-title input { height: 36px; border: 0; border-bottom: 1px solid var(--rule-strong); background: none; color: var(--ink); font: italic 400 1.25rem / 1.2 var(--serif); outline: 0; }
+.world-title input:focus { border-bottom-color: var(--accent); }
+.way { display: grid; grid-template-columns: 24px 1fr; gap: 0 14px; width: 100%; padding: 10px 0 11px; }
+.way + .way { border-top: 1px solid var(--rule); }
+.way .icon { grid-row: 1 / 3; margin-top: 2px; color: var(--ink-2); }
+.way-name { display: flex; justify-content: space-between; align-items: baseline; font: 700 var(--t-text) / 1.35 var(--serif); }
+.way-name kbd { color: var(--ink-3); font: 400 var(--t-small) / 1 var(--mono); }
+@media (pointer: coarse) { .way-name kbd { display: none; } }
+.way-what { color: var(--ink-2); line-height: 1.38; text-wrap: pretty; }
+.way:not(:disabled):hover :is(.way-name, .icon) { color: var(--accent); }
+.way:disabled :is(.way-name, .icon) { color: var(--ink-3); }
+
+/* A file from outside is over the page. */
+:root[data-dropping]::after { content: 'Drop it to open this world'; position: fixed; z-index: 100; inset: 10px; display: grid; place-items: center; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--page) 82%, transparent); color: var(--ink); font: italic 400 1.75rem / 1.3 var(--serif); pointer-events: none; }
 
 /* ------------------------------------------------------------ notice page */
 

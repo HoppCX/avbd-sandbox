@@ -7,8 +7,8 @@
 //   - what only the interface cares about (open panels, overlays): `state.ui`, written by the interface itself.
 // Components never reach past this file into the engine.
 import { batch, signal, type Signal } from '@preact/signals';
-import type { FieldKind, SimStats } from '../sim/types.ts';
-import type { MaterialDesc, SceneDef, SolverParams } from '../scene/types.ts';
+import type { FieldKind, LinkKind, SimStats } from '../sim/types.ts';
+import type { MaterialDesc, SceneDef, SolverParams, SpawnSpec } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { DEFAULT_VIEW, type ViewSettings } from '../render/types.ts';
 
@@ -32,23 +32,53 @@ export interface LoadingInfo {
 export interface Notice {
   text: string;
   tone: 'info' | 'warning';
+  /** What to do about it, as a button. */
+  action?: { label: string; run(): void };
+}
+
+/** Characters. Browsers take longer addresses, but many programs through which links are sent do not. */
+export const LONGEST_LINK = 16_000;
+
+/** A world that this browser has kept. */
+export interface ShelfCard {
+  id: string;
+  title: string;
+  /** Milliseconds since 1970. */
+  made: number;
+  bodies: number;
+  /** Address of the picture. */
+  picture: string | null;
 }
 
 // ----------------------------------------------------------------------------------------------------------------------- tools
 
 export type ToolId = 'grab' | 'throw' | 'spawn' | 'blast' | 'cut' | 'link' | 'remove';
-export type LinkKind = 'ball' | 'weld' | 'rope' | 'spring';
-export type SpawnShape = 'box' | 'sphere' | 'capsule';
+export type SpawnShape = 'box' | 'brick' | 'plank' | 'plate' | 'sphere' | 'capsule';
 export type SpawnMaterialId = 'wood' | 'stone' | 'steel' | 'rubber' | 'ice';
 
 export interface ToolOptions {
   /** m/s and kg. */
   throw: { speed: number; mass: number };
   /** size: largest extent in metres. density: kg/m^3. */
-  spawn: { shape: SpawnShape; size: number; density: number; material: SpawnMaterialId };
+  spawn: {
+    shape: SpawnShape; size: number; density: number; material: SpawnMaterialId;
+    /** It does not move, whatever happens to it. */
+    fixed: boolean;
+    /** Made like this piece of the scene instead of what `shape`, `material` and `density` say. */
+    copy: Pattern | null;
+  };
   /** Radius in metres, strength in m/s of velocity change at the centre. */
   blast: { kind: FieldKind; radius: number; strength: number };
   link: { kind: LinkKind };
+}
+/** What it takes to make a piece like another one. */
+export interface Pattern {
+  shape: SpawnSpec['shape'];
+  /** Largest extent, for `size` to scale. */
+  size: number;
+  density: number;
+  friction: number;
+  look: MaterialDesc;
 }
 export type ConfigurableTool = keyof ToolOptions;
 
@@ -70,7 +100,7 @@ export const SPAWN_MATERIALS: Readonly<Record<SpawnMaterialId, SpawnMaterial>> =
 
 export const DEFAULT_TOOL_OPTIONS: Readonly<ToolOptions> = {
   throw: { speed: 25, mass: 20 },
-  spawn: { shape: 'box', size: 0.5, density: SPAWN_MATERIALS.wood.density, material: 'wood' },
+  spawn: { shape: 'box', size: 0.5, density: SPAWN_MATERIALS.wood.density, material: 'wood', fixed: false, copy: null },
   blast: { kind: 'blast', radius: 4, strength: 12 },
   link: { kind: 'ball' },
 };
@@ -224,7 +254,7 @@ export class StatsHistory {
 // ----------------------------------------------------------------------------------------------------------------------- state
 
 export type InspectorTab = 'solver' | 'view' | 'algorithm';
-export type Overlay = 'plates' | 'help' | 'about';
+export type Overlay = 'plates' | 'keep' | 'help' | 'about';
 
 /** Owned by the interface. The app may read it, for example to keep the subject clear of an open panel. */
 export interface UiState {
@@ -251,6 +281,8 @@ export interface AppState {
   catalog: Signal<readonly SceneDef[]>;
   scene: Signal<SceneDef | null>;
   options: Signal<Readonly<Record<string, number>>>;
+  /** The last few worlds of the visitor, latest first. */
+  shelf: Signal<readonly ShelfCard[]>;
 
   params: Signal<Readonly<SolverParams>>;
   /** What "Return to this plate's values" returns to: DEFAULT_PARAMS with this scene's overrides. Marked on every slider. */
@@ -345,6 +377,24 @@ export interface AppActions {
   saveImage(): void;
   toggleRecording(): void;
 
+  /** Holds on to the state of this moment for saveWorld and copyWorld. Resolves to the length of a link to it, or null if it cannot be saved. */
+  holdWorld(): Promise<number | null>;
+  releaseWorld(): void;
+  /** The state of the running world as a file, or as the end of a link. */
+  saveWorld(): void;
+  copyWorld(): void;
+  /** Asks for a file. */
+  openWorld(): void;
+  openKept(id: string): void;
+  removeKept(id: string): void;
+  /** Only for worlds of the visitor. */
+  renameWorld(title: string): void;
+
+  /** The next piece of the spawn tool: a little further round, or tipped onto its next side. */
+  turnPiece(tip: boolean): void;
+  /** Makes the next piece like the one under the pointer. */
+  copyPiece(): void;
+
   /** On-screen pad and action button for scenes that take input, each axis -1..1. */
   drive(x: number, y: number, action: boolean): void;
   /** Reloads the page or the device after a failure. */
@@ -369,6 +419,7 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     catalog: signal<readonly SceneDef[]>([]),
     scene: signal<SceneDef | null>(null),
     options: signal<Readonly<Record<string, number>>>({}),
+    shelf: signal<readonly ShelfCard[]>([]),
     params: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
     plateParams: signal<Readonly<SolverParams>>(DEFAULT_PARAMS),
     view: signal<Readonly<ViewSettings>>({ ...DEFAULT_VIEW, theme }),

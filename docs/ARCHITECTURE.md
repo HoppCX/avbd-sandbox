@@ -12,7 +12,8 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 - WebGPU usage scopes: a buffer cannot be `read` and `rw` in the same dispatch. Indirect buffers cannot be bound `rw` in the
   dispatch that consumes them. A non-atomic write in one invocation is only guaranteed visible to others in a *later dispatch*.
 - f32 everywhere on the GPU: never form a small number by subtracting two large ones when a displacement is available.
-- No per-frame CPU readback in the critical path. Statistics and picks come back asynchronously, a few frames late.
+- No per-frame CPU readback in the critical path. Statistics and picks come back asynchronously, a few frames late. A world is saved the same way:
+  `SimWorld.snapshot` copies the state into a staging buffer between two ticks, and whatever happens later does not touch the copy.
 - `src/gpu/wgsl/types.wgsl` and `src/gpu/layout.ts` are the memory contract. Change both together and run `tests/gpu/layout.test.ts`.
 
 ## Source map
@@ -21,6 +22,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | --- | --- |
 | `src/scene/types.ts` | Scene contract, solver parameters |
 | `src/scene/builder.ts`, `src/scene/scenes/*`, `src/scene/catalog.ts` | Authoring helpers, scenes, registry |
+| `src/scene/serial*.ts`, `src/app/{worlds,shelf,building}.ts` | Saved worlds, the shelf of a visitor, placing pieces: docs/WORLDS.md |
 | `src/cpu/*` | f64 reference AVBD / VBD, plus XPBD and sequential-impulse baselines for the paper comparisons |
 | `src/gpu/{request,device,compile,kernel,shader,layout,buffers}.ts` | GPU plumbing |
 | `src/gpu/passes/*` + `src/gpu/wgsl/*` | One class per pipeline stage |

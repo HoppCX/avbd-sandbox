@@ -19,6 +19,7 @@ import { Inspector } from './Inspector.tsx';
 import { Instruments } from './Instruments.tsx';
 import { later } from './later.tsx';
 import { LabLabels } from './Lab.tsx';
+import { KeepSheet } from './Keep.tsx';
 import { Masthead } from './Masthead.tsx';
 import { coarsePointer, narrow } from './media.ts';
 import { installShortcuts } from './shortcuts.ts';
@@ -60,6 +61,7 @@ export function App(): JSX.Element {
       </div>
       <NoticeLine />
       {overlay === 'plates' && <PlateIndex />}
+      {overlay === 'keep' && <KeepSheet />}
       {overlay === 'help' && <HelpSheet />}
       {overlay === 'about' && <AboutSheet />}
     </>
@@ -70,8 +72,18 @@ export function App(): JSX.Element {
 const READING = 80;
 
 function NoticeLine(): JSX.Element {
-  const notice = useUi().state.notice.value;
-  return <div class="notice" role="status">{notice ? <p key={notice.text} class={`slip is-${notice.tone}`}>{notice.text}</p> : <Welcome />}</div>;
+  const { notice } = useUi().state, now = notice.value;
+  if (!now) return <div class="notice" role="status"><Welcome /></div>;
+  const { text, tone, action } = now;
+  const act = (): void => {
+    notice.value = null;
+    action?.run();
+  };
+  return (
+    <div class="notice" role="status">
+      <p key={text} class={`slip is-${tone}`}>{text}{action && <> <button type="button" class="link" onClick={act}>{action.label}</button></>}</p>
+    </div>
+  );
 }
 
 /** The cross at which the Enter key uses the tool, while the keyboard has the canvas. */
@@ -103,7 +115,7 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
     effect(() => {
       const notice = state.notice.value;
       if (!notice) return;
-      const timer = setTimeout(() => void (state.notice.value = null), Math.max(notice.tone === 'warning' ? 8000 : 4000, notice.text.length * READING));
+      const timer = setTimeout(() => void (state.notice.value = null), Math.max(notice.tone === 'warning' || notice.action ? 8000 : 4000, notice.text.length * READING));
       return () => clearTimeout(timer);
     }),
 
@@ -133,11 +145,11 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
 
   ui.welcome.value = isFirstVisit();
   let strokes = 0;
-  // Working in the scene puts the tool's options away. By the third stroke nobody needs to be told how it goes, and where the line covers much of
+  // Working in the scene puts the tool's options away, except from someone who builds piece by piece and has room for them. By the third stroke nobody needs to be told how it goes, and where the line covers much of
   // the scene, the first one is enough.
   const closeSlip = (e: PointerEvent) => {
     if (!(e.target instanceof Node) || root.contains(e.target)) return;
-    ui.toolOptionsOpen.value = false;
+    if (narrow.peek() || state.playing.peek() || state.tool.peek() !== 'spawn') ui.toolOptionsOpen.value = false;
     if (++strokes === (narrow.peek() ? 1 : 3)) endWelcome(ui);
   };
   window.addEventListener('pointerdown', closeSlip);
