@@ -75,14 +75,24 @@
 @media (min-width: 1271px) and (max-width: 1500px) {
   .colophon:has(> .icon-button + .capture) .scale-bar { display: none; }
 }
-@media (max-width: 760px) {
+/* Beside a panel. On a phone panels are sheets, and the title has the whole width: see small.css. */
+@media (min-width: 721px) and (min-height: 521px) and (max-width: 760px) {
   .plate:has(.inspector.is-open) .masthead { width: calc(100% - 344px - var(--edge) * 3); }
 }
-@media (max-width: 900px) {
+@media (min-width: 721px) and (min-height: 521px) and (max-width: 900px) {
   .plate:has(.inspector.is-algorithm) .masthead { width: calc(100% - 468px - var(--edge) * 3); }
 }
 @media (max-width: 880px), (pointer: coarse) and (max-width: 970px) {
   .colophon { bottom: calc(var(--edge) + var(--dock) + 12px); }
-  .plate:has(.inspector.is-open) .colophon { display: none; }
+  .plate:has(.inspector.is-open, .instruments.is-open) .colophon { display: none; }
   .tool-slip { bottom: calc(100% + 56px); }
+}
+/* The options of a tool are where the thumb has its buttons. */
+@media (min-width: 721px) and (min-height: 521px) and (max-width: 970px) {
+  .plate:has(.tool-slip) .drive { right: calc(332px + var(--edge) + 36px); }
+  .plate:has(.inspector.is-open) .drive { bottom: calc(var(--dock) + 130px); }
+}
+/* The hint for first visitors keeps clear of the widest panel. */
+@media (min-width: 1271px) and (max-width: 1700px) {
+  .plate:has(.inspector.is-algorithm) + .notice { left: calc(316px + var(--edge) * 2); right: calc(468px + var(--edge) * 2); }
 }

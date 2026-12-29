@@ -57,6 +57,7 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
     await page.touchscreen.tap(...(await middleOf('.transport-panels .icon-button:last-child')));
     await page.waitForSelector('.inspector .slider');
     await pause(500);
+    assert.equal(await page.evaluate(() => document.querySelector('.masthead').clientWidth), 390, 'the title keeps its room above a sheet');
     const low = await height(), options = () => page.evaluate(() => JSON.stringify(window.__avbd.state.options.value)), before = await options();
     const slider = await middleOf('.inspector .slider');
     await drag(slider, [slider[0], slider[1] - 120], 8, 100);
