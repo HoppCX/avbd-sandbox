@@ -36,6 +36,7 @@ jobs:
           - { name: gpu tests 5, run: npx vitest run --project gpu --reporter=verbose --shard=5/6 }
           - { name: gpu tests 6, run: npx vitest run --project gpu --reporter=verbose --shard=6/6 }
           - { name: walk-through, run: npx vite build && node tools/e2e.mjs }
+          - { name: start of the page, run: npx vite build && DIST=dist node tools/start.mjs }
           - { name: every plate 1, run: npx vite build && node tools/tour.mjs 1/2 }
           - { name: every plate 2, run: npx vite build && node tools/tour.mjs 2/2 }
           # Needs no WebGPU. The compiler of Firefox reads every shader.
