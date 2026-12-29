@@ -1202,12 +1202,16 @@ export class App {
     if (this.state.bench.value || location.hash === BENCH_HASH) return location.reload();
     const saved = worldInHash(location.hash);
     if (saved) {
-      if (location.hash !== this.link(false)) void this.worlds.openHash(saved);
+      // The address of a world that is not there would be lost with the next reload, and the scene on the page with it.
+      if (location.hash !== this.link(false)) void this.worlds.openHash(saved).then((found) => { if (!found) this.remember(true); });
       return;
     }
     const link = decodeHash(location.hash);
     const def = link.scene === null ? undefined : findDef(link.scene);
-    if (link.scene !== null && !def) this.missing(link.scene);
+    if (link.scene !== null && !def) {
+      this.missing(link.scene);
+      this.remember(true);
+    }
     if (def?.still) this.setClock(def);
     if (def && location.hash !== this.link(false)) void this.load(this.requestFor(def, link.options, link.params, this.sides.follow(link.compare)), link.camera);
   }

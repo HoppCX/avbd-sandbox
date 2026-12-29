@@ -6,8 +6,8 @@ import { later } from './later.tsx';
 import { narrow } from './media.ts';
 import { SheetGrip, useSheet } from './sheet.tsx';
 import { SolverTab } from './SolverTab.tsx';
-import { ViewTab } from './ViewTab.tsx';
 
+const ViewTab = later(() => import('./ViewTab.tsx').then((m) => m.ViewTab));
 const AlgorithmTab = later(() => import('./AlgorithmTab.tsx').then((m) => m.AlgorithmTab));
 
 const TABS: readonly { id: InspectorTab; name: string }[] = [
