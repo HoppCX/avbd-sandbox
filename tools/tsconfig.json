@@ -1,0 +1,6 @@
+{
+  // The scripts are plain JavaScript run by node. Loose checking is enough to catch what matters: a use of window.__avbd that no longer matches the app.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "allowJs": true, "checkJs": true, "strict": false },
+  "include": ["*.mjs", "../src"]
+}

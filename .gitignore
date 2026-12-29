@@ -1,5 +1,7 @@
 node_modules/
-test/parity/.cache/
-test/gpu-report.json
 dist/
+.vite/
 *.log
+.DS_Store
+coverage/
+test-results/

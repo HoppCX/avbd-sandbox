@@ -1,0 +1,182 @@
+/* The page "How it works": the same paper, ink and type as the sandbox, set as an article. */
+@import '@fontsource/libertinus-serif/latin-400.css';
+@import '@fontsource/libertinus-serif/latin-400-italic.css';
+@import '@fontsource/libertinus-serif/latin-700.css';
+@import '@fontsource/libertinus-sans/latin-400.css';
+@import '@fontsource/libertinus-sans/latin-700.css';
+@import '../ui/styles/tokens.css';
+
+:root {
+  /* The colours of bodies that are solved together: SERIES_COLORS in src/ui/palette.ts. */
+  --c1: #dd4a2b;
+  --c2: #3a7dc2;
+  --c3: #b08012;
+  --c4: #8c60b5;
+  --c5: #2b926d;
+  --column: 40rem;
+  --side: 17.5rem;
+  --gutter: 3.5rem;
+}
+@media (prefers-color-scheme: dark) {
+  /* The same as [data-theme='night'] in tokens.css, for the moment before the script sets it. */
+  :root:not([data-theme]) { --page: #10172a; --slip: #161e33; --ink: #ece7da; --ink-2: #a9a696; --ink-3: #9a988c; --rule: #303a54; --rule-strong: #56627f; --control: #6b7899; --accent: #ff6b4a; --on-accent: #10172a; color-scheme: dark; }
+}
+
+html { height: auto; scroll-behavior: smooth; }
+body { height: auto; overflow: visible; overscroll-behavior: auto; font: 400 1.1875rem / 1.55 var(--serif); font-variant-numeric: normal; }
+
+.running-head, main { width: min(100% - 3rem, var(--column) + var(--gutter) + var(--side)); margin: 0 auto; }
+.running-head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 0 10px; border-bottom: 1px solid var(--rule); font: 400 1rem / 1.4 var(--sans); }
+.running-head a, .running-head button { padding: 6px 0; }
+a, .running-head button { color: inherit; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.running-head a { text-decoration-color: var(--rule-strong); }
+.running-head button { text-decoration-color: var(--rule-strong); }
+a:hover, .running-head button:hover { color: var(--accent); }
+
+/* ------------------------------------------------------------------- text */
+
+main { display: grid; grid-template-columns: minmax(0, var(--column)) var(--side); column-gap: var(--gutter); padding: 4.5rem 0 6rem; }
+main > * { grid-column: 1; }
+main > p, main > ul, footer p { text-wrap: pretty; hanging-punctuation: first; }
+main > p + p { margin-top: 0.85em; }
+
+.title { grid-column: 1 / -1; padding-bottom: 1.7rem; border-bottom: 2px solid var(--ink); margin-bottom: 2.2rem; }
+.title h1 { font: 700 clamp(3rem, 8vw, 5rem) / 1 var(--serif); letter-spacing: -0.015em; }
+.title p { max-width: 34rem; margin-top: 1.1rem; color: var(--ink-2); font: italic 400 1.5rem / 1.35 var(--serif); text-wrap: balance; }
+.lead { font-size: 1.375rem; line-height: 1.45; }
+
+h2 { margin: 4.2rem 0 0.7rem; font: 700 1.875rem / 1.2 var(--serif); text-wrap: balance; }
+
+.equation { display: grid; grid-template-columns: 1fr auto; align-items: center; margin: 1.3rem 0; font-size: 1.375rem; overflow-x: auto; overflow-y: hidden; }
+.equation .ref { padding-left: 1rem; color: var(--ink-3); font-size: 1rem; white-space: nowrap; }
+.equation + p { margin-top: 0; }
+
+.note { color: var(--ink-2); font-size: 1rem; line-height: 1.45; }
+.note b { color: var(--ink); }
+/* A note stands in the margin beside the text it belongs to, and below it where there is no margin. */
+.beside { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.beside > * { grid-column: 1; text-wrap: pretty; }
+.beside > p + p { margin-top: 0.85em; }
+.beside > aside { grid-column: 2; grid-row: 1 / span 9; padding-top: 0.2rem; }
+.together { white-space: nowrap; }
+.see { margin-top: 1.1rem !important; color: var(--ink-2); font: 400 1rem / 1.5 var(--sans); }
+.see a { color: var(--ink); }
+
+.tries { padding: 0; }
+.tries li { padding: 0.7rem 0; border-top: 1px solid var(--rule); }
+.tries li:last-child { border-bottom: 1px solid var(--rule); }
+
+/* ---------------------------------------------------------------- figures */
+
+/* As in a journal with a wide margin: the drawing goes across, its caption stands beside the controls. */
+figure { grid-column: 1 / -1; margin: 2.6rem 0 !important; display: grid; grid-template-columns: minmax(0, 1fr) var(--side); column-gap: var(--gutter); align-items: start; }
+.stage { grid-column: 1 / -1; border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule-strong); }
+canvas { display: block; width: 100%; height: 30rem; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#fig-relay canvas { height: 25rem; }
+#fig-hold canvas { height: 27rem; }
+#fig-landscape canvas, #fig-apart canvas, #fig-memory canvas { height: 34rem; }
+canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+canvas.can-drag { cursor: grab; }
+canvas.is-dragging { cursor: grabbing; }
+figcaption { grid-column: 2; grid-row: 2 / span 2; margin-top: 0.85rem; font-size: 1rem; line-height: 1.45; text-wrap: pretty; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 26px; margin-top: 0.7rem; font: 400 1rem / 1.3 var(--sans); }
+.controls button { min-height: var(--tap); text-decoration: underline; text-decoration-color: var(--rule-strong); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.controls button:hover { color: var(--accent); text-decoration-color: currentColor; }
+:root { --tap: 36px; }
+@media (pointer: coarse) { :root { --tap: 44px; } }
+
+fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { float: left; margin: 0 2px 0 0; padding: 0; color: var(--ink-2); }
+.choice { position: relative; display: inline-flex; align-items: center; min-height: var(--tap); color: var(--ink-2); cursor: pointer; }
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choice span { border-bottom: 2px solid transparent; }
+.choice:hover { color: var(--ink); }
+.choice:has(:checked) { color: var(--ink); }
+.choice:has(:checked) span { border-bottom-color: var(--accent); }
+.choice:has(:focus-visible), .check:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.switches { flex-basis: 100%; display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 0 32px; }
+.switches legend { position: absolute; clip-path: inset(50%); }
+.check { position: relative; display: flex; align-items: center; gap: 9px; min-height: var(--tap); cursor: pointer; }
+.check input { position: absolute; opacity: 0; }
+.check i { position: relative; flex: none; width: 15px; height: 15px; border: 1px solid var(--ink-2); }
+.check :checked + i { border-color: var(--accent); background: var(--accent); }
+.check :checked + i::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--on-accent); border-width: 0 2px 2px 0; rotate: 42deg; }
+.check:hover i { border-color: var(--accent); }
+
+.range { display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); }
+.range > span { color: var(--ink-2); white-space: nowrap; }
+.range output { min-width: 4.2em; white-space: nowrap; }
+.range input { appearance: none; width: 9.5rem; height: var(--tap); margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
+.range input::-webkit-slider-runnable-track { height: 1px; background: var(--control); }
+.range input::-moz-range-track { height: 1px; background: var(--control); }
+.range input::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--ink); }
+.range input::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--ink); }
+.range input:hover::-webkit-slider-thumb, .range input:active::-webkit-slider-thumb { background: var(--accent); }
+.range input:hover::-moz-range-thumb, .range input:active::-moz-range-thumb { background: var(--accent); }
+
+.facts { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px 30px; margin-top: 0.5rem; padding-top: 0.6rem; border-top: 1px solid var(--rule); font: 400 1rem / 1.35 var(--sans); font-variant-numeric: lining-nums tabular-nums; }
+.facts dt { color: var(--ink-2); font-size: var(--t-small); }
+.facts dd { min-width: 4.5em; font-weight: 700; }
+.facts .wide { flex: 1 0 100%; }
+.facts .wide dd { min-height: 1.35em; font-weight: 400; }
+
+/* ------------------------------------------------------------------- end */
+
+table { width: 100%; margin: 1.4rem 0; border-collapse: collapse; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); font-variant-numeric: lining-nums tabular-nums; }
+caption { padding-bottom: 0.6rem; color: var(--ink-2); font-size: 1rem; line-height: 1.4; text-align: left; }
+th, td { padding: 0.35rem 0; text-align: right; font-weight: 400; }
+th:first-child { text-align: left; }
+thead th { border-bottom: 1px solid var(--rule-strong); color: var(--ink-2); font-size: 1rem; }
+tbody tr:first-child > * { font-weight: 700; }
+
+.plates { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.6rem; margin: 2.2rem 0 1.4rem; }
+.plates a { display: block; text-decoration: none; }
+.plates img { display: block; width: 100%; height: auto; background: var(--slip); }
+.plates span { display: block; margin-top: 0.45rem; font-size: 1.0625rem; }
+.plates a:hover span { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.open { display: inline-block; margin-top: 0.4rem; padding: 0.6rem 1.2rem; border: 1px solid var(--ink); font: 400 1.0625rem / 1.4 var(--sans); text-decoration: none; }
+.open:hover { background: var(--ink); color: var(--page); }
+
+footer { margin-top: 4.5rem; padding-top: 1rem; border-top: 1px solid var(--rule-strong); color: var(--ink-2); font-size: 1rem; line-height: 1.5; }
+footer p + p { margin-top: 0.7em; }
+
+/* --------------------------------------------------------- narrow screens */
+
+@media (max-width: 1080px) {
+  main { display: block; max-width: 46rem; padding-top: 3rem; }
+  .running-head { max-width: 46rem; }
+  .beside { display: block; }
+  aside.note { margin: 1.3rem 0; padding: 0.1rem 0 0.1rem 1rem; border-left: 2px solid var(--rule-strong); }
+  figure { display: block; }
+  figcaption { margin-top: 0.8rem; }
+}
+@media (max-width: 720px) {
+  body { font-size: 1.125rem; line-height: 1.5; }
+  .running-head, main { width: calc(100% - 2.25rem); }
+  main { padding: 2.2rem 0 4rem; }
+  .title { margin-bottom: 1.5rem; padding-bottom: 1.2rem; }
+  .title p { font-size: 1.25rem; }
+  .lead { font-size: 1.25rem; }
+  h2 { margin-top: 3.2rem; font-size: 1.5625rem; }
+  .equation { font-size: 1.0625rem; }
+  .equation .ref { padding-left: 0.6rem; font-size: 0.9375rem; }
+  /* Drawings use the full width of a phone. */
+  figure { margin: 2rem 0 !important; }
+  .stage { margin: 0 -1.125rem; }
+  canvas, #fig-relay canvas, #fig-hold canvas { height: 15rem; }
+  #fig-landscape canvas, #fig-apart canvas { height: 21rem; }
+  #fig-memory canvas, #fig-springs canvas, #fig-growing canvas { height: 25rem; }
+  .controls { gap: 0 20px; }
+  .range { flex: 1 0 100%; }
+  .range > span { flex: 0 0 7.4rem; }
+  .range input { flex: 1; width: auto; min-width: 0; }
+  .range output { min-width: 4.6em; text-align: right; }
+  .with-chart { display: none; }
+  .switches { grid-template-columns: 1fr; }
+  .facts { gap: 4px 22px; }
+  .plates { grid-template-columns: repeat(2, 1fr); gap: 1.1rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media print { .controls, .facts, .running-head { display: none; } }

@@ -1,0 +1,35 @@
+/* The benchmark: a table laid over the lower part of the plate, with the scene that is being measured above it. */
+.bench { position: fixed; left: 50%; bottom: var(--edge); translate: -50% 0; width: min(1120px, 100% - 2 * var(--edge)); max-height: calc(100% - 2 * var(--edge)); display: flex; flex-direction: column; padding: 12px 22px 14px; pointer-events: auto; }
+.bench-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 20px; }
+.bench-head h1 { font: 700 1.5rem / 1.25 var(--serif); }
+.bench-head p { flex: 1; color: var(--ink-2); }
+.bench-head a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.bench-head a:hover { color: var(--accent); }
+.bench-scroll { flex: 1 1 auto; min-height: 90px; margin-top: 8px; overflow: auto; scrollbar-width: thin; }
+.bench table { width: 100%; border-collapse: collapse; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+.bench th, .bench td { padding: 3px 0 3px 14px; text-align: right; font-weight: 400; white-space: nowrap; }
+.bench th:first-child { padding-left: 0; text-align: left; }
+.bench thead th { padding-bottom: 2px; color: var(--ink-2); font-size: var(--t-small); vertical-align: bottom; }
+.bench thead tr:last-child th { padding-left: 14px; text-align: right; }
+.bench thead tr:first-child th[colspan] { padding-left: 0; text-align: center; background: linear-gradient(var(--rule-strong) 0 0) calc(100% + 0px) 100% / calc(100% - 14px) 1px no-repeat; }
+.bench thead tr:last-child th, .bench thead th[rowspan] { border-bottom: 1px solid var(--ink); }
+.bench thead th:last-child[rowspan] { width: 84px; white-space: normal; line-height: 1.2; }
+.bench tbody th { font-family: var(--serif); font-size: 1rem; }
+.bench td.is-better { font-weight: 700; }
+.bench td.bench-skipped, .bench-running td { color: var(--ink-2); text-align: left; font: italic 400 1rem / 1.4 var(--serif); }
+.bench-progress { height: 2px; margin-top: -2px; background: linear-gradient(var(--accent) 0 0) 0 0 / calc(100% * var(--at)) 100% no-repeat; transition: background-size 0.4s; }
+.bench-progress[aria-valuenow='100'] { visibility: hidden; }
+.bench-foot { display: flex; align-items: flex-end; gap: 28px; margin-top: 9px; }
+.bench-foot p { flex: 1; color: var(--ink-2); font: 400 1rem / 1.38 var(--serif); text-wrap: pretty; }
+.bench-foot b { color: var(--accent); font-weight: 400; }
+.bench-foot .button { flex: none; }
+@media (max-width: 720px) {
+  .bench { left: 0; right: 0; bottom: 0; translate: none; width: auto; max-height: 80%; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-inline: 0; border-bottom: 0; }
+  .bench-head p { flex: 1 0 100%; order: 1; }
+  .bench-head a { margin-left: auto; }
+  .bench-foot { flex-direction: column; align-items: stretch; gap: 10px; }
+}
+@media (max-width: 720px) {
+  .bench-head h1 { flex: 1; }
+  .bench-head p { order: 1; flex: 1 0 100%; }
+}

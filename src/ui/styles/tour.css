@@ -1,0 +1,43 @@
+/* The guided tour. Its caption stands on the page itself, below the picture; what of the scene reaches down there fades into the paper. */
+
+.plate > .tour {
+  position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 30px max(20px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); pointer-events: none;
+  background: linear-gradient(to top, var(--page) 62%, color-mix(in srgb, var(--page) 78%, transparent) 82%, transparent);
+}
+/* Three lines have their room from the start, so that neither the picture nor the buttons move with the length of a sentence. */
+.tour-text { display: grid; align-items: end; width: min(640px, 100%); min-height: 5.1rem; }
+.tour-text p { font: 400 1.25rem / 1.36 var(--serif); text-align: center; text-wrap: balance; animation: tour-say 0.7s ease-out; }
+.tour-text b { font-weight: 700; }
+@keyframes tour-say { from { opacity: 0; } }
+
+.tour-controls { display: flex; align-items: center; pointer-events: auto; }
+.tour-controls .icon-button { min-width: 40px; min-height: 40px; color: var(--ink-2); }
+.tour-controls .icon-button:hover { color: var(--ink); }
+.tour-place { display: flex; gap: 5px; margin: 0 12px; }
+.tour-place i { width: 18px; height: 2px; background: var(--rule-strong); }
+.tour-place .is-past { background: var(--ink-2); }
+.tour-place .is-now { height: 4px; margin: -1px 0; background: var(--accent); }
+
+
+/* The last picture of a scene, over the first ones of the next. */
+.farewell { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.farewell.is-done { opacity: 0; transition: opacity 0.9s ease-in-out; }
+
+@media (max-width: 720px), (max-height: 520px) {
+  .tour-text { min-height: 6.6rem; }
+  .tour-text p { font-size: 1.0625rem; line-height: 1.34; }
+  .tour-controls .icon-button { min-width: 48px; min-height: 48px; }
+  .tour-place { margin: 0 8px; }
+  .tour-place i { width: 14px; }
+}
+/* A phone on its side: beside each other, in as few lines as possible. */
+@media (max-height: 520px) and (min-width: 560px) {
+  .plate > .tour { flex-direction: row; justify-content: center; align-items: center; gap: 16px; padding-top: 22px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+  .tour-text { min-height: 4.4rem; align-items: center; }
+  .tour-text p { font-size: 1rem; text-align: left; }
+}
+/* The pad and the button of a scene that is steered stay within reach. */
+@media (max-width: 720px) and (min-height: 521px) {
+  .plate:has(.drive) + .notice:has(.tour-slip) { bottom: calc(var(--dock) + 164px); }
+}
