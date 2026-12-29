@@ -25,16 +25,16 @@ const SPINE: readonly Point[] = [[-100, 38], [-56, 53], [0, 60], [56, 53], [100,
 
 /** Metres per unit for the first animal and for its young. */
 const GROWN = 0.02;
-const YOUNG = 0.011;
+const YOUNG = 0.013;
 /** Where they start, m. All get the same orders, so the distances between them stay as they are. */
-const PLACES: readonly (readonly [number, number])[] = [[0, 0], [-1.2, 4], [-2.9, -3.9], [-4.6, 1.8], [2.6, 6.4], [-5.8, -2]];
+const PLACES: readonly (readonly [number, number])[] = [[0, 0], [-1.2, 4.2], [-3.2, -4], [-4.9, 1.9], [2.8, 6.8], [-6.2, -2.2]];
 const SAILS: readonly Pigment[] = ['vermilion', 'ochre', 'teal', 'cerulean', 'rose', 'moss'];
 
 /** Speed of the first animal's cranks at an easy walk, rad/s, and how fast it may change, rad/s per second. */
 const WALK = 2.4;
 const RAMP = 4;
 /** Difference between a crank and that walk at full lock, rad/s. */
-const LOCK = 1.7;
+const LOCK = 1.5;
 /** Until someone takes the helm the herd strolls in a circle, so that it comes back to what lies about. */
 const STROLL = 0.6;
 /** Radius of that circle as measured, m. */
@@ -183,7 +183,7 @@ function flotsam(b: SceneBuilder, rng: Rng): void {
   for (let i = 0; i < 10; i++) {
     const [x, , z] = spot(0.35 + 0.55 * i, 0.6 + 0.55 * i, 1.2);
     if (i % 2 === 0) b.sphere(0.24, { at: [x, 0.3, z], mass: 0.6, friction: 0.6, material: balls[(i / 2) % balls.length]! });
-    else b.box([0.1, 0.1, 0.1], { at: [x, 0.16, z], density: 150, friction: 0.6, material: crates[(i >> 1) % crates.length]! });
+    else b.box([0.08, 0.08, 0.08], { at: [x, 0.12, z], density: 200, friction: 0.6, material: crates[(i >> 1) % crates.length]! });
   }
 }
 
@@ -214,7 +214,7 @@ export const walker: SceneDef = {
     b.script((rt) => {
       const { x, y } = rt.input;
       drive.steered ||= x !== 0 || y !== 0;
-      const pace = WALK * (y > 0 ? 1 + 0.6 * y : 1 + 1.7 * y);
+      const pace = WALK * (y > 0 ? 1 + 0.4 * y : 1 + 1.7 * y);
       const turn = drive.steered ? x : STROLL;
       const step = RAMP * DEFAULT_PARAMS.dt;
       for (const half of [0, 1]) {
