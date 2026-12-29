@@ -247,7 +247,7 @@ export class LabController {
   /** Rough widths of the sub-captions: the serif label with its "(a) ", and the note, which leaves room for the longest number. */
   private widths(): number[] {
     const { quote } = this.figure.def, { detail } = this, note = quote && detail !== 'letter' ? 6.8 * (detail === 'full' ? quote.noun.length + (quote.stat === 'max' ? 13 : 8) : 8) : 0;
-    return this.model.variants.map((v) => Math.max(26 + (detail === 'full' ? 6.8 * v.label.length : detail === 'short' ? 7.4 * v.short.length : 0), note));
+    return this.model.variants.map((v) => Math.max(26 + (detail === 'full' ? 6.8 * v.label.length : detail === 'short' ? 4 + 8 * v.short.length : 0), note));
   }
 
   /** Lines over which the sub-captions have to be spread so that neighbours on one line do not run into each other. */

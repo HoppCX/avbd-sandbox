@@ -6,8 +6,8 @@ import { RecordingButton } from './Colophon.tsx';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
 import { Icon } from './icons.tsx';
-import { figureLabel, formatCount } from './format.ts';
-import { narrow, sideways } from './media.ts';
+import { figureLabel, formatCount, touchHint } from './format.ts';
+import { coarsePointer, narrow, sideways } from './media.ts';
 import { loadNeighbour, neighbour } from './shortcuts.ts';
 
 /** Captions end with a full stop, whether or not the author of the scene typed one. */
@@ -72,7 +72,7 @@ export function Masthead(): JSX.Element {
 const CaptionText = ({ def }: { def: SceneDef }): JSX.Element => (
   <>
     <p class="caption-text">{def.caption}</p>
-    {def.hint && <p class="caption-hint">{def.hint}</p>}
+    {def.hint && <p class="caption-hint">{def.keys && coarsePointer.value ? touchHint(def.hint) : def.hint}</p>}
   </>
 );
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneDef } from '../../src/scene/types.ts';
-import { energyUnit, figureLabel, formatClock, formatLength, formatMs, formatValue, gpuTotals, lengthUnit, scaleBar, subLabel } from '../../src/ui/format.ts';
+import { energyUnit, figureLabel, formatClock, formatLength, formatMs, formatValue, gpuTotals, lengthUnit, scaleBar, subLabel, touchHint } from '../../src/ui/format.ts';
 
 describe('formatValue', () => {
   it.each([
@@ -52,4 +52,11 @@ describe('scaleBar', () => {
     expect(scaleBar(0, 110)).toBeNull();
     expect(scaleBar(Infinity, 110)).toBeNull();
   });
+});
+
+it('speaks of the pad and the button to who has no keys', () => {
+  expect(touchHint('Press Space to throw another.')).toBe('Press Act to throw another.');
+  expect(touchHint('Space looses a stone, A and D turn the engine, W and S throw farther.')).toBe('Act looses a stone, left and right turn the engine, up and down throw farther.');
+  expect(touchHint('Press Space, Space or Space. A and D steer.')).toBe('Press Act, Act or Act. Left and right steer.');
+  expect(touchHint('W and S drive, A and D steer.')).toBe('Up and down drive, left and right steer.');
 });

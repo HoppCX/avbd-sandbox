@@ -91,3 +91,11 @@ export function scaleBar(pixelsPerMetre: number, maxPixels: number): { pixels: n
   const [factor, unit] = metres >= 1000 ? [1e-3, 'km'] : metres >= 1 ? [1, 'm'] : metres >= 0.01 ? [100, 'cm'] : [1000, 'mm'];
   return { pixels: metres * pixelsPerMetre, label: `${formatValue(Number((metres * factor).toPrecision(3)))} ${unit}` };
 }
+
+/** A scene's hint for who steers it with the pad and the button of DrivePad.tsx: hints name the keys. */
+export const touchHint = (hint: string): string => hint
+  .replace(/\bSpace\b/g, 'Act')
+  .replace(/\b(W and S|A and D)\b/g, (keys: string, _: string, at: number, text: string) => {
+    const words = keys === 'W and S' ? 'up and down' : 'left and right';
+    return at === 0 || /[.!?] $/.test(text.slice(0, at)) ? words[0]!.toUpperCase() + words.slice(1) : words;
+  });
