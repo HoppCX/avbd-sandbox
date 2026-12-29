@@ -1,7 +1,10 @@
 // Cloth and soft-body skins, pulled straight from the buffers that skin.wgsl prepared.
 #import "render/common"
 
-struct SurfaceDraw { material: u32, doubleSided: u32, hasUv: u32, firstTriangle: u32 }
+struct SurfaceDraw {
+  material: u32, doubleSided: u32, hasUv: u32, firstTriangle: u32,
+  size: vec2f,             // metres of the whole sheet along u and v, or 0
+}
 struct DrawSlot { draw: u32, view: u32, _p0: u32, _p1: u32 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

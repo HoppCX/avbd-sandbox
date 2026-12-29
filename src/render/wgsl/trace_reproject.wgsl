@@ -30,8 +30,13 @@ struct Past { p: vec3f, n: vec3f, known: bool }
 
 /// Where the point p of a surface, with normal n, was in the previous frame.
 fn past(source: u32, p: vec3f, n: vec3f) -> Past {
-  let now = drawn[source];
-  let was = last[source];
+  let now = drawn[source & RECORD_MASK];
+  let was = last[source & RECORD_MASK];
+  if (pieceOf(source) != 0u) {
+    let k = pieceOf(source) - 1u;
+    let turned = cornerNormalOf(was, k);
+    return Past(p - cornerOf(now, k) + cornerOf(was, k), turned * select(-1.0, 1.0, dot(turned, n) >= 0.0), length(cornerOf(was, k)) > 0.0);
+  }
   let kind = kindOf(now);
   if (kind != kindOf(was) || kind == KIND_NONE) { return Past(p, n, false); }
   if (isTriangle(kind)) {
@@ -109,7 +114,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   var source = trace.empty;
   if (key >= KEY_TRIANGLE) {
-    source = trace.triangleBase + key - KEY_TRIANGLE;
+    source = (trace.triangleBase + (key & RECORD_MASK)) | (pieceOf(key) << PIECE_SHIFT);
     key = KEY_TRIANGLE;
   } else if (key >= KEY_INSTANCE) {
     source = key - KEY_INSTANCE;

@@ -4,11 +4,12 @@
 // move=1 advances the animation by 1/60 s in each of them.
 // Drag to orbit, wheel to zoom. `window.shoot()` returns the current frame as a data URL for tools/render-demo/shoot.mjs.
 
+import { compiled } from '../../src/gpu/compile.ts';
 import { acquireDevice } from '../../src/gpu/device.ts';
 import { THEMES } from '../../src/render/index.ts';
 import { Renderer } from '../../src/render/renderer.ts';
 import { DEFAULT_VIEW, type CameraState, type ColorMode, type FrameInput, type Lighting, type ThemeName } from '../../src/render/types.ts';
-import { motion, pile, shadows, studio } from './scenes.ts';
+import { fabrics, motion, pile, shadows, studio } from './scenes.ts';
 import { hex } from './synthetic.ts';
 
 declare global {
@@ -26,7 +27,7 @@ async function start(): Promise<void> {
   gpu.device.addEventListener('uncapturederror', (e) => { window.failed = e.error.message; console.error(e.error.message); });
   void gpu.device.lost.then((info) => { window.failed = `Device lost (${info.reason}): ${info.message}`; console.error(window.failed); });
   const name = text('scene', 'studio');
-  const demo = name === 'pile' ? pile(number('count', 100_000)) : name === 'shadows' ? shadows() : name === 'motion' ? motion() : studio();
+  const demo = name === 'pile' ? pile(number('count', 100_000)) : name === 'shadows' ? shadows() : name === 'motion' ? motion() : name === 'fabrics' ? fabrics() : studio();
   // Bare plaster shows light and nothing else.
   if (query.get('clay') === '1') demo.world.materials.forEach((_, i, all) => { all[i] = { color: hex('#d9d5cc'), roughness: 0.9 }; });
   const world = demo.world.build(gpu.device);
@@ -72,6 +73,8 @@ async function start(): Promise<void> {
       const now = query.get('move') === '1' ? time + i / 60 : time;
       if (demo.animate && query.has('move')) { demo.animate(now); world.updatePoses(); }
       draw(now, i > 0 && query.get('move') !== '1');
+      // What only this scene needs is compiled on the way.
+      if (renderer.missing > 0) await compiled(gpu.device);
       // The software rasteriser takes seconds per frame. Queueing hundreds would look like a hang to the browser.
       if (i % 4 === 3) await gpu.device.queue.onSubmittedWorkDone();
     }

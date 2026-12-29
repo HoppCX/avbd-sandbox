@@ -10,7 +10,7 @@
 
 import { bvhNodeCount, nextPow2, nextPow4 } from '../gpu/buffers.ts';
 import { compileNow } from '../gpu/compile.ts';
-import { bind, computeLayout, createKernel } from '../gpu/kernel.ts';
+import { bind, computeLayout, createKernel, kernel as pendingKernel, type Kernel } from '../gpu/kernel.ts';
 import { AABB_WORDS, PARAMS, PARAMS_WORDS, SPRING_WORDS } from '../gpu/layout.ts';
 import { RadixSort, type SortJob } from '../gpu/passes/sort.ts';
 import { wgsl } from '../gpu/shader.ts';
@@ -36,6 +36,7 @@ async function createKernels(device: GPUDevice) {
     place: computeLayout(device, 'trace place', ['uniform', 'uniform', 'read', 'rw', 'rw', 'read']),
     placeSurface: computeLayout(device, 'trace place surface', ['uniform', 'uniform', 'read', 'rw', 'rw', 'read', 'read']),
     sheet: computeLayout(device, 'trace sheet', ['uniform', 'read']),
+    tornSheet: computeLayout(device, 'trace torn sheet', ['uniform', 'read', 'read']),
     match: computeLayout(device, 'trace match', ['uniform', 'uniform', 'read', 'read', 'read', 'rw', 'rw', 'rw', 'rw']),
     extras: computeLayout(device, 'trace extras', ['uniform', 'uniform', 'read', 'read', 'read', 'rw', 'rw', 'rw']),
     build: computeLayout(device, 'trace build', ['uniform', 'uniform', 'rw', 'read', 'rw']),
@@ -123,7 +124,7 @@ interface Bound {
   /** Indexed by which of `drawn` is current. */
   place: GPUBindGroup[];
   placeSurface: GPUBindGroup[];
-  sheets: { group: GPUBindGroup; triangles: number }[];
+  sheets: { group: GPUBindGroup; triangles: number; torn: { group: GPUBindGroup; list: GPUBuffer } | null }[];
   match: GPUBindGroup;
   extras: GPUBindGroup;
   springBase: number;
@@ -148,6 +149,7 @@ export class TraceScene {
   private sortNow = false;
   private readonly staging: Staging[] = [];
   private pending: Staging | null = null;
+  private tornKernel: Kernel | null = null;
 
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly trace: GPUBuffer, private readonly kernels: Kernels,
@@ -198,11 +200,18 @@ export class TraceScene {
         owned.push(info);
         // KIND_SHEET and KIND_FACET of trace_drawn.wgsl.
         device.queue.writeBuffer(info, 0, new Uint32Array([s.firstTriangle, s.triangleCount, s.doubleSided ? 7 : 8, 0]));
-        return { group: bind(device, layouts.sheet, [info, s.alive]), triangles: s.triangleCount };
+        const torn = s.torn && { group: bind(device, layouts.tornSheet, [info, s.triangles, s.torn]), list: s.torn };
+        return { group: bind(device, layouts.sheet, [info, s.alive]), triangles: s.triangleCount, torn };
       }),
       match: bind(device, layouts.match, [frame, trace, world.visuals, bvh.colliders, bvh.leaves, heads, chain, main.order, claimed]),
       extras: bind(device, layouts.extras, [frame, trace, boxes, claimed, bounds, extra.order, keys, looseCount]),
     };
+  }
+
+  /** Writes the records of torn triangles. Compiled for the first world with cloth. */
+  get placePieces(): Kernel {
+    const { device, kernels: { layouts } } = this;
+    return (this.tornKernel ??= pendingKernel(device, { label: 'trace place pieces', code: renderWgsl('trace_place_pieces'), layouts: [layouts.placeSurface, layouts.tornSheet] }));
   }
 
   /** Settles the counts of the frame about to be recorded and writes them into the uniform block. */
@@ -239,6 +248,16 @@ export class TraceScene {
     for (const s of b.sheets) {
       pass.setBindGroup(1, s.group);
       run(k.placeSurface, b.placeSurface[this.current]!, s.triangles);
+    }
+    if (this.tornKernel?.compiled) {
+      pass.setPipeline(this.tornKernel.pipeline);
+      for (const { torn } of b.sheets) {
+        if (!torn) continue;
+        pass.setBindGroup(0, b.placeSurface[this.current]!);
+        pass.setBindGroup(1, torn.group);
+        // The third dispatch in the header of the list, see surfaces.ts.
+        pass.dispatchWorkgroupsIndirect(torn.list, 32);
+      }
     }
     run(k.insert, b.match, visuals);
     run(k.find, b.match, colliders);

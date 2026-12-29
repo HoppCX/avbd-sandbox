@@ -33,11 +33,15 @@ fn seenTriangle(r: Drawn, p: vec3f) -> Seen {
   return Seen(w.x * r.a + w.y * r.b + w.z * r.c, n * select(-1.0, 1.0, dot(n, facet) >= 0.0) / max(length(n), 1e-9), facet);
 }
 
-/// `p` is the point that the depth buffer gives. Source trace.empty is the ground.
+/// `p` is the point that the depth buffer gives. Source trace.empty is the ground. A piece of torn cloth is no more than a plane there.
 fn seenAt(source: u32, p: vec3f) -> Seen {
   let up = vec3f(0.0, 1.0, 0.0);
   if (source == trace.empty) { return Seen(vec3f(p.x, frame.ground.w, p.z), up, up); }
-  let r = drawn[source];
+  let r = drawn[source & RECORD_MASK];
+  if (pieceOf(source) != 0u) {
+    let n = cornerNormalOf(r, pieceOf(source) - 1u) * select(-1.0, 1.0, dot(cornerNormalOf(r, pieceOf(source) - 1u), frame.eye.xyz - p) >= 0.0);
+    return Seen(p, n, n);
+  }
   let kind = kindOf(r);
   if (isTriangle(kind)) { return seenTriangle(r, p); }
   let q = rotationOf(r);
