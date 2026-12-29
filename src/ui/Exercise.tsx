@@ -3,14 +3,16 @@ import { exerciseNumber, exercisesFor } from '../exercises/list.ts';
 import { scoreText } from '../exercises/score.ts';
 import { useUi } from './context.ts';
 
+/** What there is a limited number of, by the tool that uses it up. */
+const SUPPLY: Readonly<Record<string, readonly [string, string]>> = { throw: ['ball', 'balls'], cut: ['cut', 'cuts'], link: ['rope', 'ropes'] };
+
 /** The goal on one line, behind a mark that fills like a moon, and what has been used so far. */
 export function ExerciseLine(): JSX.Element | null {
   const now = useUi().state.exercise.value;
   if (!now) return null;
   const { info, fill, say, outcome, lost, rival } = now;
-  const rest = Object.values(now.left)[0];
-  const [, balls] = info.score.unit;
-  const notes = [outcome ? '' : say, rest !== undefined && info.score.of === 'moves' && !outcome ? `${rest} ${rest === 1 ? info.score.unit[0] : balls} left` : '', rival !== null ? `to beat: ${scoreText(info.score, rival)}` : ''].filter(Boolean);
+  const rest = Object.entries(now.left).map(([tool, n]) => `${n} ${(SUPPLY[tool] ?? ['move', 'moves'])[n === 1 ? 0 : 1]} left`);
+  const notes = [outcome ? '' : say, ...(outcome ? [] : rest), rival !== null ? `to beat: ${scoreText(info.score, rival)}` : ''].filter(Boolean);
   return (
     <div class={`goal${outcome ? ' is-solved' : lost ? ' is-lost' : ''}`}>
       <Moon fill={fill} />
