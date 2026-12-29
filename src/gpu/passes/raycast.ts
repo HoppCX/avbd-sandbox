@@ -14,6 +14,8 @@ export interface CastOptions {
   maxDistance?: number;
   /** A body to look through. */
   except?: number;
+  /** The body in whose frame the ray is given. */
+  from?: number;
   /** For hover queries that will be asked again next frame: resolves to null at once, instead of queueing, when the ring is full. */
   droppable?: boolean;
 }
@@ -63,11 +65,11 @@ export class Raycaster {
   cast(origin: Vec3, direction: Vec3, options: CastOptions = {}): Promise<PickHit | null> {
     const length = Math.hypot(...direction);
     if (this.destroyed || !(length > 0) || !Number.isFinite(length) || !origin.every(Number.isFinite)) return Promise.resolve(null);
-    const words = new Float32Array(8);
+    const words = new Float32Array(12);
     words.set(origin, 0);
     words[3] = Math.min(options.maxDistance ?? 1e6, 1e15);
     words.set(direction.map((x) => x / length), 4);
-    new Uint32Array(words.buffer)[7] = options.except ?? NONE;
+    new Uint32Array(words.buffer).set([options.except ?? NONE, options.from ?? NONE], 7);
     const slot = this.free.pop() ?? (this.slots.length < RING ? this.addSlot() : undefined);
     if (!slot && options.droppable) return Promise.resolve(null);
     return new Promise((resolve) => {
@@ -86,7 +88,7 @@ export class Raycaster {
   private addSlot(): Slot {
     const { device, buffers: b } = this;
     const { UNIFORM, STORAGE, COPY_DST, COPY_SRC, MAP_READ } = GPUBufferUsage;
-    const query = device.createBuffer({ label: 'raycast.query', size: 32, usage: UNIFORM | COPY_DST });
+    const query = device.createBuffer({ label: 'raycast.query', size: 48, usage: UNIFORM | COPY_DST });
     const answer = device.createBuffer({ label: 'raycast.answer', size: ANSWER_BYTES, usage: STORAGE | COPY_SRC });
     const staging = device.createBuffer({ label: 'raycast.staging', size: ANSWER_BYTES, usage: COPY_DST | MAP_READ });
     const group = bind(device, this.layout, [b.params, query, b.bvh, b.leaves, b.colliders, b.planes, b.poses, b.bodies, answer], 'raycast');

@@ -243,6 +243,7 @@ d2(R r)/dtheta2 = 1/2 (theta (theta . r) - r |theta|^2), which long tensioned ch
 ### Springs, ropes, rods
 
 C* = |pA - pB| - rest, n = d / |d|. `spring`: soft row, damping adds c/h n n^T to H and the matching force from x - x^t. `rod`: hard row.
+A winch (`setReelSpeed`) changes `rest` by speed h in every substep, after c0 has been measured, so that alpha forgives old errors and never the winch's own way.
 The damping force acts along n only. `rope`: hard row with lambda >= 0 (tension only; positive C means too long). Geometric stiffness lambda/|d| (I - n n^T) enters through its diagonal.
 
 ### Tetrahedra
@@ -297,7 +298,8 @@ manifold). 800 bricks with 2,400 welds reach 30 s; 6,000 blocks with 36,000 mani
 memory is full, and never before the device has confirmed them: a submit that touches an invalid buffer is dropped, the tick with it.
 
 Each tick also has a `Moment` on the CPU: its uniform, the solver parameters, a snapshot of the roster, and the *edits* since the tick before (spawns, cuts, blasts,
-velocities and motor speeds set by scripts) as functions that can be applied again.
+velocities and motor speeds set by scripts) as functions that can be applied again. How long every wound rope was is noted as
+a number, since a winch goes on turning between edits.
 
 `SimWorld.past.show(t)` unpacks two ticks into `posesPrev` and `posesCurr`, and the latter into the live buffers too, so that picking works. Nothing is lost by it.
 The next step or edit makes the moment on show the present (`GpuWorld.goBack`):
@@ -473,6 +475,14 @@ whole picture of its world would be (`tests/gpu/split.test.ts`). With one world 
 a comparison with `region` per pixel in five compute shaders. Traced lighting keeps a history of one world and is off meanwhile.
 
 The names of the two sides are text on the page. In films and stills `split-titles.ts` draws them into the picture.
+
+### Machines that visitors drive
+
+`SceneDef.keys` and `SceneDef.controls` say which of two sticks and a button a scene listens to, and what they do there (`Controls` in `src/scene/types.ts`).
+Scripts get `SceneRuntime.input` and turn it into motor speeds, winches (`setReelSpeed` on a rope or a rod, which holds a load without creeping: a motor at
+speed 0 gives way by a fraction of a millimetre per second) and magnets (`grip`: `src/app/grips.ts` sends a ray from the face of the magnet, in its own frame,
+and welds what it finds within reach). `src/app/chase.ts` keeps the camera behind a body followed with `follow(body, true)`; whoever turns the view has it for
+as long as the hand is on it and a few seconds longer. `tests/machines.ts` drives a scene on the CPU solver.
 
 ### Traced lighting
 

@@ -21,9 +21,11 @@ import { DESIGN_ASPECT, OrbitCamera, type Insets } from './camera.ts';
 import { CATALOG, FIRST_SCENE, findDef, isFigure } from './catalog.ts';
 import { measureInsets } from './clearance.ts';
 import { MOST_BODIES, offeredRival, type Rival } from './compare.ts';
+import { Chase } from './chase.ts';
 import { Director } from './director.ts';
 import { trim } from './framing.ts';
 import { Governor, type Setting } from './governor.ts';
+import { Grips } from './grips.ts';
 import { changed, decodeHash, encodeHash, snap } from './hash.ts';
 import { Clock } from './clock.ts';
 import { RewindHint, browserStore, hintText } from './hint.ts';
@@ -175,6 +177,9 @@ export class App {
   private plotted = 0;
   /** Last known position of the body the camera travels with. */
   private companion: Vec3 | null = null;
+  /** Tells the camera how the vehicle moves that it stays behind. */
+  private chase: Chase | null = null;
+  private grips: Grips | null = null;
   /** Moves the camera through a scene that has shots. */
   private director: Director | null = null;
   /** What the latest picture showed, and how many identical ones came before it. */
@@ -702,6 +707,9 @@ export class App {
     this.seenTick = 0;
     this.plotted = 0;
     this.companion = null;
+    const { follow, followTurns, bodies } = world.scene;
+    this.chase = followTurns && follow !== undefined ? new Chase(bodies[follow]!.rot) : null;
+    this.grips = new Grips(() => this.world);
     // Whoever has asked for less motion keeps the view of the whole.
     this.director = world.scene.shots && !reducedMotion.matches ? new Director(world.scene) : null;
     this.clock.reset(this.stage.leading);
@@ -887,9 +895,12 @@ export class App {
   }
 
   private runtime(world: SimWorld, dt: number): SceneRuntime {
+    const { grips, tickCount } = this;
     return {
       time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive, ...(world.watched && { watched: world.watched }),
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
+      setReelSpeed: (spring, speed) => world.setReelSpeed?.(spring, speed),
+      grip: (hold, holder, spec) => grips?.grip(hold, holder, spec, tickCount), release: (hold) => grips?.release(hold),
       spawn: (spec) => void world.spawn(spec), field: (event) => world.field(event),
     };
   }
@@ -916,6 +927,8 @@ export class App {
     this.camera.setInsets(this.insets());
     // While paused, or in a figure with captions, nothing should move by itself.
     this.camera.sways = state.playing.value && !this.stage.leading && !this.lab && !this.director && !reducedMotion.matches;
+    this.camera.sways = state.playing.value && !this.lab && !this.director && !this.chase && !reducedMotion.matches;
+    this.ride(dt);
     this.camera.update(dt);
     this.tools.update(dt);
     const drawing = this.sketch ?? this.fading;
@@ -949,6 +962,16 @@ export class App {
       this.fadeSketch();
     }
     return drawn;
+  }
+
+  /** Keeps the view behind the vehicle. */
+  private ride(dt: number): void {
+    const { chase, world } = this, body = world?.scene.follow;
+    if (!chase || !world || body === undefined) return;
+    const at = world.watched?.get(body);
+    if (at) chase.hear(world.stats.tick, at, reducedMotion.matches ? undefined : world.watchedTurns?.get(body), world.params.dt);
+    const { by, turn } = chase.update(dt, world.past?.at == null ? dt * Math.max(0, this.clock.pace) : 0);
+    this.camera.trail(by, turn, chase.pace > 0.3, dt);
   }
 
   private drawSketch(sketch: NonNullable<App['sketch']>): void {
@@ -1002,7 +1025,7 @@ export class App {
       this.seenTick = world.stats.tick;
       if (!travelling) this.referee.look(world, this.tools.held);
       const { follow } = world.scene, followed = follow === undefined ? undefined : world.watched?.get(follow);
-      if (followed) {
+      if (followed && !this.chase) {
         if (this.companion) this.camera.carry(v3.sub(followed, this.companion));
         this.companion = followed;
       }
@@ -1090,7 +1113,7 @@ export class App {
     if (!mark || !this.clock.undo(mark)) this.state.notice.value = { text: 'There is nothing to take back.', tone: 'info' };
     else {
       this.referee.undone(mark);
-      this.worlds.built();
+      this.built();
     }
   }
 

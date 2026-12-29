@@ -48,7 +48,7 @@ await withApp({ width: 640, height: 400, renderScale: 0.5 }, async (open) => {
       report = { failed: String(e) };
     }
     const problems = page.problems.splice(0);
-    const ok = report.finite && report.status === 'running' && report.bodies > 0 && report.errors.length === 0 && problems.length === 0;
+    const ok = report.finite && report.status === 'running' && (report.bodies > 0 || id === 'blank') && report.errors.length === 0 && problems.length === 0;
     console.log(`${ok ? 'ok ' : 'BAD'} ${id} (${((Date.now() - start) / 1000).toFixed(1)} s) ${JSON.stringify(report)}`);
     if (ok) continue;
     for (const p of new Set(problems)) console.log(`      ${p}`);

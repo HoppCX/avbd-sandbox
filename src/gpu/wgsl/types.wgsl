@@ -208,6 +208,8 @@ struct Spring {
   k: f32,
   c0: f32,
   load: f32,               // latest signed force, for display
+  reel: f32,               // m/s by which a rope or rod gets longer
+  _p0: f32, _p1: f32, _p2: f32,
 }
 
 struct Tet {

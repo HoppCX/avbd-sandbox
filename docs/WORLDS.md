@@ -59,7 +59,7 @@ one before. A `table` is a `count` and that many entries; what occurs more than 
 | springs | the same, then f32 rest length each |
 | soft bodies | table: f32 mu, lambda, damping; count of corners, column of their bodies, f32 x, y, z at rest each; count of tetrahedra, column of kinds, column of corners |
 | surfaces | count; each: u8 flags (1 two-sided, 2 can tear, 4 has a texture), count material, count triangles, column of corners, column of springs plus 1, f32 texture coordinates |
-| origin | count 0, or 1 and: text scene, count of options (text, f64), count ticks, column of bodies plus 1, column of joints plus 1, text notes |
+| origin | count 0, or 1 and: text scene, count of options (text, f64), count ticks, column of bodies plus 1, column of joints plus 1, text notes, and in version 2 a column of springs plus 1 |
 
 The state of a body: 1 turned, 2 moving, 4 spinning, and from bit 3 which component of its quaternion is the largest. That one is positive and left out,
 the others are in steps of sqrt(1/2) / 32767, or 0.00002 radians.
@@ -79,6 +79,9 @@ The tests alter bytes at random: the result is either refused or passes `validat
 Writing and reading go in slices of a few milliseconds, so a running simulation keeps its frames.
 
 ## Changing the format
+
+Version 2 adds one column at the very end, the springs that a script may wind up or pay out. It is written only for worlds with ropes or rods of a
+scene with a script; all others are still version 1.
 
 A file is never read by guessing. A change that old pages cannot read raises the version; `decodeWorld` then has to know both. New parameters go to the end of
 `PARAMETERS`.

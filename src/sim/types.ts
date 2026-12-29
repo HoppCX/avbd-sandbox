@@ -219,13 +219,15 @@ export interface SimWorld {
   readonly watched?: ReadonlyMap<number, Vec3>;
   /** GPU time of the latest measured tick in milliseconds, null or absent where it cannot be measured. */
   readonly tickMs?: number | null;
+  /** And how they were turned. */
+  readonly watchedTurns?: ReadonlyMap<number, Quat>;
   setParams(patch: Partial<SolverParams>): void;
   /** Time has to wait a moment, because something new in the world needs a kernel that is still being compiled. step() does nothing then. */
   readonly pending?: boolean;
   /** Records and submits one tick (params.substeps substeps). */
   step(): void;
-  /** `except`: a body to look through. */
-  pick(origin: Vec3, direction: Vec3, except?: number): Promise<PickHit | null>;
+  /** `except`: a body to look through. `from`: the ray is given in the frame of this body, wherever that is by now. */
+  pick(origin: Vec3, direction: Vec3, except?: number, from?: number): Promise<PickHit | null>;
   /** Soft spring between a point on a body and a world target. */
   /** Returns false if there is no such body now, or none that can be moved. */
   grab(body: number, local: Vec3, target: Vec3): boolean;
@@ -244,14 +246,20 @@ export interface SimWorld {
   cut(a: Vec3, b: Vec3, c: Vec3): void;
   /**
    * Joins two picked points; null for b anchors a to the world. Bodies stay where they are: a ball joint sits at the point on b, a hinge at the one on
-   * a and turns about the normal there. Returns the joint or spring index, -1 if full or pointless.
+   * a and turns about the normal there. A joint breaks above `strength`, N. Returns the joint or spring index, -1 if full or pointless.
    */
-  link(a: PickHit, b: PickHit | null, kind: LinkKind): number;
+  link(a: PickHit, b: PickHit | null, kind: LinkKind, strength?: number): number;
+  /** Takes a joint apart that link() has made. */
+  unlink?(joint: number): void;
+  /** Whether a joint still holds, as far as is known: what breaks in the world is heard of a few frames later. */
+  isLinked?(joint: number): boolean;
   /** What `collider` of a pick is. Null for planes and skins. Absent where bodies cannot be made. */
   part?(collider: number): Part | null;
   /** Puts a body somewhere else, and with it all that hangs on it as one rigid piece, at rest. Takes a few frames. Absent where bodies cannot be made. */
   move?(body: number, pos: Vec3, rot: Quat): Promise<void>;
   setMotorSpeed(joint: number, speed: number): void;
+  /** Lengthens a rope or a rod at this speed, m/s, or shortens it. */
+  setReelSpeed?(spring: number, speed: number): void;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
   /**
    * Who wants to know about impacts: the picture, which reads render.impacts, or the processor, which calls takeImpacts. The world looks for none until

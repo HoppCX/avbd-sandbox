@@ -71,7 +71,11 @@ export class TwinWorld implements SimWorld {
     if (++this.ticks % MEASURE_EVERY === 0) void this.drift.measure().then((metres) => { if (metres !== null) this.apart = metres; });
   }
 
-  pick(origin: Vec3, direction: Vec3, except?: number): Promise<PickHit | null> {
+  get watchedTurns(): ReadonlyMap<number, Quat> { return this.first.watchedTurns ?? new Map(); }
+
+  pick(origin: Vec3, direction: Vec3, except?: number, from?: number): Promise<PickHit | null> {
+    // Not the eye asks but a machine, and what it takes hold of it holds in both worlds.
+    if (from !== undefined) return this.first.pick(origin, direction, except, from);
     this.aim = this.sideOf(direction);
     return (this.aim === 0 ? this.first : this.second).pick(origin, direction, except);
   }
@@ -88,10 +92,13 @@ export class TwinWorld implements SimWorld {
   remove(body: number): void { this.both((w) => w.remove(body)); }
   field(event: FieldEvent): void { this.both((w) => w.field(event)); }
   cut(a: Vec3, b: Vec3, c: Vec3): void { this.both((w) => w.cut(a, b, c)); }
-  link(a: PickHit, b: PickHit | null, kind: LinkKind): number { return this.both((w) => w.link(a, b, kind)); }
+  link(a: PickHit, b: PickHit | null, kind: LinkKind, strength?: number): number { return this.both((w) => w.link(a, b, kind, strength)); }
+  unlink(joint: number): void { this.both((w) => w.unlink?.(joint)); }
+  isLinked(joint: number): boolean { return this.first.isLinked?.(joint) ?? false; }
   part(collider: number): Part | null { return this.first.part?.(collider) ?? null; }
   async move(body: number, pos: Vec3, rot: Quat): Promise<void> { await Promise.all([this.first.move?.(body, pos, rot), this.second.move?.(body, pos, rot)]); }
   setMotorSpeed(joint: number, speed: number): void { this.both((w) => w.setMotorSpeed(joint, speed)); }
+  setReelSpeed(spring: number, speed: number): void { this.both((w) => w.setReelSpeed?.(spring, speed)); }
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void { this.both((w) => w.setBodyVelocity(body, linVel, angVel)); }
   /** One hears the first world, and sees both. */
   watchImpacts(wanted: { picture: boolean; report: boolean }): void {

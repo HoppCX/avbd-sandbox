@@ -36,7 +36,7 @@ export const AABB_WORDS = 8;
 export const CONTACT_WORDS = 16;
 export const MANIFOLD_WORDS = 76;
 export const JOINT_WORDS = 56;
-export const SPRING_WORDS = 20;
+export const SPRING_WORDS = 24;
 export const TET_WORDS = 20;
 
 export const PARAMS = {
@@ -58,7 +58,7 @@ export const JOINT = {
 } as const;
 export const SPRING = {
   bodyA: 0, bodyB: 1, flags: 2, material: 3, rA: 4, rest: 7, rB: 8, stiffness: 11,
-  damping: 12, breakForce: 13, radius: 14, massScale: 15, lambda: 16, k: 17, c0: 18, load: 19,
+  damping: 12, breakForce: 13, radius: 14, massScale: 15, lambda: 16, k: 17, c0: 18, load: 19, reel: 20,
 } as const;
 export const TET = { v: 0, dm0: 4, volume: 7, dm1: 8, mu: 11, dm2: 12, lambda: 15, damping: 16, lam: 17, k: 18, c0: 19 } as const;
 

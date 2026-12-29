@@ -13,6 +13,9 @@ const MIN_PITCH = -0.6;
 /** Per second: how fast the view closes in on its goal while it is dragged and while it zooms, and how fast a flick dies down. */
 const FOLLOW = 22, FOLLOW_ZOOM = 10;
 const FLING_DECAY = 5;
+/** Behind a vehicle: seconds after the last touch until the view goes back there, and per second how fast. */
+const LEAVE_ALONE = 4;
+const RETURN = 1.1;
 /** Radians per pixel dragged. */
 const TURN_RATE = 0.0055;
 /** Seconds for the way home or to a closer look. */
@@ -66,6 +69,10 @@ export class OrbitCamera {
   private inset = { goal: { ...NOTHING }, now: { ...NOTHING } };
   /** How far the view has travelled with something since its scene was framed. */
   private carried: Vec3 = [0, 0, 0];
+  /** How far it has turned with it, or null while it does not travel behind anything. */
+  private turned: number | null = null;
+  /** Seconds since the person moved the view. */
+  private untouched = Infinity;
 
   /** Centres the view in what the panels leave free. */
   setInsets(insets: Partial<Insets>): void { this.inset.goal = { ...NOTHING, ...insets }; }
@@ -90,6 +97,8 @@ export class OrbitCamera {
     this.idle = 0;
     this.sway.amount = 0;
     this.carried = [0, 0, 0];
+    this.turned = null;
+    this.untouched = Infinity;
   }
 
   /**
@@ -126,6 +135,7 @@ export class OrbitCamera {
   /** Somebody moves the camera: it goes on from what is on the screen. */
   private take(): void {
     this.held = true;
+    this.untouched = 0;
     this.wake();
     if (!this.glide) return;
     this.glide = null;
@@ -151,12 +161,18 @@ export class OrbitCamera {
   /** The scene starts again where it began: whatever the view has followed is back there too. */
   private rewind(): void {
     const back = v3.scale(this.carried, -1);
-    for (const o of [this.home, this.goal, this.now, ...(this.glide ? [this.glide.from] : [])]) o.target = v3.add(o.target, back);
+    for (const o of [this.home, this.goal, this.now, ...(this.glide ? [this.glide.from] : [])]) {
+      o.target = v3.add(o.target, back);
+      o.yaw -= this.turned ?? 0;
+    }
     this.carried = [0, 0, 0];
+    this.turned = null;
   }
 
   /** Whether the person has left the opening view far enough to want help with finding the way back. */
   get strayed(): boolean {
+    // It finds its way back by itself.
+    if (this.turned !== null && this.untouched > LEAVE_ALONE) return false;
     const { goal, home } = this;
     const turned = Math.abs(goal.yaw - home.yaw) % (2 * Math.PI);
     return v3.distance(goal.target, home.target) > 0.15 * home.distance || Math.abs(Math.log(goal.distance / home.distance)) > 0.25
@@ -167,6 +183,7 @@ export class OrbitCamera {
   reset(): void {
     this.take();
     this.held = false;
+    this.untouched = Infinity;
     this.goal = copy(this.home);
     this.goal.yaw += Math.round((this.now.yaw - this.home.yaw) / (2 * Math.PI)) * 2 * Math.PI;
     this.stop();
@@ -174,11 +191,11 @@ export class OrbitCamera {
   }
 
   /** The current goal, for links that restore the view. They start the scene anew, so a ride does not count. */
-  describe(): CameraDesc { return { ...this.goal, target: v3.sub(this.goal.target, this.carried) }; }
+  describe(): CameraDesc { return { ...this.goal, target: v3.sub(this.goal.target, this.carried), yaw: this.goal.yaw - (this.turned ?? 0) }; }
 
   /** Goes to a described view without making it the scene's own. */
   jump(desc: CameraDesc): void {
-    this.held = true;
+    this.take();
     this.goal = { target: [...desc.target], distance: desc.distance, yaw: desc.yaw, pitch: desc.pitch };
     this.now = copy(this.goal);
     this.glide = null;
@@ -216,10 +233,17 @@ export class OrbitCamera {
 
   /** Scales the distance. The point under the cursor stays where it is on the screen: the ground there, or a point as far away as the target. */
   dolly(factor: number, x: number, y: number): void {
+    const { held, untouched } = this;
     this.take();
     this.follow = FOLLOW_ZOOM;
     const { target, distance } = this.goal;
     const next = Math.min(2000, Math.max(0.25, distance * factor));
+    if (this.turned !== null) {
+      // The vehicle stays in the middle, and the view behind it.
+      this.goal.distance = next;
+      Object.assign(this, { held, untouched });
+      return;
+    }
     const applied = next / distance;
     const { right, up, forward } = this.basis();
     const metres = (2 * Math.tan(this.fov / 2) * distance * this.stepBack()) / this.height;
@@ -256,6 +280,30 @@ export class OrbitCamera {
   carry(by: Vec3): void {
     for (const o of [this.home, this.goal, ...(this.glide ? [this.glide.from] : [])]) o.target = v3.add(o.target, by);
     this.carried = v3.add(this.carried, by);
+  }
+
+  /**
+   * Travels and turns with a vehicle for a frame. Whoever turns the view has it, and rides along looking that way. Once the vehicle goes on and
+   * the hand has been off for a while, the view swings back behind it, at the distance that was chosen.
+   */
+  trail(by: Vec3, turn: number, moving: boolean, dt: number): void {
+    const { goal, home, now, glide } = this, others = glide ? [glide.from] : [];
+    for (const o of [home, goal, now, ...others]) o.target = v3.add(o.target, by);
+    this.carried = v3.add(this.carried, by);
+    this.turned = (this.turned ?? 0) + turn;
+    home.yaw += turn;
+    if (moving || this.untouched < LEAVE_ALONE) this.untouched += dt;
+    if (!this.held) {
+      for (const o of [goal, now, ...others]) o.yaw += turn;
+    }
+    if (this.untouched < LEAVE_ALONE) return;
+    const soft = Math.min(1, this.untouched - LEAVE_ALONE), t = this.held ? soft * (1 - Math.exp(-RETURN * dt)) : 0;
+    if (t === 0) return;
+    const away = goal.yaw - home.yaw, short = Math.atan2(Math.sin(away), Math.cos(away));
+    goal.yaw -= short * t;
+    goal.pitch += (home.pitch - goal.pitch) * t;
+    goal.target = v3.lerp(goal.target, home.target, t);
+    if (Math.abs(short) + Math.abs(home.pitch - goal.pitch) + v3.distance(goal.target, home.target) / home.distance < 0.02) this.held = false;
   }
 
   /** Shows what the scene wants to be seen. Once somebody has taken the camera, only the way home leads there. */

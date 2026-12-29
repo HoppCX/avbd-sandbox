@@ -1,7 +1,8 @@
 // One picking ray against the tree and the planes.
 #import "raycast"
 
-struct Query { o: vec3f, tMax: f32, d: vec3f, except: u32 }   // except: a body to look through
+/// except: a body to look through. frame: the body in whose frame the ray is given, or NONE.
+struct Query { o: vec3f, tMax: f32, d: vec3f, except: u32, frame: u32 }
 struct Answer {
   point: vec3f,
   t: f32,
@@ -34,11 +35,17 @@ fn rayPose(body: u32) -> Pose { return poses[body]; }
 
 @compute @workgroup_size(1)
 fn main() {
-  var hit = traceClosest(Ray(query.o, 0.0, query.d, query.tMax), params.bvhLeafCount);
+  var o = query.o;
+  var d = query.d;
+  if (query.frame != NONE) {
+    o = poses[query.frame].p.xyz + qrot(poses[query.frame].q, o);
+    d = qrot(poses[query.frame].q, d);
+  }
+  var hit = traceClosest(Ray(o, 0.0, d, query.tMax), params.bvhLeafCount);
   var body = NONE;
   if (hit.collider != NONE) { body = colliders[hit.collider].body; }
   for (var i = 0u; i < params.planeCount; i++) {
-    let r = rayShape(query.o, query.d, planes[i], poses[planes[i].body]);
+    let r = rayShape(o, d, planes[i], poses[planes[i].body]);
     if (r.w >= 0.0 && r.w <= hit.t) {
       hit = RayHit(r.xyz, r.w, PLANE_BIT | i);
       body = planes[i].body;
@@ -46,7 +53,7 @@ fn main() {
   }
   answer.collider = hit.collider;
   if (hit.collider == NONE) { return; }
-  let point = query.o + hit.t * query.d;
+  let point = o + hit.t * d;
   answer.point = point;
   answer.t = hit.t;
   answer.normal = hit.n;

@@ -21,7 +21,7 @@ const UP: Vec3 = [0, 1, 0];
 const ALONG_Z: Quat = quat.fromAxisAngle([1, 0, 0], Math.PI / 2);
 const aboutZ = (angle: number): Quat => quat.fromAxisAngle([0, 0, 1], angle);
 
-/** Fixed parts share a few quiet materials. What moves is painted in the order of its turn, from blue through green and yellow to red. */
+/** Fixed parts share a few quiet materials. What moves is painted in the order of its turn, from blue through green and yellow to red and violet. */
 export function palette(b: SceneBuilder) {
   return {
     plinth: paint(b, [0.8, 0.71, 0.56], { roughness: 0.85, pattern: 1 }),
@@ -376,7 +376,7 @@ const TREBUCHET = { pivot: 2.45, long: 2.95, short: 0.95, hang: 0.5, weight: 390
  * The jelly lands on a tread. It turns a shaft that runs to the back lane, where a hook has held down the arm of a trebuchet. The
  * pull of the arm goes through the axis of the shaft, so however heavy the counterweight is, a light push frees it.
  */
-export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: number } {
+export function trebuchet(b: SceneBuilder, p: Palette): { stone: number } {
   const world = b.anchorBody();
   const { pivot, long, short, hang, weight: heavy, beam: timber, stone: load, release } = TREBUCHET;
   const beside = 0.17, peg = 0.03, arm = 0.34;
@@ -432,7 +432,7 @@ export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: n
     }
   }
   b.visual(world, { type: 'cylinder', radius: 0.05, halfLength: 0.56 }, { pos: axle, rot: ALONG_Z, material: p.brass });
-  return { hook, stone };
+  return { stone };
 }
 
 // -------------------------------------------------------------------------------------------------------------------------- 7. tower
@@ -440,7 +440,7 @@ export function trebuchet(b: SceneBuilder, p: Palette): { hook: number; stone: n
 const TOWER = { x: -2.5, z: BACK - 0.1, storeys: 3, storey: 1.15, half: [0.66, 0.46] as const };
 const CRATE = { levels: 6, slat: 0.05, pitch: 0.15 };
 
-/** A crate full of balls on legs so slender that a good blow topples them. Its slats are welded to the corner posts just firmly enough to hold the balls in. */
+/** A crate full of balls on legs so slender that a good blow topples them. The welds of its slats hold the balls, but not the stone. */
 export function tower(b: SceneBuilder, p: Palette, count: number): { post: number } {
   const { x, z, storeys, storey, half: [hx, hz] } = TOWER;
   const skin = 0.0005;
@@ -487,7 +487,8 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { post: numbe
   // The same volume whatever the number, so that more balls are smaller ones.
   const radius = Math.min(0.085, 0.068 * Math.cbrt(240 / count));
   const cell = 2 * radius + 0.004;
-  const inner = [hx - 0.032, hz - 0.032] as const; // clear of the corner posts
+  // Clear of the corner posts.
+  const inner = [hx - 0.032, hz - 0.032] as const;
   const nx = Math.floor((2 * inner[0]) / cell), nz = Math.floor((2 * inner[1]) / cell);
   const sweep = paints(b, ['cerulean', 'verdigris', 'sage', 'ochre', 'vermilion', 'rose', 'plum'], { roughness: 0.3 });
   for (let n = 0; n < count; n++) {

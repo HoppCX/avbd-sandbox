@@ -212,6 +212,43 @@ export interface ShotDesc {
   follow?: number;
 }
 
+/** What one direction of a stick does: a name, and what happens at its -1 (left, down) and +1 (right, up). */
+export interface Lever {
+  label: string;
+  ends: readonly [string, string];
+}
+
+/**
+ * What a visitor does to a machine, in the words shown beside the controls. Two sticks and a button are all there is: W A S D, the left stick of a
+ * gamepad and the left pad on the glass are SceneRuntime.input.x and y; the arrow keys, the right stick and the right pad are input.right; Space, the
+ * lowest button of a gamepad and the round button on the glass are input.action. SceneDef.keys says which of them the scene listens to.
+ */
+export interface Controls {
+  left?: { x?: Lever; y?: Lever };
+  right?: { x?: Lever; y?: Lever };
+  action?: string;
+  /** The stick whose y the two triggers of a gamepad move as well. */
+  triggers?: 'left' | 'right';
+}
+
+/** What a magnet or a claw holds. Lives in SceneBuilder.memory, so that it goes back in time with the world. The runtime fills it in. */
+export interface Hold {
+  /** The body it holds, or -1. */
+  body: number;
+  /** The weld between the two, or -1. */
+  joint: number;
+}
+
+export interface GripSpec {
+  /** Middle and direction of the gripping face, in the frame of the holder's body (SceneBuilder.anchorFor). */
+  at: Vec3;
+  direction: Vec3;
+  /** How far from the face it still catches something, metres. */
+  reach: number;
+  /** The weld gives way above this force, N. */
+  strength: number;
+}
+
 /** Runtime handle passed to scripted scenes. Implemented by the app over whichever world is running. */
 export interface SceneRuntime {
   /** Both can jump back when the visitor rewinds. A script that keeps notes of its own has to notice. */
@@ -219,13 +256,19 @@ export interface SceneRuntime {
   readonly tick: number;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
   setMotorSpeed(joint: number, speed: number): void;
+  /** Pays a rope out, or a rod, at so many m/s; negative speeds haul it in. It holds its length at 0. Like a motor, it goes on until told otherwise. */
+  setReelSpeed?(spring: number, speed: number): void;
+  /** Welds the first dynamic body before the face of `holder` to it, as soon as one is within reach; to be called every tick while the magnet is on. */
+  grip?(hold: Hold, holder: number, spec: GripSpec): void;
+  /** Lets go of it. */
+  release?(hold: Hold): void;
   spawn(spec: SpawnSpec): void;
   /** One-off velocity change to everything in a sphere. Calling it every tick with strength = a dt gives a steady wind. */
   field(event: FieldEvent): void;
   /** Where the bodies that the camera follows or waits for were a few ticks ago (SimWorld.watched). Empty until that is known. */
   readonly watched?: ReadonlyMap<number, Vec3>;
-  /** -1..1 values from WASD / arrows / on-screen pad. */
-  readonly input: { x: number; y: number; action: boolean };
+  /** -1..1 values from W A S D, the left stick of a gamepad or the pad on the screen; `right` from the arrow keys, the right stick or the second pad. */
+  readonly input: { x: number; y: number; action: boolean; right?: { readonly x: number; readonly y: number } };
 }
 
 export interface SpawnSpec {
@@ -253,6 +296,8 @@ export interface SceneDesc {
   camera: CameraDesc;
   /** A body the camera travels with, for scenes with a vehicle. */
   follow?: number;
+  /** The camera also turns with that body, and so stays behind a vehicle. */
+  followTurns?: boolean;
   /** What the camera shows by itself, in the order of the story, until somebody takes it over. Before the first cue it is `camera`. */
   shots?: ShotDesc[];
   /** Bodies whose positions somebody on the processor wants to know, a few ticks late. With those of the camera at most 32. */
@@ -296,8 +341,10 @@ export interface SceneDef {
   caption: string;
   /** What to try with the mouse / keys. */
   hint?: string;
-  /** Keys the scene's script reads through SceneRuntime.input: 'w', 'a', 's', 'd' to steer, ' ' for its action. */
+  /** Keys the scene's script reads through SceneRuntime.input: 'w', 'a', 's', 'd' to steer, 'arrowup' and so on for input.right, ' ' for its action. */
   keys?: readonly string[];
+  /** Names for what these keys do. Shown while the scene is up. */
+  controls?: Controls;
   options?: SceneOption[];
   /** Opens with time standing still. */
   still?: boolean;

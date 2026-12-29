@@ -103,6 +103,9 @@ fn attachSpring() {
   springs[edit.index].rest = max(distance(anchor(s.bodyA, s.rA), anchor(s.bodyB, s.rB)), 0.02);
 }
 
+@compute @workgroup_size(1)
+fn untieJoint() { breakJoint(edit.index); }
+
 /// The mean force follows slowly. A link that has more to hold from now on expects that load at once.
 fn expected(meanForce: f32, before: f32, now: f32) -> f32 { return select(meanForce, max(meanForce, REF_ACCELERATION * now), now > before); }
 

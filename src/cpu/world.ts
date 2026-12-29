@@ -1,5 +1,7 @@
 import type { AngularMode, JointDesc, Quat, SceneDesc, SolverParams, SpringDesc, TetDesc, Vec3 } from '../scene/types.ts';
 import { determinant, fromColumns, inverse } from '../math/mat3.ts';
+import * as quat from '../math/quat.ts';
+import * as v3 from '../math/vec.ts';
 import { length, sub } from '../math/vec.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { DEFAULT_PARAMS, NUMERICS } from '../sim/defaults.ts';
@@ -75,6 +77,9 @@ class JointState {
 
 interface SpringState {
   readonly desc: SpringDesc;
+  /** Present rest length, and the speed at which a winch changes it, m/s. */
+  rest: number;
+  reel: number;
   readonly a: number;
   readonly b: number;
   broken: boolean;
@@ -170,9 +175,10 @@ export class CpuWorld {
   time = 0;
   tick = 0;
 
+  private readonly precision: Precision;
   private readonly colored: boolean;
   private readonly stiffnessUnit: number | null;
-  private readonly joints: JointState[];
+  private joints: JointState[];
   private readonly springs: SpringState[];
   private readonly tets: TetState[];
   /** Bodies the solver moves, in visiting order. */
@@ -181,9 +187,9 @@ export class CpuWorld {
   private readonly color: Int32Array;
   private colorTotal = 1;
 
-  // CSR adjacency: joints, springs and tets never change; contacts are rebuilt every substep.
-  private readonly fixedStart: Int32Array;
-  private readonly fixedItems: Int32Array;
+  // CSR adjacency: joints, springs and tets change only with weld(); contacts are rebuilt every substep.
+  private fixedStart!: Int32Array;
+  private fixedItems!: Int32Array;
   private readonly touchStart: Int32Array;
   private touchItems = new Int32Array(64);
 
@@ -241,6 +247,7 @@ export class CpuWorld {
     this.scene = scene;
     this.params = { ...DEFAULT_PARAMS, ...scene.params, ...params };
     const precision = options.precision ?? 'f64';
+    this.precision = precision;
     this.colored = options.order === 'color';
     this.stiffnessUnit = options.stiffnessUnit ?? null;
     this.bodies = new Bodies(scene, precision);
@@ -259,7 +266,7 @@ export class CpuWorld {
       return new JointState(j, this.bodies, precision);
     });
     this.springs = scene.springs.map((desc) => ({
-      desc, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0, overloaded: false,
+      desc, rest: desc.rest, reel: 0, a: desc.bodyA, b: desc.bodyB, broken: false, massScale: 0, mass: 0, meanForce: 0, lambda: 0, k: 0, c0: 0, err: 0, overloaded: false,
     }));
     this.tets = [];
     for (const t of scene.tets) {
@@ -275,8 +282,14 @@ export class CpuWorld {
     this.priority = Int32Array.from(solved.sort((p, q) => hash(p) - hash(q)));
     this.color = new Int32Array(n).fill(-1);
 
-    this.fixedStart = new Int32Array(n + 1);
     this.touchStart = new Int32Array(n + 1);
+    this.connect();
+  }
+
+  /** Lists the links of every body. */
+  private connect(): void {
+    const n = this.bodies.count;
+    this.fixedStart = new Int32Array(n + 1);
     const link = (visit: (body: number, item: number) => void): void => {
       this.joints.forEach((j, i) => {
         visit(j.a, i * TAG + ADJ_JOINT);
@@ -309,6 +322,36 @@ export class CpuWorld {
 
   setMotorSpeed(joint: number, speed: number): void {
     this.joints[joint].motorSpeed = speed;
+  }
+
+  /** Lengthens a rope or a rod at this speed, m/s. */
+  setReelSpeed(spring: number, speed: number): void {
+    this.springs[spring].reel = speed;
+  }
+
+  /** Fastens two bodies to each other as they are now. Returns the joint, which isJointBroken() and unweld() know. */
+  weld(a: number, b: number, at: Vec3, breakForce = Infinity): number {
+    const { x, q } = this.bodies;
+    const local = (body: number): { anchor: Vec3; frame: Quat } => {
+      const turn = [...q.subarray(4 * body, 4 * body + 4)] as Quat, pos = [...x.subarray(3 * body, 3 * body + 3)] as Vec3;
+      return { anchor: quat.rotateInv(turn, v3.sub(at, pos)), frame: quat.conj(turn) };
+    };
+    const A = local(a), B = local(b);
+    this.joints.push(new JointState({
+      bodyA: a, bodyB: b, anchorA: A.anchor, anchorB: B.anchor, frameA: A.frame, frameB: B.frame, linear: [true, true, true], angular: { type: 'fixed' },
+      linearStiffness: Infinity, angularStiffness: Infinity, breakForce, breakTorque: Infinity, collide: true,
+    }, this.bodies, this.precision));
+    this.weigh();
+    this.connect();
+    return this.joints.length - 1;
+  }
+
+  unweld(joint: number): void {
+    const j = this.joints[joint];
+    j.broken = true;
+    j.lambda.fill(0);
+    j.err.fill(0);
+    this.weigh();
   }
 
   /**
@@ -609,7 +652,9 @@ export class CpuWorld {
     for (const s of this.springs) {
       if (s.broken) continue;
       s.massScale = 1 / ((invMass[s.a] + invMass[s.b]) * h * h);
+      // The error so far, before a winch moves on: what it pulls in from now on has to come at once, like the turn of a motor.
       s.c0 = this.evalSpring(s);
+      s.rest = Math.max(0, s.rest + s.reel * h);
       if (s.desc.mode === 'spring') s.k = this.warmSoft(s.k, this.stiffnessUnit ?? s.massScale, s.desc.stiffness);
       else {
         s.meanForce += (Math.abs(s.lambda) - s.meanForce) * settle;
@@ -1264,7 +1309,7 @@ export class CpuWorld {
       if (s.broken) continue;
       this.springForce(s);
       const { pull } = this;
-      s.err = this.springLength - s.desc.rest;
+      s.err = this.springLength - s.rest;
       if (avbd && !update) continue;
       s.lambda = pull.force;
       s.overloaded = pull.over > 1;
@@ -1477,7 +1522,7 @@ export class CpuWorld {
     n[0] = dx * inv;
     n[1] = dy * inv;
     n[2] = dz * inv;
-    return length - desc.rest;
+    return length - s.rest;
   }
 
   /** Deformation gradient, its cofactor matrix (row-major) and det F. */

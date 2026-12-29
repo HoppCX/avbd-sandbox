@@ -58,7 +58,7 @@ export async function takeSnapshot(
   const springs = springList.map((s, i): SpringDesc | null => {
     const o = at[3]! + i * SPRING_WORDS;
     if (w[o + SPRING.flags]! & SF.BROKEN) return null;
-    return i < scene.springs.length ? s : { ...s, rest: f[o + SPRING.rest]! };
+    return i < scene.springs.length && Math.fround(s.rest) === f[o + SPRING.rest] ? s : { ...s, rest: f[o + SPRING.rest]! };
   });
   return {
     ...taken, joints, springs, poses: f.subarray(0, at[1]), velocities: f.subarray(at[1], at[2]), tets: scene.tets, surfaces: scene.surfaces,

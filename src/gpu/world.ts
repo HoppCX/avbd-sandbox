@@ -11,10 +11,10 @@ import { growCapacities, nextPow4, planCapacities, type Capacities } from './buf
 import { areCompiled, compileNow } from './compile.ts';
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
-import { History, type Edit, type Moment } from './history.ts';
+import { History, type Edit, type Moment, type Reel } from './history.ts';
 import { readBuffer, type Kernel } from './kernel.ts';
 import {
-  BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING_WORDS, VELOCITY_WORDS, Words,
+  BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING, SPRING_WORDS, VELOCITY_WORDS, Words,
   adoptParams, bodyFlags, boundingRadius, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
 } from './layout.ts';
 import { HoldProbe } from './passes/hold.ts';
@@ -66,6 +66,7 @@ export class GpuWorld implements SimWorld {
   readonly scene: SceneDesc;
   readonly render: RenderWorld;
   watched: ReadonlyMap<number, Vec3> = new Map();
+  watchedTurns: ReadonlyMap<number, Quat> = new Map();
   held: Held | null = null;
   private readonly device: GPUDevice;
   /** Bodies the camera wants to know about. */
@@ -88,6 +89,8 @@ export class GpuWorld implements SimWorld {
   private readonly roster: Roster;
   private readonly history: History;
   private readonly motorSpeeds = new Map<number, number>();
+  /** Winches, by spring. The GPU counts their ropes on in every substep; this is the same sum. Replaced, never changed. */
+  private reels: ReadonlyMap<number, Reel> = new Map();
   /** Colliders of the scene without its planes, as picks count them, and what has been asked about them. */
   private solids: ColliderDesc[] | null = null;
   private readonly parts = new Map<number, Part>();
@@ -238,6 +241,7 @@ export class GpuWorld implements SimWorld {
     const enc = device.createCommandEncoder({ label: 'tick' });
     this.keepStart(enc);
     const tick = ++this.tick;
+    this.turnReels(this.solverParams.dt);
     enc.copyBufferToBuffer(this.posesCurr, 0, this.posesPrev, 0, bytes);
     const timed = timer?.ready && tick % this.timingEvery === 0 ? timer : null;
     engine.encodeTick(enc, this.solverParams, timed, timed ? undefined : this.span?.whole());
@@ -309,7 +313,7 @@ export class GpuWorld implements SimWorld {
   }
 
   private moment(): Moment {
-    return { tick: this.tick, words: this.engine.buffers.paramWords.u.slice(), params: this.solverParams, edits: this.edits, roster: this.roster.snapshot(), memory: structuredClone(this.scene.memory), stats: null, watched: null };
+    return { tick: this.tick, words: this.engine.buffers.paramWords.u.slice(), params: this.solverParams, edits: this.edits, roster: this.roster.snapshot(), memory: structuredClone(this.scene.memory), reels: this.reels, stats: null, watched: null, turns: null };
   }
 
   private get poseBytes(): number { return this.engine.buffers.paramWords.u[PARAMS.bodyCount]! * POSE_WORDS * 4; }
@@ -323,10 +327,11 @@ export class GpuWorld implements SimWorld {
       maxJointError: m.maxJointError, meanJointError: m.meanJointError, kineticEnergy: m.kineticEnergy, brokenJoints: m.brokenJoints, gpu: this.latest.gpu,
     };
     const kept = this.history.moment(m.tick);
-    if (kept) Object.assign(kept, { stats, watched: m.positions });
+    if (kept) Object.assign(kept, { stats, watched: m.positions, turns: m.turns });
     if (this.shown) return;
     this.latest = stats;
     this.watched = m.positions;
+    this.watchedTurns = m.turns;
     this.setLimit(c[CNT.COLORS]!);
     if (m.brokenJoints > 0) this.roster.tear();
     if (areCompiled(this.engine.links.needs())) void this.roster.masses.follow(m.brokenJoints, this.engine.links);
@@ -422,10 +427,11 @@ export class GpuWorld implements SimWorld {
       this.device.queue.submit([enc.finish()]);
       this.engine.dropTree();
       for (let t = tick; t >= history.first; t--) {
-        const { stats, watched } = history.moment(t)!;
+        const { stats, watched, turns } = history.moment(t)!;
         if (!stats) continue;
         this.latest = stats;
         this.watched = watched ?? this.watched;
+        this.watchedTurns = turns ?? this.watchedTurns;
         break;
       }
     }
@@ -498,9 +504,12 @@ export class GpuWorld implements SimWorld {
     });
     engine.solver.restartColoring();
     linkUp();
+    for (const spring of new Set([...this.reels.keys(), ...begin.reels.keys()])) this.setReel(engine, spring, begin.reels.get(spring) ?? { rest: roster.springs[spring]!.rest, speed: 0 });
     // Motors and masses that changed on the way to the first tick. Whatever the edits do to bodies is about to be overwritten.
     for (let t = key + 1; t <= start; t++) for (const edit of history.moment(t)!.edits) edit(engine);
     engine.fields.clear();
+    // Winches went on turning between those edits.
+    for (const [spring, reel] of history.moment(start)!.reels) this.setReel(engine, spring, reel);
     submit((enc) => {
       if (start > history.first) history.restore(enc, engine, start - 1);
       history.restore(enc, engine, start, 1 / end.params.substeps);
@@ -529,6 +538,7 @@ export class GpuWorld implements SimWorld {
     this.returns++;
     this.recentColors.length = 0;
     this.motorSpeeds.clear();
+    this.reels = end.reels;
     buffers.paramWords.u[PARAMS.grabBody] = NONE;
     this.held = null;
     packParams(buffers.paramWords, this.solverParams);
@@ -611,7 +621,7 @@ export class GpuWorld implements SimWorld {
 
   // ------------------------------------------------------------------------------------------------------------------ handling
 
-  async pick(origin: Vec3, direction: Vec3, except = NONE): Promise<PickHit | null> {
+  async pick(origin: Vec3, direction: Vec3, except = NONE, from = NONE): Promise<PickHit | null> {
     const length = Math.hypot(...direction);
     if (this.destroyed || !(length > 0)) return null;
     const unit: Vec3 = [direction[0] / length, direction[1] / length, direction[2] / length];
@@ -620,7 +630,7 @@ export class GpuWorld implements SimWorld {
     if (this.destroyed) return null;
     this.flushParams();
     this.engine.refreshTree();
-    const [solid, skin] = await Promise.all([this.engine.rays.cast(origin, unit, { except }), this.engine.surfacePicker.cast(origin, unit, 1e6)]);
+    const [solid, skin] = await Promise.all([this.engine.rays.cast(origin, unit, { except, from }), from === NONE ? this.engine.surfacePicker.cast(origin, unit, 1e6) : null]);
     // Cloth vertices are spheres just outside the skin, so the two agree to within a radius wherever both are hit.
     const hit = !solid || (skin && skin.distance < solid.distance) ? skin : solid;
     return hit && { ...hit, dynamic: this.roster.isDynamic(hit.body) };
@@ -676,6 +686,27 @@ export class GpuWorld implements SimWorld {
     this.motorSpeeds.set(joint, speed);
     const words = new Float32Array([speed]);
     this.edit((engine) => this.device.queue.writeBuffer(engine.buffers.joints, (joint * JOINT_WORDS + JOINT.motorSpeed) * 4, words));
+  }
+
+  setReelSpeed(spring: number, speed: number): void {
+    this.settle();
+    const desc = this.roster.springs[spring], now = this.reels.get(spring);
+    if (!desc || desc.mode === 'spring' || (now?.speed ?? 0) === speed) return;
+    this.reels = new Map(this.reels).set(spring, { rest: now?.rest ?? desc.rest, speed });
+    const words = new Float32Array([speed]);
+    this.edit((engine) => this.device.queue.writeBuffer(engine.buffers.springs, (spring * SPRING_WORDS + SPRING.reel) * 4, words));
+  }
+
+  private setReel(engine: Engine, spring: number, { rest, speed }: Reel): void {
+    const at = spring * SPRING_WORDS * 4;
+    this.device.queue.writeBuffer(engine.buffers.springs, at + SPRING.rest * 4, new Float32Array([rest]));
+    this.device.queue.writeBuffer(engine.buffers.springs, at + SPRING.reel * 4, new Float32Array([speed]));
+  }
+
+  /** What the winches do in a tick. */
+  private turnReels(dt: number): void {
+    if (![...this.reels.values()].some((r) => r.speed !== 0)) return;
+    this.reels = new Map([...this.reels].map(([spring, { rest, speed }]) => [spring, { rest: Math.max(0, rest + speed * dt), speed }]));
   }
 
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void {
@@ -843,7 +874,7 @@ export class GpuWorld implements SimWorld {
     return key ? JSON.parse(key) as MaterialDesc : { color: [0.7, 0.7, 0.7] };
   }
 
-  link(from: PickHit, to: PickHit | null, kind: LinkKind): number {
+  link(from: PickHit, to: PickHit | null, kind: LinkKind, strength = Infinity): number {
     this.settle();
     const { roster, solverParams } = this, hinge = kind === 'hinge';
     // A joint is fastened where its body B says. A hinge belongs to the point where the hand began.
@@ -865,7 +896,7 @@ export class GpuWorld implements SimWorld {
       const rigid = kind !== 'ball' && !isParticle(descA) && !isParticle(descB);
       const desc: JointDesc = {
         bodyA, bodyB, anchorA: a.local, anchorB: at, frameA: [0, 0, 0, 1], frameB: [0, 0, 0, 1], linear: [true, true, true],
-        angular: { type: rigid ? (hinge ? 'hinge' : 'fixed') : 'free' }, linearStiffness: Infinity, angularStiffness: Infinity, breakForce: Infinity, breakTorque: Infinity,
+        angular: { type: rigid ? (hinge ? 'hinge' : 'fixed') : 'free' }, linearStiffness: Infinity, angularStiffness: Infinity, breakForce: strength, breakTorque: Infinity,
         collide: kind === 'ball',
       };
       roster.join('joints', index, desc);
@@ -893,6 +924,16 @@ export class GpuWorld implements SimWorld {
     this.weigh();
     return index;
   }
+
+  unlink(joint: number): void {
+    this.settle();
+    const { roster } = this;
+    if (!roster.untie(joint, this.tick)) return;
+    this.edit(({ links }) => links.untie(joint), this.engine.links.needs());
+    this.weigh();
+  }
+
+  isLinked(joint: number): boolean { return joint >= 0 && joint < this.roster.joints.length && !this.roster.masses.isGone('joints', joint); }
 
   // ------------------------------------------------------------------------------------------------------------------ the rest
 
