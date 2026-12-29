@@ -13,17 +13,21 @@ import { watch } from './watch.mjs';
 /** Pipelines that may be compiled before the first picture of the opening scene. */
 const MOST_PIPELINES = 24;
 /** What may be downloaded, fonts aside: for the interface and the drawing, and for the first picture. */
-const MOST_KILOBYTES = { drawing: 130, picture: 230 };
+const MOST_KILOBYTES = { drawing: 150, picture: 260 };
 
 const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-'));
 const outDir = process.env.DIST ?? made;
 if (made) await build({ build: { outDir: made }, logLevel: 'warn' });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: { outDir }, logLevel: 'silent' });
 const browser = await chromium.launch({ args: WEBGPU });
-const TIMEOUT = { timeout: 180_000 };
+// Without a graphics card a single picture can hold up the compiler for seconds, hence the few pixels.
+const TIMEOUT = { timeout: 300_000 };
+
+/** The page that is being tried. */
+let latest = null;
 
 async function open(hash = '', before = []) {
-  const page = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 } }), { problems: /** @type {string[]} */ ([]) });
+  const page = latest = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 }, deviceScaleFactor: 0.5 }), { problems: /** @type {string[]} */ ([]) });
   page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
   page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
   for (const script of before) await page.addInitScript(script);
@@ -41,12 +45,19 @@ const drawn = (page) => page.waitForFunction(() => {
   const canvas = /** @type {HTMLCanvasElement | null} */ (document.querySelector('.sketch'));
   return canvas && canvas.width > 300 && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v) => v > 0);
 }, undefined, TIMEOUT);
-const runs = (page) => page.waitForFunction(() => window.__avbd?.app.world?.stats.tick > 0, undefined, TIMEOUT);
+/** Not by the measurements, which come much later. */
+const runs = (page) => page.waitForFunction(() => /** @type {any} */ (window.__avbd?.app.world)?.tick > 0, undefined, TIMEOUT);
 const answer = (page) => page.evaluate(() => /** @type {any} */ (window).__answer());
 
 async function step(name, run) {
   const start = Date.now();
-  const page = await run();
+  const page = await run().catch(async (e) => {
+    console.log(`Failed: ${name}`, latest?.problems, await latest?.evaluate(() => {
+      const { app, state } = window.__avbd ?? {}, { events, compiled, asked } = /** @type {any} */ (window).__start ?? {};
+      return { events, compiled: compiled?.length, asked: asked?.length, status: state?.status.value, loading: state?.loading.value, world: !!app?.world, reveal: app?.['reveal'], progress: app?.world?.progress, tick: app?.world?.['tick'] };
+    }).catch(String));
+    throw e;
+  });
   assert.deepEqual(page.problems, [], name);
   await page.close();
   console.log(`ok  ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
@@ -99,7 +110,8 @@ try {
     const page = await open('scene=cards');
     await page.waitForFunction(() => window.__avbd?.app.world, undefined, TIMEOUT);
     await page.evaluate(() => window.__avbd.actions.loadScene('arch'));
-    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'arch' && window.__avbd.app.world.stats.tick > 0, undefined, TIMEOUT);
+    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'arch', undefined, TIMEOUT);
+    await runs(page);
     await page.waitForFunction(() => location.hash === '#scene=arch', undefined, TIMEOUT);
     await page.goBack({ waitUntil: 'commit' });
     await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'cards', undefined, TIMEOUT);

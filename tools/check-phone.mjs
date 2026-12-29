@@ -71,7 +71,7 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
   });
 
   await step('everything is on the screen, upright and on its side', async () => {
-    for (const [width, height] of [[360, 640], [844, 390], [390, 844]]) {
+    for (const [width, height] of [[360, 640], [667, 375], [844, 390], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await pause(300);
       const outside = await page.evaluate(() => [...document.querySelectorAll('.plate button, .plate h1, .plate p')].filter((e) => {

@@ -57,6 +57,8 @@ const WORLD_BODY: BodyDesc = {
 
 /** Kernels that take several times as long to compile as the others. If one of them came last, all would wait for it alone. */
 const LONG = ['narrowphase.round', 'narrowphase.box', 'primal', 'dual.dualJoints', 'dual.contacts', 'sort.small'];
+/** What compiling them takes, in units of an ordinary one. */
+const effort = (list: readonly Kernel[]): number => list.reduce((sum, k) => sum + (LONG.includes(k.label) ? 6 : 1), 0);
 const longestFirst = (list: readonly Kernel[]): Kernel[] => [...list.filter((k) => LONG.includes(k.label)), ...list.filter((k) => !LONG.includes(k.label))];
 
 /** AVBD on the GPU. State lives in GPU buffers; the CPU keeps descriptions (masses, links) but never positions. */
@@ -211,8 +213,8 @@ export class GpuWorld implements SimWorld {
   get params(): Readonly<SolverParams> { return this.solverParams; }
   get bodyCount(): number { return this.roster.live; }
   get stats(): SimStats { return this.latest; }
-  /** Share of the kernels for the first tick that are compiled, 0..1. */
-  get progress(): number { return this.opening.reduce((n, kernel) => n + (kernel.compiled ? 1 : 0), 0) / this.opening.length; }
+  /** How far compiling the kernels for the first tick has come, 0..1. */
+  get progress(): number { return effort(this.opening.filter((k) => k.compiled)) / effort(this.opening); }
   get tickMs(): number | null { return this.span?.latest ?? null; }
   get capacities(): Readonly<Capacities> { return this.engine.buffers.caps; }
 
