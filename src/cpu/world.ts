@@ -3,6 +3,7 @@ import { determinant, fromColumns, inverse } from '../math/mat3.ts';
 import { length, sub } from '../math/vec.ts';
 import { carriedMass, loadPath } from '../sim/carried-mass.ts';
 import { DEFAULT_PARAMS, NUMERICS } from '../sim/defaults.ts';
+import { Air } from './air.ts';
 import { Bodies, DYNAMIC, KINEMATIC, PARTICLE } from './bodies.ts';
 import { C0, CONTACT_STRIDE, ContactSystem, ERR, KN, KT, LAMBDA, RA, RB, STICK, type Manifold } from './contacts.ts';
 import { gyroscopicStep } from './gyro.ts';
@@ -177,6 +178,7 @@ export class CpuWorld {
   private readonly springs: SpringState[];
   private readonly tets: TetState[];
   private readonly bends: readonly BendDesc[];
+  private readonly air: Air | null;
   /** Bodies the solver moves, in visiting order. */
   private readonly order: Int32Array;
   private readonly priority: Int32Array;
@@ -270,6 +272,7 @@ export class CpuWorld {
     }
 
     this.bends = scene.bends ?? [];
+    this.air = Air.of(scene, this.bodies, this.springs);
 
     this.weigh();
 
@@ -353,6 +356,7 @@ export class CpuWorld {
   /** Advances one tick of params.dt. */
   step(): void {
     const { dt, substeps } = this.params;
+    this.air?.carry(this.params.wind, dt);
     for (let s = 0; s < substeps; s++) this.substep(dt / substeps);
     this.time += dt;
     this.tick++;
@@ -364,6 +368,7 @@ export class CpuWorld {
   private substep(h: number): void {
     const p = this.params;
     this.h = h;
+    this.air?.blow(p, h, this.tick * p.dt);
     this.contacts.update(h, Math.hypot(...p.gravity), p.contactSlop, p.frictionScale);
     this.buildTouchList();
     if (this.colored) this.colorBodies();

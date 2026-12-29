@@ -40,6 +40,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 
 For each of `substeps`, with h = dt / substeps:
 
+0. **Air**, only in scenes with surfaces that feel it: drag and lift change the velocities, see "Air".
 1. **Broadphase**: collider AABBs, Morton codes, radix sort, implicit 4-ary BVH, pair traversal.
 2. **Narrowphase**: manifolds from pairs and planes, matched to the previous step for warm starting (Sec. 3.7).
 3. **Contact adjacency**: CSR of manifolds per body.
@@ -291,6 +292,29 @@ springs it lies on, and with any of its bodies. `clothBending()` derives k from 
 
 On the GPU the elements lie in the buffer of the tetrahedra behind the last one, at `tetCount + i`, with a layout of their own (`BEND`, `wgsl/bend.wgsl`) and the tag `ADJ_BEND`. Only the
 primal kernel and the colouring look at them.
+
+### Air
+
+Surfaces with `air` feel the wind and, without any, the resistance of still air. For every triangle of area A with unit normal n, u is the wind at its centre minus the
+mean velocity of its vertices, and the force on it
+
+    F = rho/2 A |u| (1.2 (u . n) n + 0.03 (u - (u . n) n))
+
+that of a plate that faces the flow and, at small angles of attack, a lift that grows with the angle. A third goes to each vertex, as a change of velocity before the
+substep. Its impulse c u, c = h rho/2 A |u| 1.2, is bounded by c <= m_t, where m_t is three times the least share that a vertex of the triangle has of its mass, shared out equally among
+its triangles. Then sum_t c_t/3 <= m_i at every vertex, so seen from the air the energy of the sheet never grows, however light it is and however long the step (`tests/unit/cloth.test.ts`). A
+drag that is implicit in the usual way would be as stable, but passes on only c / (1 + c / m_t) and takes force from a light sheet that is held fast. Here it feels all of it while c < m_t (silk of
+60 g/m^2 in a wind of 8 m/s: from two substeps on), and a falling one reaches its terminal speed whatever the step. The change is added to the velocity of the substep before as well, since the initial guess takes the difference for the work of the solver.
+
+The wind at a point (`src/sim/air.ts`) is `SolverParams.wind`, swelling by about a fifth, plus six waves from 8 m down to 0.75 m, each moving at right angles to the direction in which it varies, which
+makes the field free of divergence. Their strength follows the cube root of the length, 0.15 of the wind's speed (rms) along each axis in all. They are carried along by the wind: `Params.drift` is the sum of wind times dt since
+the world began, rather than wind times time, so that a wind that changes does not sweep the pattern past the cloth. `drift` and `time` are set for every tick, before the uniform is uploaded, and so belong to the moments
+of the history: a world that goes back meets the same gusts again. `SceneRuntime.setWind` is an edit like all that scripts do; when the world goes back the wind of that moment comes back too, while what
+visitors set through `setParams` stays.
+
+`passes/air.ts` makes two dispatches: `air.wgsl` finds the push on every triangle that is neither torn nor dead, from one state of all velocities; `air_gather.wgsl` adds them up for every vertex, always in the same
+order, so no atomics and no rounding to integers are needed. The formula of the wind is generated from the table that the reference solver uses. Without such a surface there is no pass, no kernel
+and no upload per tick. Air knows no lee: both sides of a closed skin are pushed.
 
 ### Inertial target, initial guess, velocities
 

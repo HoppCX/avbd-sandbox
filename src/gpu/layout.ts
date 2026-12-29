@@ -30,7 +30,7 @@ export const CNT = {
 export const IA = { PAIRS_BOX: 0, PAIRS_OTHER: 1, MANIFOLDS: 2, PREV_MANIFOLDS: 3, PAIRS_MESH: 4, COLOR0: 8, COUNT: 40 } as const;
 
 /** Strides in words. */
-export const PARAMS_WORDS = 60;
+export const PARAMS_WORDS = 64;
 export const POSE_WORDS = 8;
 export const VELOCITY_WORDS = 12;
 export const BODY_WORDS = 24;
@@ -51,7 +51,7 @@ export const PARAMS = {
   bvhLeafCount: 27, adjStaticOffsets: 28, adjStaticEntries: 29, adjContactOffsets: 30, adjContactEntries: 31,
   grabBody: 32, grabStiffness: 33, grabDamping: 34, grabMaxForce: 35, grabAnchor: 36, adjExcludeOffsets: 39, grabTarget: 40, adjExcludeEntries: 43, contactAlpha: 44,
   grabTurnX: 45, grabTurnY: 46, grabTurnZ: 47,
-  triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58,
+  triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58, drift: 60,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yq: 12, inertia: 16, radius: 19, flags: 20 } as const;
 export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, rest: 18 } as const;
@@ -403,4 +403,6 @@ export function packParams(w: Words, p: SolverParams): void {
   w.f[PARAMS.frictionScale] = p.frictionScale;
   w.f[PARAMS.linearDamping] = p.linearDamping;
   w.f[PARAMS.angularDamping] = p.angularDamping;
+  w.f.set(p.wind, PARAMS.wind);
+  w.f[PARAMS.airDensity] = p.airDensity;
 }

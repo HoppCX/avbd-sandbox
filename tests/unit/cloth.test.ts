@@ -1,8 +1,10 @@
 // Cloth that bends and feels the air, on the reference solver, against what mechanics says about it.
 import { describe, expect, it } from 'vitest';
 import { CpuWorld } from '../../src/cpu/world.ts';
-import { clothBending, SceneBuilder } from '../../src/scene/builder.ts';
-import type { SceneDesc } from '../../src/scene/types.ts';
+import { createRng } from '../../src/math/rng.ts';
+import { clothBending, SceneBuilder, type ClothOptions } from '../../src/scene/builder.ts';
+import type { SceneDesc, Vec3 } from '../../src/scene/types.ts';
+import { AIR, windAt } from '../../src/sim/air.ts';
 
 const G = 9.81;
 
@@ -88,5 +90,109 @@ describe('bending', () => {
     const y = mean((i) => world.bodies.position(i)[1]), v = mean((i) => world.bodies.v[3 * i + 1]!);
     for (let t = 0; t < 30; t++) world.step();
     expect((mean((i) => world.bodies.position(i)[1]) - y - v * 0.5) / ((-G / 2) * 0.5 ** 2)).toBeCloseTo(1, 1);
+  });
+});
+
+/** A sheet that feels the air, 0.6 m by 0.4 m, level or upright. */
+function sheet(density: number, upright: boolean, over: Partial<ClothOptions> = {}): SceneDesc {
+  const b = new SceneBuilder(), d = 0.1;
+  b.cloth({
+    origin: [0, 0, 0], u: [d, 0, 0], v: upright ? [0, d, 0] : [0, 0, d], nx: 7, ny: 5, mass: density * 0.24, radius: 0.02, stretch: 300, shear: 100, damping: 0.1,
+    ...clothBending(1e-3, d), bendDamping: 0.02, material: b.material({ color: [1, 1, 1] }), air: true, ...over,
+  });
+  return b.build();
+}
+const mean = (world: CpuWorld, of: ArrayLike<number>, axis: number): number => {
+  let sum = 0;
+  for (let i = 0; i < world.bodies.count; i++) sum += of[3 * i + axis]! / world.bodies.count;
+  return sum;
+};
+
+describe('air', () => {
+  it('lets a falling sheet reach the speed at which drag carries its weight, at any time step', () => {
+    for (const substeps of [1, 4]) {
+      const density = 0.2, scene = sheet(density, false);
+      // Weight and area in the same proportion everywhere, so that it falls flat.
+      scene.bodies.forEach((b, i) => { b.mass = (density * 0.01 * scene.surfaces[0]!.triangles.reduce((n, v) => n + (v === i ? 1 : 0), 0)) / 6; });
+      const world = new CpuWorld(scene, { substeps, iterations: 20 });
+      for (let t = 0; t < 180; t++) world.step();
+      const terminal = Math.sqrt((2 * density * G) / (AIR.pressure * world.params.airDensity));
+      expect(mean(world, world.bodies.v, 1) / -terminal).toBeCloseTo(1, 1.7);
+    }
+  });
+
+  it('never takes energy out of nothing: seen from the air, a sheet only slows down, however light it is', () => {
+    const rng = createRng(3);
+    for (const density of [1e-4, 0.01, 0.2]) {
+      const world = new CpuWorld(sheet(density, true, { stretch: 0, shear: 0, bending: 0, twist: 0 }), { gravity: [0, 0, 0], wind: [0, 0, 0], iterations: 1 });
+      const { v } = world.bodies;
+      for (let i = 0; i < v.length; i++) v[i] = 20 * rng.gauss();
+      let before = world.kineticEnergy();
+      for (let t = 0; t < 40; t++) {
+        world.step();
+        const now = world.kineticEnergy();
+        expect(now).toBeLessThanOrEqual(before * (1 + 1e-9));
+        before = now;
+      }
+    }
+  });
+
+  it('pushes a plate with the pressure of the wind, and hardly along it', () => {
+    const force = (wind: Vec3): Vec3 => {
+      const scene = sheet(1, true), world = new CpuWorld(scene, { gravity: [0, 0, 0], wind });
+      const { v } = world.bodies;
+      (world as unknown as { air: { blow(params: unknown, h: number, time: number): void } }).air.blow(world.params, 1 / 600, 0);
+      return [0, 1, 2].map((r) => scene.bodies.reduce((sum, b, i) => sum + b.mass * v[3 * i + r]! * 600, 0)) as Vec3;
+    };
+    const facing = force([0, 0, 6]), along = force([6, 0, 0]), full = 0.5 * 1.2 * AIR.pressure * 36 * 0.24;
+    expect(facing[2] / full).toBeGreaterThan(0.6);     // gusts and eddies on top of the mean
+    expect(facing[2] / full).toBeLessThan(1.6);
+    expect(Math.abs(along[0]) / full).toBeLessThan(0.06);
+  });
+
+  it('is turbulent as the wind is strong, neither thins nor thickens, and has the mean of the wind', () => {
+    const wind: Vec3 = [5, 0, 2], drift: Vec3 = [3, 0, 1], rng = createRng(8), at = new Float64Array(3), next = new Float64Array(3);
+    const sum = [0, 0, 0], square = [0, 0, 0], n = 20_000;
+    let divergence = 0, gradient = 0;
+    for (let k = 0; k < n; k++) {
+      const p: Vec3 = [rng.range(-50, 50), rng.range(-50, 50), rng.range(-50, 50)], time = rng.range(0, 600);
+      windAt(...p, wind, drift, time, at);
+      for (let c = 0; c < 3; c++) { sum[c]! += (at[c]! - wind[c]!) / n; square[c]! += (at[c]! - wind[c]!) ** 2 / n; }
+      if (k >= 500) continue;
+      let div = 0;
+      for (let c = 0; c < 3; c++) {
+        const q: Vec3 = [...p];
+        q[c]! += 1e-4;
+        windAt(...q, wind, drift, time, next);
+        div += (next[c]! - at[c]!) / 1e-4;
+        gradient = Math.max(gradient, Math.abs(next[(c + 1) % 3]! - at[(c + 1) % 3]!) / 1e-4);
+      }
+      divergence = Math.max(divergence, Math.abs(div));
+    }
+    const speed = Math.hypot(...wind);
+    for (const c of [0, 1, 2]) expect(Math.abs(sum[c]!)).toBeLessThan(0.02 * speed);
+    for (const c of [0, 1, 2]) { expect(Math.sqrt(square[c]!) / speed).toBeGreaterThan(0.08); expect(Math.sqrt(square[c]!) / speed).toBeLessThan(0.25); }
+    expect(divergence).toBeLessThan(1e-3 * gradient);
+    windAt(1, 2, 3, [0, 0, 0], drift, 7, at);
+    expect([...at]).toEqual([0, 0, 0]);
+  });
+
+  it('lets a flag flutter within bounds, in a breeze and in a storm', () => {
+    for (const speed of [4, 25]) {
+      const scene = sheet(0.12, true, { pin: (i) => i === 0 }), world = new CpuWorld(scene, { substeps: 2, wind: [speed, 0, 0] });
+      let out = 0, most = 0, stir = 0;
+      for (let t = 0; t < 360; t++) {
+        world.step();
+        for (let i = 0; i < world.bodies.count; i++) {
+          const p = world.bodies.position(i);
+          expect(Math.hypot(p[0], p[1] - 0.2, p[2])).toBeLessThan(0.85);
+          most = Math.max(most, Math.hypot(...world.bodies.v.subarray(3 * i, 3 * i + 3)));
+        }
+        if (t > 180) { out += mean(world, world.bodies.x, 0) / 179; stir += Math.sqrt(world.kineticEnergy() / (0.06 * 0.24)) / 179; }
+      }
+      expect(out).toBeGreaterThan(speed > 10 ? 0.24 : 0.12);
+      expect(most).toBeLessThan(3 * speed);
+      expect(stir).toBeGreaterThan(0.05);
+    }
   });
 });

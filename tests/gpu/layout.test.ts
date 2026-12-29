@@ -43,7 +43,7 @@ async function check(struct: string, words: number, fields: Fields, aliases: Rec
   }
 }
 
-test('Params', () => check('Params', L.PARAMS_WORDS, L.PARAMS, { gravity: 'gravity.x', grabAnchor: 'grabAnchor.x', grabTarget: 'grabTarget.x', wind: 'wind.x' }));
+test('Params', () => check('Params', L.PARAMS_WORDS, L.PARAMS, { gravity: 'gravity.x', grabAnchor: 'grabAnchor.x', grabTarget: 'grabTarget.x', wind: 'wind.x', drift: 'drift.x' }));
 test('Body', () => check('Body', L.BODY_WORDS, L.BODY, { x0p: 'x0p.x', mass: 'x0p.w', x0q: 'x0q.x', yp: 'yp.x', gravityScale: 'yp.w', yq: 'yq.x', inertia: 'inertia.x', radius: 'inertia.w' }));
 test('Collider', () => check('Collider', L.COLLIDER_WORDS, L.COLLIDER, { lp: 'lp.x', radius: 'lp.w', lq: 'lq.x', half: 'half.x', bound: 'half.w', friction: 'friction.x', rest: 'rest.x' }));
 test('Contact', () => check('Contact', L.CONTACT_WORDS, L.CONTACT, { rA: 'rA.x', rB: 'rB.x', c0: 'c0.x' }));

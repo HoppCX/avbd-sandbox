@@ -20,7 +20,7 @@ describe('siege', () => {
     const run = (until: number): void => {
       for (; tick < until; tick++) {
         scene.update!({
-          tick, time: tick / 60, input: { x: 0, y: 0, action: false }, field: nothing, spawn: nothing,
+          tick, time: tick / 60, input: { x: 0, y: 0, action: false }, field: nothing, spawn: nothing, setWind: nothing,
           setBodyVelocity: (b, v, w) => world.setBodyVelocity(b, v, w), setMotorSpeed: (j, s) => world.setMotorSpeed(j, s),
         });
         world.step();

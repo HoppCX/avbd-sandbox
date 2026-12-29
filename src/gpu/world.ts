@@ -108,6 +108,8 @@ export class GpuWorld implements SimWorld {
 
   private solverParams: SolverParams;
   private paramsDirty = false;
+  /** A script has a say in the wind. */
+  private windy = false;
   private readonly recentColors: number[] = [];
   private timings = 0;
   private tick = 0;
@@ -225,6 +227,10 @@ export class GpuWorld implements SimWorld {
     // The first link of a scene without any, or the thousandth collider, may ask for a kernel that is still being compiled. Time waits for it.
     if (this.pending) return;
     const { device, engine, timer, returns } = this;
+    if (engine.air) {
+      engine.air.advance(this.tick, this.solverParams.dt);
+      this.paramsDirty = true;
+    }
     this.flushParams();
     const bytes = this.poseBytes;
     const enc = device.createCommandEncoder({ label: 'tick' });
@@ -519,6 +525,8 @@ export class GpuWorld implements SimWorld {
     this.motorSpeeds.clear();
     buffers.paramWords.u[PARAMS.grabBody] = NONE;
     this.held = null;
+    // What a script has done to the wind belongs to the world. All other parameters are the visitor's and stay as they are.
+    if (this.windy) this.solverParams = { ...this.solverParams, wind: end.params.wind };
     packParams(buffers.paramWords, this.solverParams);
     this.paramsDirty = true;
     engine.dropTree();
@@ -656,6 +664,18 @@ export class GpuWorld implements SimWorld {
   field(event: FieldEvent): void {
     this.settle();
     this.edit((engine) => engine.fields.add(event));
+  }
+
+  setWind(wind: Vec3): void {
+    this.settle();
+    this.windy = true;
+    if (wind.every((x, c) => x === this.solverParams.wind[c])) return;
+    const now: Vec3 = [...wind];
+    this.edit((engine) => {
+      this.solverParams = { ...this.solverParams, wind: now };
+      engine.buffers.paramWords.f.set(now, PARAMS.wind);
+      this.paramsDirty = true;
+    });
   }
 
   setMotorSpeed(joint: number, speed: number): void {

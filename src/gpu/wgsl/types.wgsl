@@ -65,6 +65,8 @@ struct Params {
   bendCount: u32,          // they follow the tetrahedra in their buffer
   airTriangleCount: u32,
   _pad: u32,
+  drift: vec3f,            // m, how far the wind has carried the air since the world began
+  _pad1: u32,
 }
 
 const PF_VBD: u32 = 1u;

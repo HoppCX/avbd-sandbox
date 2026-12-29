@@ -249,6 +249,8 @@ export interface SimWorld {
   /** Puts a body somewhere else, and with it all that hangs on it as one rigid piece, at rest. Takes a few frames. Absent where bodies cannot be made. */
   move?(body: number, pos: Vec3, rot: Quat): Promise<void>;
   setMotorSpeed(joint: number, speed: number): void;
+  /** SolverParams.wind from now on, as a deed of the scene's script: unlike setParams() it is undone when the world goes back to before it. */
+  setWind?(wind: Vec3): void;
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void;
   /**
    * Who wants to know about impacts: the picture, which reads render.impacts, or the processor, which calls takeImpacts. The world looks for none until
