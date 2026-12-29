@@ -1,11 +1,12 @@
 // Finds the deepest initial interpenetration of a scene, over the same collider pairs the solver would test.
-import { ContactSet, SOLID_BOX, SOLID_CAPSULE, SOLID_PLANE, SOLID_SPHERE, collide, type Solid } from '../../src/cpu/collide.ts';
+import { ContactSet, SOLID_BOX, SOLID_CAPSULE, SOLID_CYLINDER, SOLID_HULL, SOLID_PLANE, SOLID_SPHERE, collide, type Solid } from '../../src/cpu/collide.ts';
+import { hullOf, hullReach } from '../../src/math/hull.ts';
 import * as mat3 from '../../src/math/mat3.ts';
 import * as quat from '../../src/math/quat.ts';
 import * as v3 from '../../src/math/vec.ts';
 import type { ColliderDesc, SceneDesc } from '../../src/scene/types.ts';
 
-const KIND = { box: SOLID_BOX, sphere: SOLID_SPHERE, capsule: SOLID_CAPSULE, plane: SOLID_PLANE } as const;
+const KIND = { box: SOLID_BOX, sphere: SOLID_SPHERE, capsule: SOLID_CAPSULE, plane: SOLID_PLANE, cylinder: SOLID_CYLINDER, hull: SOLID_HULL } as const;
 
 interface Placed extends Solid {
   desc: ColliderDesc;
@@ -25,10 +26,10 @@ function place(scene: SceneDesc, desc: ColliderDesc): Placed {
   const R = mat3.fromQuat(quat.mul(body.rot, desc.rot));
   const s = desc.shape;
   const half: [number, number, number] =
-    s.type === 'box' ? [...s.half] : [0, s.type === 'capsule' ? s.halfLength : 0, 0];
-  const radius = s.type === 'sphere' || s.type === 'capsule' ? s.radius : 0;
+    s.type === 'box' ? [...s.half] : s.type === 'hull' ? hullReach(s.points) : [0, 'halfLength' in s ? s.halfLength : 0, 0];
+  const radius = 'radius' in s ? s.radius : 0;
   const extent = [0, 1, 2].map((k) =>
-    s.type === 'box'
+    s.type === 'box' || s.type === 'hull'
       ? Math.abs(R[3 * k]!) * half[0] + Math.abs(R[3 * k + 1]!) * half[1] + Math.abs(R[3 * k + 2]!) * half[2]
       : Math.abs(R[3 * k + 1]!) * half[1] + radius,
   );
@@ -39,6 +40,7 @@ function place(scene: SceneDesc, desc: ColliderDesc): Placed {
     R: Float64Array.from(R),
     half: Float64Array.from(half),
     radius,
+    ...(s.type === 'hull' ? { hull: hullOf(s.points) } : {}),
     lo: p.map((c, k) => c - extent[k]!),
     hi: p.map((c, k) => c + extent[k]!),
   };

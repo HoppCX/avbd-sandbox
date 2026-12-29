@@ -95,17 +95,20 @@ const SHAPE_BOX: u32 = 0u;
 const SHAPE_SPHERE: u32 = 1u;
 const SHAPE_CAPSULE: u32 = 2u;     // along local Y
 const SHAPE_PLANE: u32 = 3u;
+const SHAPE_CYLINDER: u32 = 4u;    // along local Y, flat caps
+const SHAPE_HULL: u32 = 7u;        // 5 and 6 are only drawn
 
 struct Collider {
-  lp: vec4f,               // body-local position; w = radius (sphere / capsule), 0 for boxes
+  lp: vec4f,               // body-local position; w = radius (sphere, capsule, cylinder), 0 for others
   lq: vec4f,               // body-local rotation
-  half: vec4f,             // box half extents; capsule: y = half length; w = bounding radius about lp
+  half: vec4f,             // box half extents; capsule, cylinder: y = half length; hull: largest coordinates; w = bounding radius about lp
   body: u32,
   shape: u32,              // SHAPE_* ; NONE = disabled
   groupMask: u32,          // low 16 group, high 16 mask
   family: u32,
   friction: vec2f,         // static, dynamic
-  _p0: u32, _p1: u32,
+  hull: u32,               // its record (hull.wgsl), in vec4f from the start of the collider buffer
+  sizes: u32,              // vertices, faces, edges, triangles of the hull, 8 bits each
 }
 
 struct Aabb {

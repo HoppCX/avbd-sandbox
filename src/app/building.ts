@@ -1,5 +1,6 @@
 // Where a new piece comes to lie. Pieces align with what is under the pointer and move in steps of half their own size, so walls and towers come out
 // straight without anybody aiming.
+import { hullReach } from '../math/hull.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import type { ColliderDesc, Quat, SpawnSpec, Vec3 } from '../scene/types.ts';
@@ -31,7 +32,8 @@ function scaled(s: Solid, by: number): Solid {
   switch (s.type) {
     case 'box': return { type: 'box', half: v3.scale(s.half, by) };
     case 'sphere': return { type: 'sphere', radius: s.radius * by };
-    case 'capsule': return { type: 'capsule', radius: s.radius * by, halfLength: s.halfLength * by };
+    case 'capsule': case 'cylinder': return { type: s.type, radius: s.radius * by, halfLength: s.halfLength * by };
+    case 'hull': return { type: 'hull', points: s.points.map((p) => v3.scale(p, by)) };
   }
 }
 
@@ -41,13 +43,26 @@ export function bodyAt(place: Place, collider: ColliderDesc): Place {
   return { rot, pos: v3.sub(place.pos, quat.rotate(rot, collider.pos)) };
 }
 
-export const extentOfSolid = (s: Solid): number => (s.type === 'box' ? 2 * Math.max(...s.half) : s.type === 'sphere' ? 2 * s.radius : 2 * (s.radius + s.halfLength));
+export function extentOfSolid(s: Solid): number {
+  switch (s.type) {
+    case 'box': return 2 * Math.max(...s.half);
+    case 'sphere': return 2 * s.radius;
+    case 'capsule': return 2 * (s.radius + s.halfLength);
+    case 'cylinder': return 2 * Math.max(s.radius, s.halfLength);
+    case 'hull': return 2 * Math.max(...hullReach(s.points));
+  }
+}
 
 /** How far a solid reaches from its centre in the direction of a unit vector. */
 export function reach(s: Solid, rot: Quat, direction: Vec3): number {
-  if (s.type === 'sphere') return s.radius;
   const d = quat.rotateInv(rot, direction);
-  return s.type === 'capsule' ? s.radius + Math.abs(d[1]) * s.halfLength : Math.abs(d[0]) * s.half[0] + Math.abs(d[1]) * s.half[1] + Math.abs(d[2]) * s.half[2];
+  switch (s.type) {
+    case 'sphere': return s.radius;
+    case 'capsule': return s.radius + Math.abs(d[1]) * s.halfLength;
+    case 'cylinder': return s.radius * Math.hypot(d[0], d[2]) + Math.abs(d[1]) * s.halfLength;
+    case 'box': return Math.abs(d[0]) * s.half[0] + Math.abs(d[1]) * s.half[1] + Math.abs(d[2]) * s.half[2];
+    case 'hull': return s.points.reduce((most, p) => Math.max(most, v3.dot(p, d)), 0);
+  }
 }
 
 /** A flat surface with directions of its own. */

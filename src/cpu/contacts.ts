@@ -1,6 +1,7 @@
 import type { ColliderDesc, SceneDesc } from '../scene/types.ts';
 import { DYNAMIC, type Bodies } from './bodies.ts';
-import { collide, ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_PLANE, SOLID_SPHERE, type Solid } from './collide.ts';
+import { hullOf, hullRadius, hullReach } from '../math/hull.ts';
+import { collide, ContactSet, MAX_CONTACTS, SOLID_BOX, SOLID_CAPSULE, SOLID_CYLINDER, SOLID_HULL, SOLID_PLANE, SOLID_SPHERE, type Solid } from './collide.ts';
 import { realArray, type Precision, type RealArray } from './linalg.ts';
 
 /** Offsets of one contact inside Manifold.c. Triples are ordered normal, tangent, bitangent. */
@@ -51,12 +52,16 @@ function boundingRadius(c: ColliderDesc): number {
       return c.shape.radius;
     case 'capsule':
       return c.shape.radius + c.shape.halfLength;
+    case 'cylinder':
+      return Math.hypot(c.shape.radius, c.shape.halfLength);
+    case 'hull':
+      return hullRadius(c.shape.points);
     case 'plane':
       return Infinity;
   }
 }
 
-const KIND = { box: SOLID_BOX, sphere: SOLID_SPHERE, capsule: SOLID_CAPSULE, plane: SOLID_PLANE } as const;
+const KIND = { box: SOLID_BOX, sphere: SOLID_SPHERE, capsule: SOLID_CAPSULE, plane: SOLID_PLANE, cylinder: SOLID_CYLINDER, hull: SOLID_HULL } as const;
 
 /** Broadphase, narrowphase and contact persistence. Used by every CPU solver. */
 export class ContactSystem {
@@ -93,8 +98,9 @@ export class ContactSystem {
         kind: KIND[s.type],
         p: new Float64Array(3),
         R: new Float64Array(9),
-        half: s.type === 'box' ? Float64Array.from(s.half) : Float64Array.of(0, s.type === 'capsule' ? s.halfLength : 0, 0),
-        radius: s.type === 'sphere' || s.type === 'capsule' ? s.radius : 0,
+        half: s.type === 'box' ? Float64Array.from(s.half) : s.type === 'hull' ? Float64Array.from(hullReach(s.points)) : Float64Array.of(0, 'halfLength' in s ? s.halfLength : 0, 0),
+        radius: 'radius' in s ? s.radius : 0,
+        ...(s.type === 'hull' ? { hull: hullOf(s.points) } : {}),
       };
     });
     const solid: number[] = [];
@@ -197,9 +203,9 @@ export class ContactSystem {
     const m = this.margin[b];
     for (let k = 0; k < 3; k++) {
       const extent =
-        c.kind === SOLID_BOX
+        c.kind === SOLID_BOX || c.kind === SOLID_HULL
           ? Math.abs(R[3 * k]) * c.half[0] + Math.abs(R[3 * k + 1]) * c.half[1] + Math.abs(R[3 * k + 2]) * c.half[2]
-          : Math.abs(R[3 * k + 1]) * c.half[1] + c.radius;
+          : Math.abs(R[3 * k + 1]) * c.half[1] + (c.kind === SOLID_CYLINDER ? c.radius * Math.sqrt(Math.max(0, 1 - R[3 * k + 1] ** 2)) : c.radius);
       lo[3 * i + k] = c.p[k] - extent - m;
       hi[3 * i + k] = c.p[k] + extent + m;
     }

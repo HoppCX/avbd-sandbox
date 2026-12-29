@@ -3,6 +3,7 @@
 import { cameraFrame, dot, sub } from '../render/math.ts';
 import { THEMES } from '../render/theme.ts';
 import type { CameraState, ThemeName } from '../render/types.ts';
+import { hullOf, hullReach } from '../math/hull.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
 import { groundHeight } from '../scene/ground.ts';
@@ -41,6 +42,7 @@ function boxOf(shape: VisualShape): Vec3 {
     case 'box': return shape.half;
     case 'capsule': case 'cylinder': return [shape.radius * 0.85, shape.halfLength + (shape.type === 'capsule' ? shape.radius * 0.7 : 0), shape.radius * 0.85];
     case 'torus': return [shape.radius * 0.8, shape.tube, shape.radius * 0.8];
+    case 'hull': return v3.scale(hullReach(shape.points), 0.8);
     case 'sphere': case 'plane': return [0, 0, 0];
   }
 }
@@ -184,6 +186,14 @@ export class Sketch {
             pen.arc(x, y, radius * (1 - 0.055 * k), 0.1 + 0.11 * k, 1.5 - 0.11 * k);
             pen.lineWidth = LINE * (1 - 0.15 * k);
             pen.stroke();
+          }
+        }); break;
+        case 'hull': add(centre, () => {
+          const { vertices, faces } = hullOf(shape.points), corners = vertices.map((p) => v3.add(centre, quat.rotate(q, p)));
+          for (const { normal: own, loop } of faces) {
+            const normal = quat.rotate(q, own);
+            if (dot(sub(corners[loop[0]!]!, eye), normal) >= 0) continue;
+            face(loop.map((i) => corners[i]!), normal[1] > 0.6 ? paper : sides[normal[0] * sun[0] + normal[2] * sun[2] > 0 ? 0 : 1]);
           }
         }); break;
         case 'capsule': case 'cylinder': add(centre, (d) => {

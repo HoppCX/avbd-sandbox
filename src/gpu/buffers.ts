@@ -4,6 +4,8 @@ import {
   POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
 } from './layout.ts';
 
+import { HullTable } from './hulls.ts';
+
 export interface Capacities {
   bodies: number;
   colliders: number;
@@ -14,6 +16,8 @@ export interface Capacities {
   pairs: number;
   manifolds: number;
   staticAdjacency: number;
+  /** vec4f for the records of hulls, behind the colliders in their buffer. */
+  hulls: number;
   /** Power of four >= colliders. */
   bvhLeaves: number;
   /** Power of two. */
@@ -42,6 +46,15 @@ export interface CapacityHints {
 /** Links whose failure is remembered until the next tick. Beyond that they still break, but nobody hears of it. */
 export const BREAK_LOG = 1023;
 
+/** Room for the hulls that visitors add: some forty different ones of ordinary size. */
+const SPARE_HULLS = 4096;
+
+function hullsIn(scene: SceneDesc): HullTable {
+  const table = new HullTable();
+  for (const { shape } of [...scene.colliders, ...scene.visuals]) if (shape.type === 'hull') table.add(shape.points);
+  return table;
+}
+
 const fitter = (maxBinding: number) => (want: number, words: number): number => Math.floor(Math.min(want, maxBinding / (words * 4)));
 
 /** More room for what overflowed. Returns the same numbers when the device cannot bind larger buffers. */
@@ -68,10 +81,14 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
     pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 16))), 2),
     manifolds,
     staticAdjacency: 2 * joints + 2 * springs + 4 * tets,
+    hulls: hullsIn(scene).size + (spare > 0 ? SPARE_HULLS : 0),
     bvhLeaves: nextPow4(colliders),
     hash: nextPow2(manifolds * 2),
   };
 }
+
+/** Where the records of hulls begin in the collider buffer, in vec4f. */
+export const hullBase = (caps: Pick<Capacities, 'colliders'>): number => (caps.colliders * COLLIDER_WORDS) / 4;
 
 /** Owns every simulation buffer. Passes receive this object and bind what they need. */
 export class WorldBuffers {
@@ -117,14 +134,14 @@ export class WorldBuffers {
     const S = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = (label: string, words: number, usage: number = S): GPUBuffer => device.createBuffer({ label, size: Math.max(16, words * 4), usage });
     const h = params.dt / params.substeps;
-    const packed = (this.packed = packScene(scene, h));
+    const packed = (this.packed = packScene(scene, h, hullBase(caps)));
     const n = scene.bodies.length;
 
     this.params = make('params', PARAMS_WORDS, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
     this.poses = make('poses', caps.bodies * 2 * POSE_WORDS);
     this.velocities = make('velocities', caps.bodies * VELOCITY_WORDS);
     this.bodies = make('bodies', caps.bodies * BODY_WORDS);
-    this.colliders = make('colliders', caps.colliders * COLLIDER_WORDS);
+    this.colliders = make('colliders', caps.colliders * COLLIDER_WORDS + caps.hulls * 4);
     this.planes = make('planes', caps.planes * COLLIDER_WORDS, S | GPUBufferUsage.UNIFORM);
     this.aabbs = make('aabbs', caps.colliders * AABB_WORDS);
     this.keys = make('keys', caps.bvhLeaves);
@@ -157,6 +174,7 @@ export class WorldBuffers {
     colliders.f.set(packed.colliders.f);
     for (let i = packed.colliderCount; i < caps.colliders; i++) colliders.u[i * COLLIDER_WORDS + COLLIDER.shape] = NONE;
     q.writeBuffer(this.colliders, 0, colliders.f);
+    if (packed.hulls.size > 0) q.writeBuffer(this.colliders, hullBase(caps) * 16, packed.hulls.data());
     q.writeBuffer(this.planes, 0, packed.planes.f);
     q.writeBuffer(this.joints, 0, packed.joints.f);
     q.writeBuffer(this.springs, 0, packed.springs.f);

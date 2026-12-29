@@ -5,6 +5,7 @@ import { BF, BODY, NONE, PLANE_BIT } from '../../src/gpu/layout.ts';
 import type { WorldBuffers } from '../../src/gpu/buffers.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
 import { Raycaster } from '../../src/gpu/passes/raycast.ts';
+import { hullOf } from '../../src/math/hull.ts';
 import type { Shape, Vec3 } from '../../src/scene/types.ts';
 import { storage, testDevice } from './helpers.ts';
 import { random } from './rng.ts';
@@ -31,6 +32,12 @@ function signedDistance(s: Shape, p: Vec3): number {
     case 'sphere': return Math.hypot(...p) - s.radius;
     case 'capsule': return Math.hypot(p[0], p[1] - Math.min(s.halfLength, Math.max(-s.halfLength, p[1])), p[2]) - s.radius;
     case 'plane': return p[1];
+    case 'cylinder': {
+      const e = [Math.hypot(p[0], p[2]) - s.radius, Math.abs(p[1]) - s.halfLength];
+      return Math.hypot(...e.map((x) => Math.max(x, 0))) + Math.min(0, Math.max(...e));
+    }
+    // Exact inside, and outside of everything but edges and corners.
+    case 'hull': return Math.max(...hullOf(s.points).faces.map((f) => dot(f.normal, p) - f.offset));
     case 'box': {
       const q = p.map((x, k) => Math.abs(x) - s.half[k]!);
       return Math.hypot(...q.map((x) => Math.max(x, 0))) + Math.min(0, Math.max(...q));

@@ -28,7 +28,7 @@ var<workgroup> part: array<Stats, 64>;
 
 fn colliderBox(c: Collider) -> Aabb {
   let none = Aabb(vec4f(vec3f(FAR), TAG_EMPTY), vec4f(vec3f(-FAR), -TAG_EMPTY));
-  if (c.shape > SHAPE_CAPSULE) { return none; }
+  if (c.shape == SHAPE_PLANE || c.shape > SHAPE_HULL) { return none; }
   let b = bodies[c.body];
   let x = poses[c.body];
   let v = velocities[c.body];
@@ -37,9 +37,12 @@ fn colliderBox(c: Collider) -> Aabb {
 
   let center = x.p.xyz + qrot(x.q, c.lp.xyz);
   var ext = vec3f(c.lp.w);
-  if (c.shape == SHAPE_BOX) {
+  if (c.shape == SHAPE_BOX || c.shape == SHAPE_HULL) {
     let r = qmat(qmul(x.q, c.lq));
     ext = abs(r[0]) * c.half.x + abs(r[1]) * c.half.y + abs(r[2]) * c.half.z;
+  } else if (c.shape == SHAPE_CYLINDER) {
+    let axis = qrot(qmul(x.q, c.lq), vec3f(0.0, 1.0, 0.0));
+    ext = ext * sqrt(max(vec3f(1.0) - axis * axis, vec3f(0.0))) + abs(axis) * c.half.y;
   } else if (c.shape == SHAPE_CAPSULE) {
     ext += abs(qrot(qmul(x.q, c.lq), vec3f(0.0, c.half.y, 0.0)));
   }

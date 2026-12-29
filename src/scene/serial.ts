@@ -3,6 +3,7 @@
 // Files and links come from strangers. Reading believes nothing: every count, index and number is checked before it is used, memory is only set
 // aside for what is really there, and whatever is wrong ends in a WorldFormatError with a sentence for the person who opened it.
 import { DEFAULT_PARAMS, MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
+import { MOST_VERTICES, hullMass, hullOf, hullRadius } from '../math/hull.ts';
 import { solidProperties } from './builder.ts';
 import { Reader, Table, WorldFormatError, Writer } from './serial-bytes.ts';
 import type {
@@ -56,7 +57,7 @@ const TURN = Math.SQRT1_2 / 32767;
 const SLICE = 128;
 
 const MOTIONS: readonly Motion[] = ['dynamic', 'static', 'kinematic'];
-const SHAPES = ['box', 'sphere', 'capsule', 'plane', 'cylinder', 'torus'] as const satisfies readonly VisualShape['type'][];
+const SHAPES = ['box', 'sphere', 'capsule', 'plane', 'cylinder', 'torus', 'hull'] as const satisfies readonly VisualShape['type'][];
 const ANGULAR = ['free', 'fixed', 'hinge', 'cone'] as const satisfies readonly AngularMode['type'][];
 const SPRINGS: readonly SpringMode[] = ['spring', 'rope', 'rod'];
 /** The place in this list is what the file says, so new parameters go to the end. */
@@ -66,7 +67,8 @@ const PARAMETERS = [
 ] as const satisfies readonly (keyof SolverParams)[];
 
 const BODY = { MOTION: 3, SOLID: 4, AS_IT_COLLIDES: 8, GRAVITY: 16 } as const;
-const COLLIDER = { SHAPE: 3, PLACED: 4, FRICTIONS: 8, FILTER: 16, FAMILY: 32 } as const;
+/** The first four shapes are the first there were; the upper half of the number of a shape has gone where there was room. */
+const COLLIDER = { SHAPE: 3, PLACED: 4, FRICTIONS: 8, FILTER: 16, FAMILY: 32, MORE_SHAPE: 6 } as const;
 const STATE = { TURNED: 1, MOVING: 2, SPINNING: 4, LARGEST: 3 } as const;
 const JOINT = {
   X: 1, Y: 2, Z: 4, TRAVEL: 8, ANGULAR: 4, LIMIT: 64, MOTOR: 128, SOFT: 256, SOFT_TURN: 512, FORCE: 1024, TORQUE: 2048, COLLIDE: 4096,
@@ -86,13 +88,15 @@ function writeShape(w: Writer, s: VisualShape): void {
     case 'sphere': w.f32(s.radius); break;
     case 'capsule': case 'cylinder': w.f32(s.radius, s.halfLength); break;
     case 'torus': w.f32(s.radius, s.tube); break;
+    case 'hull': w.u8(s.points.length); for (const p of s.points) w.f32(...p); break;
     case 'plane': break;
   }
 }
 
 function writeCollider(w: Writer, c: ColliderDesc): void {
   const placed = isPlaced(c), filtered = c.group !== 1 || c.mask !== 0xffff, frictions = c.frictionDynamic !== c.frictionStatic;
-  w.u8(SHAPES.indexOf(c.shape.type) | (placed ? COLLIDER.PLACED : 0) | (frictions ? COLLIDER.FRICTIONS : 0) | (filtered ? COLLIDER.FILTER : 0) | (c.family ? COLLIDER.FAMILY : 0));
+  const shape = SHAPES.indexOf(c.shape.type);
+  w.u8((shape & COLLIDER.SHAPE) | ((shape >> 2) << COLLIDER.MORE_SHAPE) | (placed ? COLLIDER.PLACED : 0) | (frictions ? COLLIDER.FRICTIONS : 0) | (filtered ? COLLIDER.FILTER : 0) | (c.family ? COLLIDER.FAMILY : 0));
   writeShape(w, c.shape);
   if (placed) w.f32(...c.pos, ...c.rot);
   w.f32(c.frictionStatic);
@@ -334,12 +338,28 @@ function readRotation(r: Reader): Quat {
   return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
 }
 
+/** Nothing but corners, around the centre of mass and along the principal axes, as placedHull makes them. */
+function readHull(r: Reader): Vec3[] {
+  const count = r.u8();
+  r.check(count >= 4 && count <= MOST_VERTICES, 'a hull with an impossible number of corners');
+  const points = Array.from({ length: count }, () => readVec(r, FARTHEST, 'a corner of a hull')), size = hullRadius(points);
+  let sound = false;
+  try {
+    const hull = hullOf(points), { volume, centroid, tensor } = hullMass(hull), trace = tensor[0] + tensor[4] + tensor[8];
+    sound = hull.vertices.length === count && volume > 1e-15 && Math.hypot(...centroid) < 1e-3 * size
+      && Math.abs(tensor[1]) + Math.abs(tensor[2]) + Math.abs(tensor[5]) < 1e-3 * trace;
+  } catch { /* flat, or not convex */ }
+  r.check(sound, 'a hull that is none');
+  return points;
+}
+
 function readShape(r: Reader, type: VisualShape['type'] | undefined): VisualShape {
   switch (type) {
     case 'box': return { type, half: [readSize(r), readSize(r), readSize(r)] };
     case 'sphere': return { type, radius: readSize(r) };
     case 'capsule': case 'cylinder': return { type, radius: readSize(r), halfLength: readSize(r) };
     case 'torus': return { type, radius: readSize(r), tube: readSize(r) };
+    case 'hull': return { type, points: readHull(r) };
     case 'plane': return { type };
     default: r.check(false, 'an unknown shape'); return { type: 'plane' };
   }
@@ -347,7 +367,9 @@ function readShape(r: Reader, type: VisualShape['type'] | undefined): VisualShap
 
 function readCollider(r: Reader): Omit<ColliderDesc, 'body'> {
   const flags = r.u8();
-  const shape = readShape(r, SHAPES[flags & COLLIDER.SHAPE]) as ColliderDesc['shape'];
+  const type = SHAPES[(flags & COLLIDER.SHAPE) | ((flags >> COLLIDER.MORE_SHAPE) << 2)];
+  r.check(type !== 'torus', 'a shape that cannot collide');
+  const shape = readShape(r, type) as ColliderDesc['shape'];
   const pos: Vec3 = flags & COLLIDER.PLACED ? readVec(r, FARTHEST, 'the place of a collider') : [0, 0, 0];
   const rot: Quat = flags & COLLIDER.PLACED ? readRotation(r) : [0, 0, 0, 1];
   const frictionStatic = r.f32(0, 100, 'friction');
