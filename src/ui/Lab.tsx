@@ -28,6 +28,7 @@ export function LabLabels(): JSX.Element | null {
     const anchors = state.labAnchors.value;
     const items = list.current?.children;
     if (!items) return;
+    list.current!.classList.toggle('is-bare', anchors[0]?.bare === true);
     for (let i = 0; i < items.length; i++) {
       const el = items[i] as HTMLElement;
       const anchor = anchors[i];

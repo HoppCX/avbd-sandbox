@@ -122,6 +122,8 @@ export class App {
   /** Device pixels per CSS pixel when the canvas got its size. */
   private density = 0;
   private labInsets: Partial<Insets> = {};
+  /** Where the panels were when a figure was last fitted between them. */
+  private labPanels = '';
   private shareTimer = 0;
   private hint = 0;
 
@@ -515,7 +517,7 @@ export class App {
       const view = lab.lab.frame({ width: port.width, height: strip }, [], captions);
       this.camera.frame({ ...view, distance: (view.distance * port.height) / strip }, true);
     } else {
-      const panels = [...document.querySelectorAll(LAB_PANELS)].map((el) => el.getBoundingClientRect());
+      const panels = rectsOf(LAB_PANELS);
       this.camera.frame(lab.lab.frame(port, panels, captions), true);
     }
   }
@@ -641,10 +643,14 @@ export class App {
   /** What the panels cover. Figures of the Lab are fitted between them by frameLab. */
   private insets(): Partial<Insets> {
     if (!this.state.ui.visible.value) return this.lab ? this.labInsets : {};
-    const { labInsets } = this, port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+    const port = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
     if (!this.lab) return measureInsets(port);
-    // On a small screen a sheet slides in and can be dragged, and the figure goes along with it.
-    if (labInsets.top !== undefined && Math.abs(measureInsets(port).bottom - labInsets.bottom!) > 0.5) this.frameLab();
+    // On a small screen a panel slides in and can be dragged, and the figure goes along with it.
+    if (port.width <= 720 || port.height <= 520) {
+      const panels = rectsOf(`${LAB_PANELS}, .tool-slip`).map(({ left, top }) => `${Math.round(left)},${Math.round(top)}`).join();
+      if (panels !== this.labPanels) this.frameLab();
+      this.labPanels = panels;
+    }
     return this.labInsets;
   }
 
@@ -812,6 +818,8 @@ const visible = (): Promise<void> => new Promise((resolve) => {
   document.addEventListener('visibilitychange', look);
   look();
 });
+
+const rectsOf = (selector: string): DOMRect[] => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
 
 /** Lets the browser show what has changed before a long computation. Hidden tabs do not paint, hence the timer. */
 const nextPaint = (): Promise<void> => new Promise((resolve) => {

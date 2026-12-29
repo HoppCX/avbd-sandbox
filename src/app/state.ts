@@ -141,6 +141,8 @@ export interface LabAnchor {
   visible: boolean;
   /** The variant's telling number, on a line of its own: "0.4 % stretch". */
   note?: string;
+  /** There is room for the letter, but not for the name. */
+  bare?: boolean;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ statistics

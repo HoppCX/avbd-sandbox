@@ -12,15 +12,27 @@ import type { FigureDef, MetricDef } from './types.ts';
 const PAUSE = 1.5;
 /** CSS pixels kept free around a figure. */
 const MARGIN = 24;
+/** On a small one. */
+const SMALL_MARGIN = 10;
 /** CSS pixels between a variant and its sub-caption, between two captions, and the height of a line of captions. */
 const LABEL_GAP = 10;
 const LABEL_SPACE = 14;
 const LABEL_LINE = 54;
+/** The same without a number. */
+const LETTER_LINE = 36;
 const MAX_LINES = 4;
 /** From the top of a caption to the middle of its name, which stands level with a variant beside it. */
 const LABEL_LEVEL = 12;
 /** Sub-captions move down by up to this much to share one baseline when the variants stand at an angle to the picture. */
 const BASELINE_REACH = 120;
+
+/**
+ * How much a sub-caption says: letter, full name, number and what it is; letter, short name and number; letter and number; the letter alone.
+ * Small windows get the first of `BRIEF` that leaves the figure at least this share of the size it could have.
+ */
+type Detail = 'full' | 'short' | 'number' | 'letter';
+const BRIEF = ['short', 'number', 'letter'] as const;
+const WORTHY = 0.75;
 
 /** What one tick of the display clock did: `waiting` for solvers that are too slow, or `resting` at the end of the figure. */
 export type Beat = 'moved' | 'waiting' | 'resting' | 'restarted';
@@ -70,6 +82,8 @@ export class LabController {
   /** Beats spent on the last picture. */
   private rested = 0;
   private touched = false;
+  /** As the latest fit has found room for. */
+  private detail: Detail = 'full';
 
   constructor(readonly figure: BuiltFigure, private readonly client: LabClient) {
     const { def, variants } = figure;
@@ -174,16 +188,43 @@ export class LabController {
   /** The line under each sub-caption. */
   private notes(): string[] {
     const { quote } = this.figure.def, what = quote?.stat === 'max' ? `peak ${quote.noun}` : quote?.noun;
-    return this.quotes().map((q, i) => (this.client.state[i]!.diverged ? q : `${q} ${what}`));
+    return this.quotes().map((q, i) => (this.client.state[i]!.diverged || this.detail !== 'full' ? q : `${q} ${what}`));
   }
 
   // --------------------------------------------------------------------------------------------------------------- view
 
   /** Camera that shows every variant with its sub-caption, clear of the panels (rectangles in CSS pixels). Without captions it can come closer. */
   frame(port: Viewport, panels: readonly Rect[], captions = true): CameraDesc {
+    // The interface goes by the same limits (src/ui/media.ts).
+    const small = port.width <= 720 || port.height <= 520;
+    const tries = (small && captions ? BRIEF : ['full'] as const).map((detail) => {
+      this.detail = detail;
+      const camera = this.framed(port, panels, captions);
+      return { detail, camera, fits: this.fits(camera, port, panels) };
+    });
+    const good = tries.filter((t) => t.fits), closest = Math.min(...good.map((t) => t.camera.distance));
+    const { detail, camera } = good.find((t) => t.camera.distance * WORTHY <= closest) ?? tries.at(-1)!;
+    this.detail = detail;
+    return camera;
+  }
+
+  /** Too many lines of captions in too small a space leave nothing for the figure, or do not find a place themselves. */
+  private fits(camera: CameraDesc, port: Viewport, panels: readonly Rect[]): boolean {
+    const state = cameraState(camera), seen = onScreen(this.figure.variants.map((v) => v.bounds), state, port).filter((r) => r !== null), widths = this.widths();
+    const labels = this.spots(state, port).map((s, i): Rect => ({ left: s.x - widths[i]! / 2, right: s.x + widths[i]! / 2, top: s.y, bottom: s.y + this.lineHeight - LABEL_GAP }));
+    const free = (r: Rect): boolean => r.left >= 0 && r.top >= 0 && r.right <= port.width && r.bottom <= port.height
+      && !panels.some((p) => r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top);
+    return [...seen, ...labels].every(free);
+  }
+
+  private get margin(): number { return this.detail === 'full' ? MARGIN : SMALL_MARGIN; }
+  private get lineHeight(): number { return this.detail === 'letter' ? LETTER_LINE : LABEL_LINE; }
+
+  private framed(port: Viewport, panels: readonly Rect[], captions: boolean): CameraDesc {
     const boxes = this.figure.variants.map((v) => v.bounds), { camera: view } = this.figure.def;
     const fit = (extra: Insets): CameraDesc => fitFigure(boxes, view, port, panels, extra, this.figure.groundY);
-    let extra: Insets = { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN };
+    const { margin } = this;
+    let extra: Insets = { left: margin, right: margin, top: margin, bottom: margin };
     let camera = fit(extra);
     // Room for what the captions stick out by. A smaller picture brings them closer together, which can take another line, hence the rounds.
     for (let round = 0; captions && round < 5; round++) {
@@ -198,33 +239,33 @@ export class LabController {
   /** How far the sub-captions reach beyond the variants, with a margin of their own. */
   private overhang(camera: CameraState, port: Viewport): Omit<Insets, 'top'> {
     const seen = onScreen(this.figure.variants.map((v) => v.bounds), camera, port).filter((r) => r !== null);
-    const figure = union(seen), widths = this.widths(port), spots = this.spots(camera, port);
-    const captions = union(spots.map((s, i) => ({ left: s.x - widths[i]! / 2, right: s.x + widths[i]! / 2, top: s.y, bottom: s.y + LABEL_LINE - LABEL_GAP })));
-    return { left: figure.left - captions.left + MARGIN / 2, right: captions.right - figure.right + MARGIN / 2, bottom: captions.bottom - figure.bottom + MARGIN / 2 };
+    const figure = union(seen), widths = this.widths(), spots = this.spots(camera, port);
+    const captions = union(spots.map((s, i) => ({ left: s.x - widths[i]! / 2, right: s.x + widths[i]! / 2, top: s.y, bottom: s.y + this.lineHeight - LABEL_GAP })));
+    return { left: figure.left - captions.left + this.margin / 2, right: captions.right - figure.right + this.margin / 2, bottom: captions.bottom - figure.bottom + this.margin / 2 };
   }
 
   /** Rough widths of the sub-captions: the serif label with its "(a) ", and the note, which leaves room for the longest number. */
-  private widths(port: Viewport): number[] {
-    const { quote } = this.figure.def, note = quote ? 6.8 * (quote.noun.length + (quote.stat === 'max' ? 13 : 8)) : 0;
-    // In its narrow layout (src/ui/media.ts) the interface shows the short names.
-    const small = port.width <= 720 || port.height <= 520;
-    return this.model.variants.map((v) => Math.max(26 + 6.8 * (small ? v.short : v.label).length, note));
+  private widths(): number[] {
+    const { quote } = this.figure.def, { detail } = this, note = quote && detail !== 'letter' ? 6.8 * (detail === 'full' ? quote.noun.length + (quote.stat === 'max' ? 13 : 8) : 8) : 0;
+    return this.model.variants.map((v) => Math.max(26 + (detail === 'full' ? 6.8 * v.label.length : detail === 'short' ? 7.4 * v.short.length : 0), note));
   }
 
   /** Lines over which the sub-captions have to be spread so that neighbours on one line do not run into each other. */
   private linesFor(spots: readonly LabelSpot[], widths: readonly number[]): number {
     const collide = (i: number, k: number): boolean => {
       const a = spots[i]!, b = spots[k]!;
-      return a.visible && b.visible && Math.abs(a.x - b.x) < (widths[i]! + widths[k]!) / 2 + LABEL_SPACE && Math.abs(a.y - b.y) < LABEL_LINE;
+      return a.visible && b.visible && Math.abs(a.x - b.x) < (widths[i]! + widths[k]!) / 2 + LABEL_SPACE && Math.abs(a.y - b.y) < this.lineHeight;
     };
     let lines = 1;
-    while (lines < MAX_LINES && spots.some((_, i) => i >= lines && collide(i, i - lines))) lines++;
+    // Letters alone may stand close, and a figure with no room for more does not get smaller for them.
+    const most = this.detail === 'letter' ? 2 : MAX_LINES;
+    while (lines < most && spots.some((_, i) => i >= lines && collide(i, i - lines))) lines++;
     return lines;
   }
 
   /** The middle of the upper edge of every sub-caption. */
   private spots(camera: CameraState, port: Viewport): LabelSpot[] {
-    const boxes = this.figure.variants.map((v) => v.bounds), widths = this.widths(port), { captions = 'under' } = this.figure.def;
+    const boxes = this.figure.variants.map((v) => v.bounds), widths = this.widths(), { captions = 'under' } = this.figure.def;
     const seen = onScreen(boxes, camera, port), figure = union(seen.filter((r) => r !== null));
     if (captions === 'beside') {
       return seen.map((r, i) => (r
@@ -237,12 +278,12 @@ export class LabController {
       spots = spots.map((s, i) => ({ ...s, x: left + (i + 0.5) * pitch, y: bottom }));
     }
     const lines = this.linesFor(spots, widths);
-    return spots.map((s, i) => ({ ...s, y: s.y + LABEL_GAP + (i % lines) * LABEL_LINE }));
+    return spots.map((s, i) => ({ ...s, y: s.y + LABEL_GAP + (i % lines) * this.lineHeight }));
   }
 
   /** Where the sub-captions go, with the quoted numbers. */
   anchors(camera: CameraState, port: Viewport): LabAnchor[] {
-    const notes = this.notes();
-    return this.spots(camera, port).map((s, i) => ({ ...s, ...(notes[i] ? { note: notes[i] } : {}) }));
+    const { detail } = this, notes = detail === 'letter' ? [] : this.notes(), bare = detail === 'number' || detail === 'letter' ? { bare: true } : {};
+    return this.spots(camera, port).map((s, i) => ({ ...s, ...bare, ...(notes[i] ? { note: notes[i] } : {}) }));
   }
 }

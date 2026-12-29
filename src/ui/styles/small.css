@@ -33,7 +33,7 @@
   /* --------------------------------------------------------------- sheets */
 
   .inspector, .inspector.is-algorithm, .instruments, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
-    position: absolute; top: auto; left: 0 !important; right: 0; bottom: var(--dock); width: auto; max-height: min(50dvh, 480px);
+    position: absolute; top: auto; left: 0 !important; right: 0; bottom: var(--dock); width: auto; max-height: clamp(260px, 100dvh - var(--dock) - 300px, 440px);
     display: flex; flex-direction: column; overflow: hidden; border-left: 0; border-right: 0; border-bottom: 0; animation: raise 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
   @keyframes raise { from { translate: 0 100%; } }

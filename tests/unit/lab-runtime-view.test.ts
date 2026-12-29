@@ -173,6 +173,27 @@ describe('framing', () => {
     }
   });
 
+  it('shortens the sub-captions on a phone rather than the figure', async () => {
+    const dock = { left: 0, top: 336, right: 844, bottom: 390 }, title = { left: 0, top: 0, right: 394, bottom: 90 }, sheet = { left: 444, top: 0, right: 844, bottom: 336 };
+    const cases: { port: { width: number; height: number }; panels: Rect[]; bare?: boolean }[] = [
+      { port: { width: 390, height: 650 }, panels: [], bare: false },
+      // Above a sheet, and beside one with the phone on its side.
+      { port: { width: 390, height: 140 }, panels: [], bare: true },
+      { port: { width: 844, height: 390 }, panels: [title, sheet, dock] },
+    ];
+    const def = crowdedFigure(), lab = await open(def), variants = buildFigure(def).variants.map((v) => v.bounds);
+    for (const { port, panels, bare } of cases) {
+      const camera = lab.frame(port, panels), anchors = lab.anchors(cameraState(camera), port);
+      if (bare !== undefined) expect(anchors.some((a) => a.bare), JSON.stringify(port)).toBe(bare);
+      const parts = [onScreen(variants, camera, port), ...anchors.map((a) => ({ left: a.x - 13, right: a.x + 13, top: a.y, bottom: a.y + 24 }))];
+      for (const part of parts) {
+        expect(part.top).toBeGreaterThanOrEqual(0);
+        expect(part.bottom).toBeLessThanOrEqual(port.height);
+        for (const p of panels) expect(part.left < p.right && part.right > p.left && part.top < p.bottom && part.bottom > p.top, JSON.stringify({ part, p })).toBe(false);
+      }
+    }
+  });
+
   it('puts sub-captions in the middle under each variant', () => {
     const port = { width: 1600, height: 1000 }, camera = fitCamera(boxes, { yaw: 0, pitch: 0 }, port, NO_INSETS);
     const spots = underBoxes(boxes, cameraState(camera), port);
