@@ -520,7 +520,9 @@ The names of the two sides are text on the page. In films and stills `split-titl
 `SceneDef.keys` and `SceneDef.controls` say which of two sticks and a button a scene listens to, and what they do there (`Controls` in `src/scene/types.ts`).
 Scripts get `SceneRuntime.input` and turn it into motor speeds, winches (`setReelSpeed` on a rope or a rod, which holds a load without creeping: a motor at
 speed 0 gives way by a fraction of a millimetre per second) and magnets (`grip`: `src/app/grips.ts` sends a ray from the face of the magnet, in its own frame,
-and welds what it finds within reach). `src/app/chase.ts` keeps the camera behind a body followed with `follow(body, true)`; whoever turns the view has it for
+and welds what it finds within reach). `src/app/chase.ts` keeps the camera behind a body followed with `follow(body, true)`:
+poses come back a few ticks late and at every other tick, so it works out from the last speed where the body is in the picture being drawn, and critically damped
+springs make good what that misses; whoever turns the view has it for
 as long as the hand is on it and a few seconds longer. `tests/machines.ts` drives a scene on the CPU solver.
 
 ### Dust, chips and sparks

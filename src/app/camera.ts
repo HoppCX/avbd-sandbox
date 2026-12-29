@@ -293,12 +293,11 @@ export class OrbitCamera {
     this.turned = (this.turned ?? 0) + turn;
     home.yaw += turn;
     if (moving || this.untouched < LEAVE_ALONE) this.untouched += dt;
-    if (!this.held) {
-      for (const o of [goal, now, ...others]) o.yaw += turn;
-    }
-    if (this.untouched < LEAVE_ALONE) return;
-    const soft = Math.min(1, this.untouched - LEAVE_ALONE), t = this.held ? soft * (1 - Math.exp(-RETURN * dt)) : 0;
-    if (t === 0) return;
+    // On the way back it takes part in the turns again, more and more, or it would never catch up in a bend.
+    const soft = this.held ? Math.min(1, Math.max(0, this.untouched - LEAVE_ALONE)) : 1;
+    for (const o of [goal, now, ...others]) o.yaw += turn * soft;
+    if (!this.held || soft === 0) return;
+    const t = soft * (1 - Math.exp(-RETURN * dt));
     const away = goal.yaw - home.yaw, short = Math.atan2(Math.sin(away), Math.cos(away));
     goal.yaw -= short * t;
     goal.pitch += (home.pitch - goal.pitch) * t;

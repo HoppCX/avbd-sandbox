@@ -965,7 +965,7 @@ export class App {
     // While paused, or in a figure with captions, nothing should move by itself.
     this.camera.sways = state.playing.value && !this.stage.leading && !this.lab && !this.director && !reducedMotion.matches;
     this.camera.sways = state.playing.value && !this.lab && !this.director && !this.chase && !reducedMotion.matches;
-    this.ride(dt);
+    this.ride(dt, at ?? this.tickCount - 1 + phase);
     this.camera.update(dt);
     this.tools.update(dt, !this.clock.replaying);
     this.marks.draw(this.tools.gizmos, dt, this.tools.accent);
@@ -1005,13 +1005,13 @@ export class App {
     return drawn;
   }
 
-  /** Keeps the view behind the vehicle. */
-  private ride(dt: number): void {
+  /** Keeps the view behind the vehicle. `shown`: the moment that the picture shows, in ticks. */
+  private ride(dt: number, shown: number): void {
     const { chase, world } = this, body = world?.scene.follow;
     if (!chase || !world || body === undefined) return;
     const at = world.watched?.get(body);
     if (at) chase.hear(world.stats.tick, at, reducedMotion.matches ? undefined : world.watchedTurns?.get(body), world.params.dt);
-    const { by, turn } = chase.update(dt, world.past?.at == null ? dt * Math.max(0, this.clock.pace) : 0);
+    const { by, turn } = chase.update(dt, shown);
     this.camera.trail(by, turn, chase.pace > 0.3, dt);
   }
 
