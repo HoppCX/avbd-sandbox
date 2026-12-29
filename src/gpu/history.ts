@@ -301,10 +301,11 @@ export class History {
    */
   async prepare(engine: Engine, moment: Moment): Promise<void> {
     if (this.allocating || this.budget === 0) return;
-    const { head, stride } = this.shape(engine, moment, this.last < 0);
+    // Only a history that begins with the world begins without contacts. Most begin later, when their kernels have been compiled.
+    const { head, stride } = this.shape(engine, moment, moment.tick === 0 && this.last < 0);
     const need = (head + stride * segmentTicks(head, stride, this.budget)) * 4;
     const { maxStorageBufferBindingSize: largest } = this.device.limits;
-    if (this.spare && this.spare.size >= Math.min(need * 0.75, largest)) return;
+    if (this.spare && this.spare.size >= Math.min(Math.max(need * 0.75, (head + TICKS_DENSE * stride) * 4), largest)) return;
     // One that is too small still serves until there is a better one.
     let found = false;
     while (this.segments.length > 1 && this.size + need > this.budget) {

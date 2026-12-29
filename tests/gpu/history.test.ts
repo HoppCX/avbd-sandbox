@@ -233,6 +233,22 @@ describe('the past', () => {
     expect(past.resume()).toBe(91);
   });
 
+  it('also begins after things have come to touch, as in the application, where what records it is compiled last', async () => {
+    const world = await makeWorld(build('jenga'));
+    Object.defineProperty(world, 'recording', { configurable: true, get: () => false });
+    await run(world, 20);
+    expect(world.past.last).toBeLessThan(world.past.first);
+    delete (world as unknown as Record<string, unknown>)['recording'];
+    for (let i = 0; i < 12; i++) await run(world, 4);
+    const { past } = world;
+    expect(past.last).toBe(68);
+    // The first ticks may go by before the device has confirmed the memory.
+    expect(past.last - past.first).toBeGreaterThan(30);
+    past.show(60);
+    expect(past.resume()).toBe(60);
+    wentBack(world, 60);
+  });
+
   it('is as long as the memory allows', async () => {
     const world = await makeWorld(build('jenga'));
     await run(world, 100);
