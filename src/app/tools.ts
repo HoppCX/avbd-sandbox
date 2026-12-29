@@ -30,6 +30,8 @@ const TRACE_LIFE = 0.9;
 const DASHES = 16;
 /** CSS pixels: a pointer this close to where it rested is still over the same thing, and a cut shorter than this is a click. */
 const SAME_PLACE = 3;
+/** Seconds between two looks at a scene that stands still, from the same place at the same place. */
+const LOOK_AGAIN = 0.5;
 const SHORTEST_CUT = 6;
 /** Seconds after a cut in which broken links are put down to it. The count comes from the graphics card, and late. */
 const CUT_ANSWER = 1.5;
@@ -125,6 +127,8 @@ export class Tools {
   /** What was under the hovering pointer lately, and where the pointer was then. */
   private seen: { at: Point; hit: PickHit | null } | null = null;
   private hoverBusy = false;
+  /** The latest question what is under the hovering pointer, and the seconds since. */
+  private looked: { ray: Ray; age: number } | null = null;
   private grabbed: Grabbed | null = null;
   private carried: Carried | null = null;
   private picks = 0;
@@ -334,7 +338,7 @@ export class Tools {
       }
       if (stroke.tool === 'throw' || (stroke.start && !this.grabbed)) void this.track(world, stroke);
     }
-    if (world && !stroke && this.hover && this.state.tool.value !== 'cut' && !this.hoverBusy) void this.look(world, this.hover);
+    if (world && !stroke && this.hover && this.state.tool.value !== 'cut' && !this.hoverBusy) this.wonder(world, this.hover, dt);
     if (world && this.severed) this.countSevered(world, this.severed, dt);
     this.draw(dt);
   }
@@ -591,9 +595,19 @@ export class Tools {
     }
   }
 
-  private async look(world: SimWorld, at: Point): Promise<void> {
+  /** Asks what is under the pointer whenever the answer may have changed. A paused scene with a mouse resting on it leaves the graphics card alone. */
+  private wonder(world: SimWorld, at: Point, dt: number): void {
+    const ray = this.camera.ray(at.x, at.y), { looked } = this;
+    if (looked) looked.age += dt;
+    const same = looked && v3.distance(looked.ray.origin, ray.origin) === 0 && v3.distance(looked.ray.direction, ray.direction) === 0;
+    if (this.still && this.seen && same && looked.age < LOOK_AGAIN) return;
+    this.looked = { ray, age: 0 };
+    void this.look(world, at, ray);
+  }
+
+  private async look(world: SimWorld, at: Point, ray: Ray): Promise<void> {
     this.hoverBusy = true;
-    const hit = await this.pick(world, this.camera.ray(at.x, at.y));
+    const hit = await this.pick(world, ray);
     this.hoverBusy = false;
     this.seen = this.hover && !this.stroke && world === this.world() ? { at, hit } : null;
   }
