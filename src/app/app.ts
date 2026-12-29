@@ -53,8 +53,6 @@ const REPLAY = 10;
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
 const REPEATS = 2;
-/** Visitors who asked their system for less motion get no moves of the camera that they did not make. */
-const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** How much faster a scene arrives that replaces another. */
 const NEXT_PACE = 1.6;
 /** Seconds of the arrival that one slow frame may skip. */
@@ -66,6 +64,7 @@ const HOVER = 90;
 /** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
 const PATIENCE = 400;
 
+/** Visitors who asked their system for less motion get no moves of the camera that they did not make. */
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /** What it takes to build a scene again. */
@@ -427,7 +426,7 @@ export class App {
     this.camera.frame(this.opening(scene, camera));
     if (camera) this.camera.jump(camera);
     // The drawing shows the place from which the camera will swing into the scene.
-    if (!stillness.matches) this.camera.open(1, true);
+    if (!reducedMotion.matches) this.camera.open(1, true);
     const canvas = document.createElement('canvas');
     canvas.className = 'sketch';
     this.canvas.after(canvas);
@@ -522,7 +521,7 @@ export class App {
     this.figure = lab;
     this.solvable = false;
     // The same scene again is simply there, and so is a saved one, and every scene for those who want less motion.
-    const calm = sameScene || !arrive || request.def.category === 'own' || stillness.matches;
+    const calm = sameScene || !arrive || request.def.category === 'own' || reducedMotion.matches;
     this.revealed();
     this.reveal = calm ? Infinity : 0;
     if (!calm) void this.engine?.compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
@@ -541,7 +540,7 @@ export class App {
     this.plotted = 0;
     this.companion = null;
     // Whoever has asked for less motion keeps the view of the whole.
-    this.director = world.scene.shots && !stillness.matches ? new Director(world.scene) : null;
+    this.director = world.scene.shots && !reducedMotion.matches ? new Director(world.scene) : null;
     this.clock.reset();
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
@@ -657,7 +656,7 @@ export class App {
     if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
     this.camera.setInsets(this.insets());
     // While paused, or in a figure with captions, nothing should move by itself.
-    this.camera.sways = state.playing.value && !this.lab && !this.director && !stillness.matches;
+    this.camera.sways = state.playing.value && !this.lab && !this.director && !reducedMotion.matches;
     this.camera.update(dt);
     this.tools.update(dt);
     if (this.sketch) this.drawSketch(this.sketch);
