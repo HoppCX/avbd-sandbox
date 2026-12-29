@@ -13,7 +13,7 @@ const PUSH = 90;
 export const contraption: SceneDef = {
   id: 'contraption',
   title: 'Chain reaction',
-  category: 'machines',
+  category: 'showpieces',
   caption: 'One push on a marble, and eight stages set each other off until a trebuchet brings down a crate of balls. On the way, chain links of 150 grams carry 120 kilograms of iron.',
   hint: 'The marble is pushed after a second and a half, or with Space, which then sends more marbles down. Take a part away and see where it stops.',
   keys: [' '],

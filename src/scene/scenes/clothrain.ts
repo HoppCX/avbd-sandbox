@@ -5,7 +5,7 @@ import type { SceneDef, Vec3 } from '../types.ts';
 import { createRng, type Rng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
-import { countOption, floor, integerOption, paint, read } from './common.ts';
+import { PIGMENT, countOption, floor, integerOption, paint, read } from './common.ts';
 
 const BODIES = countOption('count', 'Bodies', 500, 35_000, 2000, 6000);
 const CLOTH = integerOption('cloth', 'Cloth vertices per side', 30, 150, 100);
@@ -29,11 +29,13 @@ function jack(b: SceneBuilder, at: Vec3, rng: Rng, material: number): void {
   }
 }
 
-/** Twelve hues around the wheel, held back from full saturation. */
-function hue(t: number): Vec3 {
-  const channel = (offset: number): number => 0.55 + 0.33 * Math.cos(2 * Math.PI * (t + offset));
-  return [channel(0), channel(-1 / 3), channel(1 / 3)];
-}
+/** Across the shower, from left to right. */
+const SWEEP = [PIGMENT.oxblood, PIGMENT.vermilion, PIGMENT.ochre, PIGMENT.sage, PIGMENT.verdigris, PIGMENT.prussian];
+const TONES = 11;
+const tone = (i: number): Vec3 => {
+  const t = (i / TONES) * (SWEEP.length - 1), k = Math.floor(t);
+  return v3.lerp([...SWEEP[k]!], [...SWEEP[k + 1]!], t - k);
+};
 
 export const clothrain: SceneDef = {
   id: 'clothrain',
@@ -49,8 +51,8 @@ export const clothrain: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(14);
     floor(b, [0.66, 0.68, 0.66]);
-    const sheet = paint(b, 'bone', { roughness: 0.8 });
-    const hues = Array.from({ length: 12 }, (_, i) => paint(b, hue(i / 14), { roughness: 0.45 }));
+    const sheet = paint(b, [0.42, 0.5, 0.56], { roughness: 0.8 });
+    const tones = Array.from({ length: TONES }, (_, i) => paint(b, tone(i), { roughness: 0.45 }));
 
     const spacing = SPAN / (side - 1);
     const edge = 2;
@@ -78,8 +80,8 @@ export const clothrain: SceneDef = {
       const k = Math.floor(n / perSide) % perSide;
       const layer = Math.floor(n / (perSide * perSide));
       const x = (i - (perSide - 1) / 2) * cell;
-      const hueIndex = Math.min(11, Math.floor((i / perSide) * 12));
-      jack(b, [x + 0.6, HEIGHT + 0.7 + layer * 0.45, (k - (perSide - 1) / 2) * cell], rng, hues[hueIndex]!);
+      const across = Math.min(TONES - 1, Math.floor((i / perSide) * TONES));
+      jack(b, [x + 0.6, HEIGHT + 0.7 + layer * 0.45, (k - (perSide - 1) / 2) * cell], rng, tones[across]!);
     }
 
     b.headroom(512);

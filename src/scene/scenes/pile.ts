@@ -21,7 +21,8 @@ export const pile: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(11);
     floor(b);
-    const mats = paints(b, ['bone', 'bone', 'blush', 'sage', 'ochre', 'verdigris', 'sienna'], { roughness: 0.75, pattern: 2 });
+    const sand = paints(b, [[0.76, 0.66, 0.52], [0.7, 0.59, 0.45], [0.8, 0.72, 0.6], [0.64, 0.52, 0.39]], { roughness: 0.8, pattern: 2 });
+    const glazed = paints(b, ['teal', 'verdigris', [0.16, 0.5, 0.5]], { roughness: 0.5, pattern: 2 });
 
     // Proportions of the figure: the height grows with the radius, so the count fixes both.
     const rows = target < 12_000 ? 2 : target < 40_000 ? 3 : 5;
@@ -43,7 +44,8 @@ export const pile: SceneDef = {
           b.box([half, height / 2, depth / 2], {
             at: [radius * Math.cos(angle), y, radius * Math.sin(angle)],
             rot: quat.fromAxisAngle([0, 1, 0], -(angle + Math.PI / 2)),
-            material: rng.pick(mats),
+            // Every fifth course is glazed, so that one sees where the blocks of the rubble came from.
+            material: rng.pick(course % 5 === 3 ? glazed : sand),
             friction: 0.7,
             density: 900,
           });
@@ -56,12 +58,12 @@ export const pile: SceneDef = {
     const radius = Math.min(3.5, Math.max(1.1, 0.42 * wall));
     const velocity = [0, 0, -14] as const;
     b.sphere(radius, {
-      at: [0, radius + 0.01, outer + radius + 4],
+      at: [0, radius + 0.01, outer + radius + 3],
       vel: [...velocity],
       spin: rollingSpin([...velocity], radius),
       density: 2000,
       friction: 0.6,
-      material: paint(b, 'rose', { roughness: 0.35 }),
+      material: paint(b, 'vermilion', { roughness: 0.4, pattern: 5 }),
     });
 
     b.params({ iterations: 4 });

@@ -9,7 +9,7 @@ const LINKS = 50;
 const LINK = 0.08;
 const WIRE = 0.025;
 const BAR = 0.25;
-const BAR_HEIGHT = 3.6;
+const BAR_HEIGHT = 2.95;
 const BALL = 0.42;
 /** Angle of the two hanging lengths from the vertical. It keeps the balls apart at the start. */
 const SPLAY = 0.24;
@@ -24,9 +24,9 @@ export const chains: SceneDef = {
   build() {
     const b = new SceneBuilder();
     floor(b);
-    const bar = paint(b, 'blush', { roughness: 0.4 });
+    const bar = paint(b, 'ochre', { roughness: 0.6, pattern: 1 });
     const link = paint(b, 'vermilion', { roughness: 0.4, metalness: 0.3 });
-    const weight = paint(b, 'iron', { roughness: 0.4, metalness: 0.7 });
+    const weight = paint(b, 'iron', { roughness: 0.4, metalness: 0.7, pattern: 5 });
 
     b.capsule(BAR, 0.9, { at: [0, BAR_HEIGHT, 0], rot: [0, 0, Math.SQRT1_2, Math.SQRT1_2], motion: 'static', material: bar, friction: 0.3 });
 
@@ -50,7 +50,7 @@ export const chains: SceneDef = {
     });
     b.chain(points, { radius: WIRE, linkMass: 0.04, material: link, friction: 0.3, from: ends[0]!, to: ends[1]! });
 
-    b.camera({ target: [0, 2.6, 0], distance: 6.5, yaw: 1.15, pitch: 0.12 });
+    b.camera({ target: [0, 1.55, 0], distance: 7, yaw: 1.15, pitch: 0.24 });
     return b.build();
   },
 };

@@ -14,7 +14,7 @@ export const piles: SceneDef = {
   category: 'paper',
   figure: 'Fig. 3',
   caption: 'Rows of block pyramids and two heavy spheres rolling through them. Each pyramid stays put until something reaches it.',
-  hint: 'Raise the block count for a larger field. Shift and right-drag to follow the spheres.',
+  hint: 'Roll a ball of your own through what is left, or raise the count for a larger field.',
   options: [COUNT],
   build(options) {
     const target = read(options, COUNT);
@@ -51,10 +51,10 @@ export const piles: SceneDef = {
 
     const radius = 1.6;
     const velocity: [number, number, number] = [0, 0, -16];
-    const ball = paint(b, 'blush', { roughness: 0.3 });
+    const ball = paint(b, 'prussian', { roughness: 0.3, pattern: 5 });
     for (const side of [-1, 1]) {
       b.sphere(radius, {
-        at: [side * Math.max(1.9, width / 4), radius + 0.01, spacing + radius + 2],
+        at: [side * Math.max(1.9, width / 4), radius + 0.01, spacing + radius + 0.6],
         vel: velocity,
         spin: rollingSpin(velocity, radius),
         density: 2500,
@@ -65,7 +65,7 @@ export const piles: SceneDef = {
     b.params({ iterations: 4 });
     b.headroom(512);
     const reach = Math.min(depth, 24);
-    b.camera({ target: [0, 1, -reach * 0.3], distance: 14 + 0.55 * Math.max(Math.min(width, 40), reach), yaw: 0.6, pitch: 0.45 });
+    b.camera({ target: [0, 1, -reach * 0.24], distance: 15 + 0.58 * Math.max(Math.min(width, 40), reach), yaw: 0.72, pitch: 0.42 });
     return b.build();
   },
 };

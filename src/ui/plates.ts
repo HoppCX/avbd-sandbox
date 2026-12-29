@@ -10,6 +10,7 @@ export interface PlateSection {
 
 /** The parts of the index. Side-by-side figures stand apart, because some have the number of a scene. */
 export const SECTIONS: readonly PlateSection[] = [
+  { id: 'showpieces', title: 'To begin with', note: 'They start by themselves, and all of them can be pulled apart.' },
   { id: 'own', title: 'Your plates', note: 'Build on an empty sheet. The last few worlds you made stay here, in this browser and nowhere else.' },
   { id: 'exercises', title: 'Exercises', note: 'To be solved with your hands. Three marks for an elegant way. What you have solved is remembered in this browser and nowhere else.' },
   { id: 'paper', title: 'Figures from the paper', note: 'Reproduced from Giles, Diaz and Yuksel (2025), as scenes to pull, cut and throw things at.' },

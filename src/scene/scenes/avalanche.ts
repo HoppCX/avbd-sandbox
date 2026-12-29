@@ -54,8 +54,16 @@ export const avalanche: SceneDef = {
         const low: Vec3 = [sx * THROAT, BOTTOM, sz * THROAT];
         const high: Vec3 = [sx * MOUTH, TOP, sz * MOUTH];
         const along = v3.sub(high, low);
-        b.capsule(0.11, v3.length(along) / 2, { ...face, at: v3.lerp(low, high, 0.5), rot: quat.fromTo([0, 1, 0], v3.normalize(along)) });
+        b.capsule(0.14, v3.length(along) / 2, { ...face, at: v3.lerp(low, high, 0.5), rot: quat.fromTo([0, 1, 0], v3.normalize(along)) });
       }
+    }
+    // A frame to stand in: a rim that hides the upper ends of the slats, and four legs outside the tray's reach of the throat.
+    const timber = paint(b, 'umber', { roughness: 0.8, pattern: 1 });
+    const outer = MOUTH + 0.17;
+    for (const side of [-1, 1]) {
+      b.box([0.1, 0.13, outer + 0.1], { ...face, material: timber, at: [side * outer, TOP, 0] });
+      b.box([outer - 0.1, 0.13, 0.1], { ...face, material: timber, at: [0, TOP, side * outer] });
+      for (const other of [-1, 1]) b.box([0.13, TOP / 2 - 0.06, 0.13], { ...face, material: timber, at: [side * outer, TOP / 2 - 0.07, other * outer] });
     }
     for (const side of [-1, 1]) {
       b.box([0.1, 0.25, 3.2], { at: [side * 3.3, 0.25, 0], motion: 'static', material: tray });
@@ -81,7 +89,7 @@ export const avalanche: SceneDef = {
     // Small light blocks at speed turn a lot within one step. Two short ones let a tenth as many sink deep into each other as one long one does.
     b.params({ substeps: 2, iterations: 5 });
     b.headroom(512);
-    b.camera({ target: [0, 2.2, 0], distance: 12, yaw: 0.65, pitch: 0.42 });
+    b.camera({ target: [0, 2.2, 0], distance: 14, yaw: 0.6, pitch: 0.34 });
     return b.build();
   },
 };

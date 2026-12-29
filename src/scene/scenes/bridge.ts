@@ -144,7 +144,7 @@ export const bridge: SceneDef = {
     const first = starts.map((x) => Math.round((SPAN / 2 + 1.1 - x) / STRIDE));
     b.script((rt) => {
       walkers.forEach((body, i) => {
-        const t = rt.tick - 90 - i * 23;
+        const t = rt.tick - 40 - i * 23;
         if (t < 0 || t % BEAT !== 0) return;
         const hop = t / BEAT;
         const direction = hop < first[i]! || Math.floor((hop - first[i]!) / crossing) % 2 === 1 ? 1 : -1;

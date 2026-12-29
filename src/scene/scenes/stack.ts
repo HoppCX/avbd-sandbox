@@ -7,6 +7,8 @@ import { floor, integerOption, paints, read } from './common.ts';
 const BOXES = integerOption('boxes', 'Boxes', 3, 9, 7);
 const SMALLEST = 0.06;
 const GROWTH = 1.7;
+/** m. */
+const DROP = 0.12;
 
 export const stack: SceneDef = {
   id: 'stack',
@@ -24,7 +26,8 @@ export const stack: SceneDef = {
     let y = 0;
     for (let i = 0; i < boxes; i++) {
       const half = SMALLEST * GROWTH ** i;
-      y += half + 0.0005;
+      // The last box arrives a moment later than the rest.
+      y += half + (i === boxes - 1 ? DROP : 0.0005);
       b.box([half, half, half], { at: [0, y, 0], density: 500, material: mats[i % mats.length]!, friction: 0.7 });
       y += half;
     }

@@ -24,10 +24,11 @@ export const ragdolls: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(71);
     floor(b);
-    const stone = paints(b, ['bone', 'chalk'], { roughness: 0.9, pattern: 3 });
+    const stone = paint(b, [0.72, 0.68, 0.6], { roughness: 0.9, pattern: 3 });
+    const nosing = paint(b, 'umber', { roughness: 0.8 });
     const skin = paints(b, ['blush', 'sienna'], { roughness: 0.7 });
     const shirt = paints(b, ['vermilion', 'verdigris', 'prussian', 'ochre', 'rose'], { roughness: 0.75 });
-    const trousers = paint(b, 'charcoal', { roughness: 0.85 });
+    const trousers = paints(b, ['slate', 'umber', 'teal'], { roughness: 0.85 });
 
     const top = STEPS * RISE;
     for (let i = 0; i < STEPS; i++) {
@@ -36,22 +37,25 @@ export const ragdolls: SceneDef = {
         at: [0, height / 2, -STEPS * RUN / 2 + (i + 0.5) * RUN],
         motion: 'static',
         friction: 0.3,
-        material: stone[i % stone.length]!,
+        material: stone,
       });
+      const edge = -STEPS * RUN / 2 + (i + 1) * RUN;
+      b.visual(b.anchorBody(), { type: 'box', half: [WIDTH / 2 + 0.004, 0.022, 0.03] }, { pos: [0, height - 0.018, edge - 0.026], material: nosing });
     }
     const landing = -STEPS * RUN / 2 - 1.2;
-    b.box([WIDTH / 2, top / 2, 1.2], { at: [0, top / 2, landing], motion: 'static', material: stone[0]! });
+    b.box([WIDTH / 2, top / 2, 1.2], { at: [0, top / 2, landing], motion: 'static', material: stone });
 
-    const perRow = 4;
+    // They come in threes: each row a little higher and further back than the one before.
+    const perRow = 3;
     for (let n = 0; n < count; n++) {
       const layer = Math.floor(n / perRow);
       b.ragdoll({
-        at: [((n % perRow) - (perRow - 1) / 2) * 0.95, top + 0.15 + layer * 2.1, landing + 0.7 + rng.range(-0.15, 0.15)],
+        at: [((n % perRow) - (perRow - 1) / 2) * 1.15 + (layer % 2) * 0.3, top + 0.12 + layer * 1.05, landing + 0.75 - layer * 1.7 + rng.range(-0.15, 0.15)],
         rot: quat.fromEuler(rng.range(-0.5, 0.5), rng.range(0.15, 0.35), rng.range(-0.1, 0.1)),
-        vel: [0, 0, rng.range(2, 2.8)],
+        vel: [0, layer * 0.6, rng.range(2.2, 2.8)],
         skin: rng.pick(skin),
         shirt: shirt[n % shirt.length]!,
-        trousers,
+        trousers: rng.pick(trousers),
       });
     }
 

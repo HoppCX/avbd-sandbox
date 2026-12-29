@@ -190,7 +190,7 @@ function flotsam(b: SceneBuilder, rng: Rng): void {
 export const walker: SceneDef = {
   id: 'walker',
   title: 'Beach animals',
-  category: 'machines',
+  category: 'showpieces',
   caption: 'Every leg is a loop of rods that turns the circle of a crank into a level step, in the proportions Theo Jansen found for his animals of the beach. The big one runs on 110 hinges.',
   hint: 'W and S set the pace, A and D steer. Put something in their way, or cut a rod with the knife.',
   keys: ['w', 'a', 's', 'd'],
