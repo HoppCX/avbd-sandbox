@@ -94,6 +94,8 @@ interface Carried {
   body: number;
   collider: ColliderDesc;
   shape: Solid;
+  /** The way it was turned when the hand took it. */
+  lies: Quat;
 }
 
 const two = (v: number): number => Number(v.toPrecision(2));
@@ -229,6 +231,10 @@ export class Tools {
     if (!hit || (tool === 'grab' && !(building ? this.isPiece(world, hit) : hit.dynamic)) || (tool === 'remove' && !this.isPiece(world, hit))) return this.nothing(stroke);
     // Quicker than the graphics card could tell what was under the hand.
     if (stroke.ended && tool === 'link') void this.link(world, stroke, hit);
+    if (stroke.ended && tool === 'grab' && building) {
+      const piece = this.pieceAt(world, hit);
+      if (piece) await this.setDownLate(world, stroke, piece);
+    }
     if (stroke.ended && (tool === 'grab' || tool === 'link')) return true;
     // Nothing falls while time stands still, so pieces can be set and moved with care. That happens when the button is let go, see end().
     if (building && tool === 'spawn') {
@@ -269,7 +275,7 @@ export class Tools {
   end(): void {
     const world = this.world(), { stroke } = this;
     this.stroke = null;
-    if (world && stroke) this.setDown(world, stroke);
+    if (world && stroke && this.carried) this.setDown(world, stroke, this.carried, this.turned);
     this.drop();
     if (!stroke) return;
     stroke.ended = true;
@@ -397,10 +403,10 @@ export class Tools {
     if (this.marks.length > REMEMBERED) this.marks.shift();
   }
 
-  private async pick(world: SimWorld, ray: Ray): Promise<PickHit | null> {
+  private async pick(world: SimWorld, ray: Ray, except = this.carried?.body): Promise<PickHit | null> {
     this.picks++;
     try {
-      const hit = await world.pick(ray.origin, ray.direction, this.carried?.body);
+      const hit = await world.pick(ray.origin, ray.direction, except);
       if (!hit || hit.distance >= this.camera.horizon) return null;
       // What has to stay as it is looks to every tool like a part of the ground.
       return hit.dynamic && this.rules?.touches(hit.body) === false ? { ...hit, dynamic: false } : hit;
@@ -480,26 +486,41 @@ export class Tools {
   }
 
   private pickUp(world: SimWorld, hit: PickHit): boolean {
+    this.carried = this.pieceAt(world, hit);
+    if (this.carried) this.turned = this.carried.lies;
+    return this.carried !== null;
+  }
+
+  private pieceAt(world: SimWorld, hit: PickHit): Carried | null {
     const collider = world.part?.(hit.collider)?.collider;
-    if (!collider || collider.shape.type === 'plane' || !world.move) return false;
-    this.carried = { body: hit.body, collider, shape: collider.shape };
-    this.turned = quat.normalize(quat.mul(hit.rotation ?? quat.identity(), collider.rot));
-    return true;
+    if (!collider || collider.shape.type === 'plane' || !world.move) return null;
+    return { body: hit.body, collider, shape: collider.shape, lies: quat.normalize(quat.mul(hit.rotation ?? quat.identity(), collider.rot)) };
   }
 
-  /** Where the piece in the hand would go, or null while it is where it was. */
-  private berth(world: SimWorld, stroke: Stroke): Place | null {
-    const { carried } = this;
-    if (!carried || !stroke.hit || stroke.hit.body === carried.body || Math.hypot(stroke.x - stroke.from.x, stroke.y - stroke.from.y) < SHORTEST_CUT) return null;
-    return placeOn(this.slide(stroke.hit, stroke.ray), world.part?.(stroke.hit.collider)?.collider ?? null, carried.shape, this.turned, this.free);
+  /** Where a piece would go, or null while it is where it was. */
+  private berth(world: SimWorld, stroke: Stroke, piece: Carried, turned: Quat): Place | null {
+    if (!stroke.hit || stroke.hit.body === piece.body || !this.goesOn(stroke)) return null;
+    return placeOn(this.slide(stroke.hit, stroke.ray), world.part?.(stroke.hit.collider)?.collider ?? null, piece.shape, turned, this.free);
   }
 
-  private setDown(world: SimWorld, stroke: Stroke): void {
-    const { carried } = this, place = this.berth(world, stroke);
-    if (!carried || !place) return;
-    const { pos, rot } = bodyAt(place, carried.collider);
+  /** More than a click. */
+  private goesOn({ x, y, from }: Stroke): boolean { return Math.hypot(x - from.x, y - from.y) >= SHORTEST_CUT; }
+
+  private setDown(world: SimWorld, stroke: Stroke, piece: Carried, turned: Quat): void {
+    // It has gone faster than the graphics card could tell what is behind it.
+    if (stroke.hit?.body === piece.body && this.goesOn(stroke)) return void this.setDownLate(world, stroke, { ...piece, lies: turned });
+    const place = this.berth(world, stroke, piece, turned);
+    if (!place) return;
+    const { pos, rot } = bodyAt(place, piece.collider);
     this.remember(world);
-    void world.move!(carried.body, pos, rot).then(() => this.built());
+    void world.move!(piece.body, pos, rot).then(() => this.built());
+  }
+
+  /** The piece goes where the button was let go, as soon as it is known what is there. */
+  private async setDownLate(world: SimWorld, stroke: Stroke, piece: Carried): Promise<void> {
+    const hit = this.goesOn(stroke) ? await this.pick(world, stroke.ray, piece.body) : null;
+    if (!hit || hit.body === piece.body || world !== this.world() || !this.still) return;
+    this.setDown(world, { ...stroke, hit }, piece, piece.lies);
   }
 
   /** What the spawn tool makes at the moment, wherever it goes. */
@@ -730,7 +751,7 @@ export class Tools {
     const { gizmos, grabbed, carried, accent } = this;
     if (carried && this.stroke) {
       this.highlight = carried.body;
-      const place = this.berth(world, this.stroke);
+      const place = this.berth(world, this.stroke, carried, this.turned);
       if (place) gizmos.outline(carried.shape, place.pos, place.rot, accent, 1.8, 0.95);
       return '';
     }

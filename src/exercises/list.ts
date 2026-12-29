@@ -1,10 +1,15 @@
 // The exercises in the order in which they are printed, from very easy to devilish. New ones go to the end or between; ids stay.
 import type { SceneDef, SceneDesc } from '../scene/types.ts';
+import { DOMINOES } from './info/dominoes.ts';
+import { GLASS } from './info/glass.ts';
 import { ONE_BALL } from './info/one-ball.ts';
+import { ROVER } from './info/rover.ts';
+import { SLAB } from './info/slab.ts';
+import { RIGHT_THREAD } from './info/thread.ts';
 import { THREE_BLOCKS } from './info/three-blocks.ts';
 import type { ExerciseInfo, ExerciseWork, Setup } from './types.ts';
 
-export const EXERCISES: readonly ExerciseInfo[] = [ONE_BALL, THREE_BLOCKS];
+export const EXERCISES: readonly ExerciseInfo[] = [ONE_BALL, RIGHT_THREAD, DOMINOES, THREE_BLOCKS, SLAB, ROVER, GLASS];
 
 export const findExercise = (id: string | undefined): ExerciseInfo | undefined => EXERCISES.find((e) => e.id === id);
 export const exerciseNumber = (id: string): number => EXERCISES.findIndex((e) => e.id === id) + 1;
