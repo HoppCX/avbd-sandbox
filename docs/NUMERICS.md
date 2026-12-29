@@ -178,6 +178,12 @@ to their ends) found three more causes:
 Tried and left out: contacts that start stiffer or softer (ac = 300 or 1,000 lets stacks sink in two and four times as far); stiffness that rises within a step with
 the load; dropping the multiplier of a contact that opens during the iterations, which cured small gains in piles but blew up one scene in 300.
 
+What feeds the gains that are left (see "Known limits") is the multiplier that an impact hands to the next step. If it may at most double per step, plus 3 g for the
+lighter body, all are gone: no drop of 16 mixed bodies at 8 substeps of 3 iterations gains more than 1%, and a ball at 100 m/s that pins a crate to the ground no longer
+leaves with 2.4 times the energy. But loads that do last arrive late, and the deepest contact of a drop goes from 60 to 90 mm (1 of 10) and from 8 to 28 (8 of 3).
+Forgetting it only for contacts that were open when the step began cures the same two and costs less, 58 to 67 mm and 9 to 14, but three more of 600 random scenes then jitter at rest. Since it is depth
+that a visitor sees, and no scene runs at 8 of 3, both are left out.
+
 ## Friction
 
 Three things were needed for accurate stopping distances. Worst error against the exact solution of the time-stepped problem, 5 m/s,

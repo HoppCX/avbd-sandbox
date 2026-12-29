@@ -212,8 +212,9 @@ describe.each([['round is A', true], ['box is A', false]] as const)('round shape
       const outward = roundFirst ? v3.neg(m!.n) : m!.n; // from the box to the round shape
       if (distance > 2e-3 * r.radius) {
         outside++;
-        // Lying on a face, the face normal is used even if the capsule tilts by up to sin = 0.1.
-        checkManifold(m!, sA, sB, m!.contacts[0]!.feature > 0 ? 0.006 * r.radius : 2e-4);
+        // Over a face, the face normal is used even if the capsule tilts. Where the edge of the face cuts it, the contact is on the ball inside it.
+        const upright = Math.abs(v3.dot(r.half, outward)) / Math.max(v3.length(r.half), 1e-9);
+        checkManifold(m!, sA, sB, m!.contacts[0]!.feature > 0 ? 0.006 * r.radius + r.radius * (1 - Math.sqrt(1 - Math.min(1, upright ** 2))) : 2e-4);
         expect(Math.abs(deepest - (r.radius - distance))).toBeLessThan(m!.contacts[0]!.feature > 0 ? 0.02 * r.radius + 1e-4 : 1e-4);
         const moved = minimise((t) => toBox(v3.addScaled(pointOn(r, t), outward, 1e-4)));
         expect(moved - distance).toBeGreaterThan(0.97e-4);
