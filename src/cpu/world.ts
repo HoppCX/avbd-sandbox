@@ -841,8 +841,9 @@ export class CpuWorld {
       this.addRow(
         side * e[0], side * e[1], side * e[2], ry * e[2] - rz * e[1], rz * e[0] - rx * e[2], rx * e[1] - ry * e[0], normal, kn, rigid,
       );
-      // The cone uses the multiplier of the last dual update: with lambda_n+ the bound would jump inside a sweep.
-      const bound = (c[o + STICK] === 1 ? m.muS : m.muD) * (avbd ? ln : normal);
+      // The cone uses the multiplier of the last dual update: with lambda_n+ the bound would jump inside a sweep. Not so with Eq. 14, which leaves a
+      // clamped row hardly any stiffness: friction that outlives the pressure would find nothing to stop it, and shoot light bodies away.
+      const bound = (c[o + STICK] === 1 ? m.muS : m.muD) * (avbd && !rescale ? ln : normal);
       if (bound <= 0) continue;
       const lt0 = avbd ? c[o + LAMBDA + 1] : 0;
       const lb0 = avbd ? c[o + LAMBDA + 2] : 0;

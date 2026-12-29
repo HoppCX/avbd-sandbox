@@ -61,7 +61,7 @@ use the Jacobian of the closed joint, which is off by at most half the remaining
 3. **Open one-sided rows** stay in H only if the way to the inertial target would close them. Algorithm 1 keeps all of them, which brakes
    bodies that separate (0.018 m/s at 10 iterations, 0.068 at 4).
 4. **Friction.** While sliding, H gets the secant stiffness mu lambda_n / |C_tb| instead of k_t. With k_t a block on a slope slides 11% short of the
-   discrete solution after 10 iterations. The primal cone uses lambda_n of the last dual update. Static or dynamic friction is decided once per step, by the
+   discrete solution after 10 iterations. The primal cone uses lambda_n of the last dual update, except with Eq. 14. Static or dynamic friction is decided once per step, by the
    last dual update; the paper switches immediately. This costs one step at mu_s when a block starts to slide.
 5. **Regularisation.** Contacts regularise errors down to minus the slop band, real gaps never; limits and ropes only their violated part; motors not at all.
    alpha is 0.95 for joints, ropes and rods as in Table 2, and 0.99 for contacts, but 0.95 again for the part of a penetration beyond 10 mm.

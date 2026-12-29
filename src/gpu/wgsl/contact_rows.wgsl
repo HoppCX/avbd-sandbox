@@ -9,7 +9,8 @@ struct ContactForce {
 }
 
 /// Friction is bounded by mu times `coneLoad`. The primal step passes the multiplier of the last dual update, because with lambda_n+
-/// the bound would jump about within a sweep; the dual step passes a negative value to use the normal force it has just found.
+/// the bound would jump about within a sweep; the dual step passes a negative value to use the normal force it has just found. Eq. 14 takes
+/// lambda_n+ always: it leaves a clamped row hardly any stiffness, and friction that outlives the pressure would shoot light bodies away.
 fn contactForce(
   c0: vec3f, delta: vec3f, lambda: vec3f, k: vec3f, friction: vec2f, sticking: bool, alpha: f32, coneLoad: f32, approach: f32,
 ) -> ContactForce {
@@ -25,7 +26,8 @@ fn contactForce(
   var out = ContactForce(c, vec3f(max(normal, 0.0), 0.0, 0.0), vec3f(k.x, 0.0, 0.0), false);
   if (normal < 0.0) { out.k.x = clampedStiffness(k.x, 0.0, lambda.x, c.x); }
 
-  let load = select(coneLoad, out.lambda.x, coneLoad < 0.0);
+  let rescale = (params.flags & PF_RESCALE) != 0u;
+  let load = select(coneLoad, out.lambda.x, rescale || coneLoad < 0.0);
   let bound = select(friction.y, friction.x, sticking) * load;   // frictionScale is already in `friction`
   if (bound <= 0.0) {
     out.slip = out.lambda.x > 0.0;   // frictionless
@@ -41,7 +43,7 @@ fn contactForce(
   // The secant stiffness of the clamped force. With the full k_t a sliding block would need dozens of iterations to notice its
   // friction. Eq. 14 divides the change of the force instead of the force itself.
   let held = raw * (bound / size);
-  let change = select(bound, length(held - lambda.yz), (params.flags & PF_RESCALE) != 0u);
+  let change = select(bound, length(held - lambda.yz), rescale);
   let secant = change / max(length(c.yz), 1e-20);
   out.lambda = vec3f(out.lambda.x, held);
   out.k = vec3f(out.k.x, min(k.yz, vec2f(secant)));

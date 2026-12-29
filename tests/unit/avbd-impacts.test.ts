@@ -38,6 +38,13 @@ describe('piles gain no energy', () => {
     }, 180_000);
   }
 
+  // Friction that outlived the pressure of a contact used to shoot light bodies out of a pile, at millions of m/s in the end.
+  it('with rescaled stiffness (Eq. 14)', () => {
+    const params = { stiffnessRescaling: true };
+    for (let seed = 1; seed <= 4; seed++) expect(energyGain(mixedDrop(12, seed), params, 1.5), `seed ${seed}`).toBeLessThan(0.02);
+    for (let seed = 1; seed <= 4; seed++) expect(energyGain(jackPile(8, seed, 0.5, 0.3), params, 1.2), `jacks, seed ${seed}`).toBeLessThan(0.05);
+  }, 180_000);
+
   it('at 2 cm and at 20 m, and with densities 1 : 10,000', () => {
     for (let seed = 1; seed <= 3; seed++) {
       expect(energyGain(mixedDrop(12, seed, 0.02), {}, 0.5)).toBeLessThan(0.02);
