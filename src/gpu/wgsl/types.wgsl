@@ -53,6 +53,18 @@ struct Params {
   grabTurnX: f32,
   grabTurnY: f32,
   grabTurnZ: f32,
+
+  // Solid surfaces, see docs/ARCHITECTURE.md, "Surfaces".
+  triangleCount: u32,
+  adjTriangles: u32,       // word offset into the adjacency buffer: three bodies per triangle
+  meshPairs: u32,          // word offset into the mesh buffer: vec2u(collider, triangle)
+  meshPairCapacity: u32,
+  wind: vec3f,             // m/s
+  airDensity: f32,         // kg/m^3
+  time: f32,               // s, of the world: gusts depend on it
+  bendCount: u32,          // they follow the tetrahedra in their buffer
+  airTriangleCount: u32,
+  _pad: u32,
 }
 
 const PF_VBD: u32 = 1u;
@@ -142,6 +154,9 @@ struct Manifold {
   c: array<Contact, 4>,
 }
 const PLANE_BIT: u32 = 0x40000000u;
+/// Collider B is a triangle of a solid surface. bodyB is then its first vertex, the other two are in the adjacency buffer (params.adjTriangles), and
+/// rB holds the weights of the three in the point of contact instead of an arm.
+const TRIANGLE_BIT: u32 = 0x20000000u;
 
 const JF_LIN_X: u32 = 1u;
 const JF_LIN_Y: u32 = 2u;
@@ -228,6 +243,7 @@ const ADJ_INDEX_MASK: u32 = 0x3fffffffu;
 const ADJ_JOINT: u32 = 0u;
 const ADJ_SPRING: u32 = 1u;
 const ADJ_TET: u32 = 2u;
+const ADJ_BEND: u32 = 3u;     // index into the tetrahedra, read as a Bend
 
 /// Atomically updated counters. Indices into array<atomic<u32>, 16>.
 const CNT_PAIRS_BOX: u32 = 0u;     // box-box pairs, stored from the front of the pair buffer
