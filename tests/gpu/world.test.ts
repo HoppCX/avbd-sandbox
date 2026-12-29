@@ -37,13 +37,14 @@ describe('stability', () => {
 
   it('the card tower of Fig. 6 stands until the ball comes, and then does not', async () => {
     const scene = build('cards', { levels: 5 });
-    const world = await makeWorld(scene);
-    await run(world, 330); // the ball is thrown at 360
-    const s = await snapshot(world);
+    const calm = await makeWorld({ ...scene, update: undefined });
+    await run(calm, 330);
+    const s = await snapshot(calm);
     const moved = dynamic(scene).map((i) => distance(s.pos(i), scene.bodies[i]!.pos));
     console.log(`cards: largest shift ${(Math.max(...moved) * 1000).toFixed(1)} mm`);
     expect(Math.max(...moved)).toBeLessThan(0.05);
-    await run(world, 180);
+    const world = await makeWorld(scene);
+    await run(world, 390); // the ball is thrown at 210
     const after = await snapshot(world);
     const fell = dynamic(scene).filter((i) => distance(after.pos(i), scene.bodies[i]!.pos) > 0.15);
     expect(fell.length).toBeGreaterThan(dynamic(scene).length / 2);

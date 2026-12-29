@@ -244,7 +244,7 @@ describe('the past', () => {
     expect(past.last).toBe(68);
     // The first ticks may go by before the device has confirmed the memory.
     expect(past.last - past.first).toBeGreaterThan(30);
-    past.show(60);
+    past.show(59.5);
     expect(past.resume()).toBe(60);
     wentBack(world, 60);
   });

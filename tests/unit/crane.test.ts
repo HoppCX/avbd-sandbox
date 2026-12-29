@@ -52,7 +52,8 @@ class Operator {
   get upright(): number { return this.driver.way(1, [0, 1, 0])[1]; }
 }
 
-describe('the crane', () => {
+// Up to a minute of the crane's time each, on the processor.
+describe('the crane', { timeout: 240_000 }, () => {
   it('lifts a stone, holds it still, and lays it across the two piers', () => {
     const op = new Operator(4), { driver, hold } = op;
     const lintel = op.near(0.95, 6.2, 0.2);

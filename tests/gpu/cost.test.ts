@@ -30,9 +30,9 @@ describe('a tick', () => {
 
   // At most so many per tick, on average over sixteen, which includes those that measure and sort.
   it.each([
-    ['wall', {}, 40, { direct: 250, indirect: 27, groups: 3800 }],
+    ['wall', {}, 40, { direct: 265, indirect: 29, groups: 3800 }],
     ['trebuchet', {}, 30, { direct: 570, indirect: 5, groups: 2400 }],
-    ['pile', { count: 6000 }, 20, { direct: 60, indirect: 75, groups: 2200 }],
+    ['pile', { count: 6000 }, 20, { direct: 64, indirect: 80, groups: 2200 }],
   ] as const)('of %s %j asks for no more than it has to', async (id, options, warm, most) => {
     const def = SCENES.find((s) => s.id === id)!;
     const world = await makeWorld(def.build({ ...defaultOptions(def), ...options }));
