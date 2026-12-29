@@ -158,5 +158,5 @@ k_start = 0.1 of these units. With ten times more or less only the curves of bet
 - **The bridge of Fig. 4 in the Lab** follows the drawing. Gap, rest length and damping are our choice, since the paper does not state them, and the reference
   is AVBD with 300 iterations, which agrees with VBD at 10,000.
 
-With this program's defaults the chain of Fig. 7b (50,000 : 1, 5 iterations, links of 10 cm) holds: hanging it stretches by up to 2.8%, swung from horizontal by 4%, and
-it gains no energy. Like the paper's, it bows (by up to 11% of its length, 3% with 20 iterations) and is out of step with the true swing.
+With this program's defaults the chain of Fig. 7b (50,000 : 1, 5 iterations, links of 10 cm) holds: hanging it stretches by up to 2.8%, swung from horizontal by 7%
+(4% with links of 20 cm), and it gains no energy. Like the paper's, it bows (by up to 11% of its length, 3% with 20 iterations) and is out of step with the true swing.

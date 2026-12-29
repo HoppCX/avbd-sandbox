@@ -157,7 +157,7 @@ The third is that static or dynamic friction is decided by the last iteration on
 | Fig. 4, bridge 1 : 10,000, 5 iterations | sag after 1 s 1.818 m, converged 1.826 m; stiff springs open 4 to 8 mm. VBD (5) has sagged 11.4 m after 20 s, converged 1.05 m |
 | Fig. 6, card tower, 5 x 5 | stands from mu = 0.5, 6 storeys settle by 15 mm, 1e-13 m/s; collapses at 0.4 |
 | Fig. 7, 50 links, 50,000 : 1, swung from horizontal, 8 s | stretch 0.11% with 20 iterations (0.13% in f32), 0.8% with 10, 4.0% with 5, no energy gain with any. VBD tears it to several times its length |
-| Fig. 10, 8x per box, 20 iterations | six boxes (32,768 : 1): 19 mm while landing, then 4.3 mm; eight boxes (2 million : 1): 51 mm, then 9 mm |
+| Fig. 10, 8x per box, 20 iterations | six boxes (32,768 : 1): 19 mm while landing, then 4.3 mm; eight boxes (2 million : 1): 31 mm, then 5 mm |
 | Fig. 11, v^2 / (2 mu g) | within 2.6%, all of it the time step; 0.05% from the discrete solution (4 iterations) |
 | Slope, tan 0.55, mu 0.6 | creeps 1 micrometre in 20 s |
 | Slope, tan 0.84, mu 0.6 | slides 400.0 m in 20 s, exact 400.2 m |
