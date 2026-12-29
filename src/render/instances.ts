@@ -17,12 +17,12 @@ export const SLOT_STRIDE = 256;
 const CULL_DEFINES = {
   BUCKETS, DRAWS,
   FIRST_BOX: FIRST_BUCKET.box, FIRST_SPHERE: FIRST_BUCKET.sphere, FIRST_CAPSULE: FIRST_BUCKET.capsule,
-  FIRST_CYLINDER: FIRST_BUCKET.cylinder, FIRST_TORUS: FIRST_BUCKET.torus, FIRST_COIL: FIRST_BUCKET.coil,
+  FIRST_CYLINDER: FIRST_BUCKET.cylinder, FIRST_TORUS: FIRST_BUCKET.torus, FIRST_COIL: FIRST_BUCKET.coil, FIRST_HULL: FIRST_BUCKET.hull,
 };
 
 type Kernels = Record<'resolve' | 'springs' | 'classify' | 'args' | 'scatter', Kernel>;
 
-interface WorldGroups { resolve: GPUBindGroup; springs: GPUBindGroup | null; cull: GPUBindGroup; draw: GPUBindGroup }
+interface WorldGroups { resolve: GPUBindGroup; springs: GPUBindGroup | null; cull: GPUBindGroup; draw: GPUBindGroup; hulls: GPUBindGroup | null }
 
 /** The two pipelines a pass needs: boxes are generated in the vertex shader, everything else reads the mesh library. */
 export interface InstancePipelines { box: Drawing; mesh: Drawing }
@@ -30,6 +30,8 @@ export interface InstancePipelines { box: Drawing; mesh: Drawing }
 export class InstanceStage {
   /** Group 0 of every instanced render pipeline. */
   readonly drawLayout: GPUBindGroupLayout;
+  /** The same for the pipelines of hulls, which read the records too. */
+  readonly hullLayout: GPUBindGroupLayout;
   /** Group 1: which draw and which view, by dynamic offset. */
   readonly slotLayout: GPUBindGroupLayout;
   readonly slots: GPUBindGroup;
@@ -68,7 +70,9 @@ export class InstanceStage {
     for (let d = 0; d < DRAWS; d++) slots.set([d, Math.floor(d / BUCKETS)], (d * SLOT_STRIDE) / 4);
     device.queue.writeBuffer(this.slotBuffer, 0, slots);
 
-    this.drawLayout = groupLayout(device, 'instances', VERTEX, [[B.uniform, VERTEX | FRAGMENT], [B.read, VERTEX | FRAGMENT], B.read, B.read]);
+    const both = VERTEX | FRAGMENT;
+    this.drawLayout = groupLayout(device, 'instances', VERTEX, [[B.uniform, both], [B.read, both], B.read, B.read]);
+    this.hullLayout = groupLayout(device, 'hull instances', VERTEX, [[B.uniform, both], [B.read, both], B.read, B.read, [B.read, both]]);
     this.slotLayout = groupLayout(device, 'draw slot', VERTEX, [B.drawSlot]);
     this.slots = group(device, this.slotLayout, [{ buffer: this.slotBuffer, size: 16 }]);
   }
@@ -121,6 +125,7 @@ export class InstanceStage {
       springs: world.springs ? bind(device, layouts.springs, [frame, world.springs, world.materials, world.posesPrev, world.posesCurr, world.bodies, insts, this.palette]) : null,
       cull: bind(device, layouts.cull, [frame, this.meshInfo, insts, codes, this.counts, this.draws, list]),
       draw: bind(device, this.drawLayout, [frame, insts, list, this.draws]),
+      hulls: world.hulls ? bind(device, this.hullLayout, [frame, insts, list, this.draws, world.hulls]) : null,
     };
   }
 
@@ -145,17 +150,27 @@ export class InstanceStage {
     pass.end();
   }
 
-  draw(pass: GPURenderPassEncoder, view: number, pipelines: InstancePipelines): void {
+  /** `hull`: the pipeline for them, once it is there and there are any. */
+  draw(pass: GPURenderPassEncoder, view: number, pipelines: InstancePipelines, hull: Drawing | null): void {
     if (!this.groups) return;
     pass.setBindGroup(0, this.groups.draw);
     pass.setVertexBuffer(0, this.vertices);
     pass.setIndexBuffer(this.indices, 'uint16');
-    for (let bucket = 0; bucket < BUCKETS; bucket++) {
+    for (let bucket = 0; bucket < FIRST_BUCKET.hull; bucket++) {
       if (bucket === 0) pass.setPipeline(pipelines.box.pipeline);
       if (bucket === 1) pass.setPipeline(pipelines.mesh.pipeline);
       const slot = view * BUCKETS + bucket;
       pass.setBindGroup(1, this.slots, [slot * SLOT_STRIDE]);
       pass.drawIndexedIndirect(this.draws, slot * DRAW_BYTES);
+    }
+    if (!hull || !this.groups.hulls) return;
+    pass.setPipeline(hull.pipeline);
+    pass.setBindGroup(0, this.groups.hulls);
+    for (let bucket = FIRST_BUCKET.hull; bucket < BUCKETS; bucket++) {
+      const slot = view * BUCKETS + bucket;
+      pass.setBindGroup(1, this.slots, [slot * SLOT_STRIDE]);
+      // The four words that matter lie in the same places, and the base vertex, here the first instance, is 0.
+      pass.drawIndirect(this.draws, slot * DRAW_BYTES);
     }
   }
 

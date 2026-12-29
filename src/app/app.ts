@@ -582,7 +582,7 @@ export class App {
         }
         plate = { ...DEFAULT_PARAMS, ...scene.params };
         // Asked for first, compiled first: the picture does not wait for the solver.
-        const drawable = renderer.prepare(request.rival ? { ...state.view.value, lighting: 'raster' } : state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
+        const drawable = renderer.prepare(request.rival ? { ...state.view.value, lighting: 'raster' } : state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0, hulls: scene.visuals.some((v) => v.shape.type === 'hull') });
         drawable.catch(() => {}); // heard below
         const single = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
         world = request.rival ? await this.sides.pair(gpu, renderer, single, request.rival) : single;

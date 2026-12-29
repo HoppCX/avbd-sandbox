@@ -992,7 +992,7 @@ export class GpuWorld implements SimWorld {
       bodyCapacity: this.engine.buffers.caps.bodies,
       get bodies() { return world.engine.buffers.bodies; },
       visuals: this.visuals,
-      hulls: this.hulls,
+      get hulls() { return world.hullTable.size > 0 ? world.hulls : null; },
       get visualCount() { return world.roster.visualCount; },
       materials: this.materials,
       get materialCount() { return world.materialCount; },
