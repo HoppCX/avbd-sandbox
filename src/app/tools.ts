@@ -37,6 +37,8 @@ const CUT_ANSWER = 1.5;
 const TURN_RATE = 0.012;
 /** Radians by which a piece is turned at a time. */
 const TURN_STEP = Math.PI / 12;
+/** How many times as far away as the start of a link its other end may be on something that does not move. */
+const FAR_BEHIND = 3;
 /** Actions that can be taken back. */
 const REMEMBERED = 50;
 
@@ -252,6 +254,14 @@ export class Tools {
     this.drop();
   }
 
+  /** The world has gone back in time, and the hand has not: it takes hold again of what it held, if that was there already. */
+  holdOn(): void {
+    const world = this.world(), { grabbed } = this;
+    if (!grabbed || !world) return;
+    if (world.grab(grabbed.body, grabbed.local, grabbed.target) === false) this.cancel();
+    else if (grabbed.turn) world.turnGrab?.(grabbed.turn);
+  }
+
   /** Forgets everything about the previous world. */
   clear(): void {
     this.cancel();
@@ -348,7 +358,8 @@ export class Tools {
   private async pick(world: SimWorld, ray: Ray): Promise<PickHit | null> {
     this.picks++;
     try {
-      return await world.pick(ray.origin, ray.direction, this.carried?.body);
+      const hit = await world.pick(ray.origin, ray.direction, this.carried?.body);
+      return hit && hit.distance < this.camera.horizon ? hit : null;
     } finally {
       this.picks--;
     }
@@ -508,7 +519,7 @@ export class Tools {
   /** The triangle from the eye through both ends of the stroke, or null while that is hardly more than a point. */
   private bladeOf({ x, y, ray, from }: Stroke): { a: Vec3; b: Vec3; c: Vec3 } | null {
     if (Math.hypot(x - from.x, y - from.y) < SHORTEST_CUT) return null;
-    const reach = this.camera.focusDistance * 20 + 100, { origin } = from.ray;
+    const reach = this.camera.horizon, { origin } = from.ray;
     return { a: origin, b: v3.addScaled(origin, from.ray.direction, reach), c: v3.addScaled(origin, ray.direction, reach) };
   }
 
@@ -530,8 +541,9 @@ export class Tools {
   private async link(world: SimWorld, stroke: Stroke, a: PickHit): Promise<void> {
     const { kind } = this.state.toolOptions.value.link;
     const { ray } = stroke;
-    const hit = stroke.finger ? await this.feel(world, stroke.x, stroke.y) : stroke.hitRay === ray ? stroke.hit : await this.pick(world, ray);
+    const found = stroke.finger ? await this.feel(world, stroke.x, stroke.y) : stroke.hitRay === ray ? stroke.hit : await this.pick(world, ray);
     if (world !== this.world()) return;
+    const hit = this.withinReach(found, a);
     if (hit && hit.body === a.body && v3.distance(hit.point, a.point) < 0.02 * this.camera.focusDistance) return; // a click, not a stroke
     const end = hit ?? this.inAir(a, ray);
     this.remember(world);
@@ -542,6 +554,9 @@ export class Tools {
       this.state.notice.value = { text, tone: 'info' };
     }
   }
+
+  /** The end of a link that was meant to be up in the air, and not on the ground far behind. */
+  private withinReach(end: PickHit | null, start: PickHit): PickHit | null { return end && (end.dynamic || end.distance < FAR_BEHIND * start.distance) ? end : null; }
 
   /** Where the ray passes the picked point, as a hit on no body: the link will be anchored in space. */
   private inAir(a: PickHit, ray: Ray): PickHit {
@@ -675,9 +690,9 @@ export class Tools {
       return '';
     }
     // On a body the end holds on to it and the line is drawn through. In the air it is dashed.
-    const caught = hit !== null && hit.body !== start.body, end = hit ?? this.inAir(start, ray);
-    const at = caught ? this.slide(hit, ray).point : end.point;
-    if (caught && hit.dynamic) this.highlight = hit.body;
+    const reached = this.withinReach(hit, start), caught = reached !== null && reached.body !== start.body, end = reached ?? this.inAir(start, ray);
+    const at = caught ? this.slide(reached, ray).point : end.point;
+    if (caught && reached.dynamic) this.highlight = reached.body;
     gizmos.line(start.local, at, accent, 3, { bodyA: start.body, dash: caught ? 0 : 3 });
     gizmos.dot(start.local, accent, 10, start.body);
     gizmos.dot(at, accent, caught ? 12 : 8);

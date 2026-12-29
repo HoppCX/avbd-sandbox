@@ -49,6 +49,40 @@ describe('a stroke', () => {
     expect(tools.takeBack()).toBeUndefined();
   });
 
+  it('keeps hold of a body when the world goes back in time, unless it was not there yet', async () => {
+    const { tools, world } = setup('grab');
+    await tools.begin(500, 350);
+    world.grab.mockClear();
+    tools.holdOn();
+    expect(world.grab).toHaveBeenCalledWith(7, HIT.local, expect.anything());
+    expect(tools.holding).toBe(true);
+    world.grab.mockReturnValue(false);
+    tools.holdOn();
+    expect(tools.holding).toBe(false);
+    world.grab.mockClear();
+    tools.holdOn();
+    expect(world.grab).not.toHaveBeenCalled();
+  });
+
+  it('does not reach for the ground at the horizon', async () => {
+    const { tools, world } = setup('spawn', { ...HIT, dynamic: false, distance: 359_000, point: [359_000, 0, 0] });
+    expect(await tools.begin(500, 350)).toBe(false);
+    expect(world.spawn).not.toHaveBeenCalled();
+  });
+
+  it('pins a link in the air rather than to the ground far behind', async () => {
+    const { tools, world, answer } = setup('link');
+    await tools.begin(500, 350);
+    world.pick.mockResolvedValue({ ...HIT, body: 0, dynamic: false, distance: 80, point: [30, 0, -70] });
+    tools.move(700, 300);
+    tools.end();
+    await answer();
+    const [start, end] = world.link.mock.calls[0] as unknown as [PickHit, PickHit];
+    expect(start.body).toBe(7);
+    expect(end.body).toBe(-1);
+    expect(v3.distance(start.point, end.point)).toBeLessThan(10);
+  });
+
   it('leaves the ground to the camera', async () => {
     const { tools, world } = setup('grab', { ...HIT, dynamic: false });
     expect(await tools.begin(500, 350)).toBe(false);

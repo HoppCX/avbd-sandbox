@@ -341,6 +341,7 @@ export class App {
     const { world, state } = this;
     if (world) for (const history of [state.history, state.rivalHistory]) history.truncate(tick * world.params.dt);
     this.loop.rebase(phase);
+    this.tools.holdOn();
   }
 
   /** Resolves when the GPU has finished everything submitted so far. */
@@ -998,7 +999,7 @@ export class App {
   private async focusAt(x: number, y: number): Promise<void> {
     const ray = this.camera.ray(x, y);
     const hit = await this.world?.pick(ray.origin, ray.direction);
-    if (hit) this.camera.focus(hit.point);
+    if (hit && hit.distance < this.camera.horizon) this.camera.focus(hit.point);
   }
 
   // ----------------------------------------------------------------------------------------------------------------- requests

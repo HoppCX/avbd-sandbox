@@ -227,7 +227,8 @@ export interface SimWorld {
   /** `except`: a body to look through. */
   pick(origin: Vec3, direction: Vec3, except?: number): Promise<PickHit | null>;
   /** Soft spring between a point on a body and a world target. */
-  grab(body: number, local: Vec3, target: Vec3): void;
+  /** Returns false if there is no such body now, or none that can be moved. */
+  grab(body: number, local: Vec3, target: Vec3): boolean;
   moveGrab(target: Vec3): void;
   releaseGrab(): void;
   /** Turns the grabbed body this way and keeps it so; null lets it swing. */

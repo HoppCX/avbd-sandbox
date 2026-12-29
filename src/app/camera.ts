@@ -338,6 +338,9 @@ export class OrbitCamera {
 
   get focusDistance(): number { return this.now.distance * this.stepBack(); }
 
+  /** Metres beyond which nothing can be reached by hand. The ground goes on for hundreds of kilometres. */
+  get horizon(): number { return 100 + 20 * this.focusDistance; }
+
   /** Where the target appears on the canvas, in CSS pixels: in the middle of the free part. */
   get middle(): { x: number; y: number } {
     const { left, top, right, bottom } = this.inset.now;
