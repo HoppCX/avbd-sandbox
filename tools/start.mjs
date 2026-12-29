@@ -22,8 +22,11 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: {
 const browser = await chromium.launch({ args: WEBGPU });
 const TIMEOUT = { timeout: 180_000 };
 
+/** The page that is being tried. */
+let latest = null;
+
 async function open(hash = '', before = []) {
-  const page = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 } }), { problems: /** @type {string[]} */ ([]) });
+  const page = latest = Object.assign(await browser.newPage({ viewport: { width: 900, height: 560 } }), { problems: /** @type {string[]} */ ([]) });
   page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
   page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
   for (const script of before) await page.addInitScript(script);
@@ -46,7 +49,13 @@ const answer = (page) => page.evaluate(() => /** @type {any} */ (window).__answe
 
 async function step(name, run) {
   const start = Date.now();
-  const page = await run();
+  const page = await run().catch(async (e) => {
+    console.log(`Failed: ${name}`, latest?.problems, await latest?.evaluate(() => {
+      const { app, state } = window.__avbd ?? {}, { events, compiled, asked } = /** @type {any} */ (window).__start ?? {};
+      return { events, compiled: compiled?.length, asked: asked?.length, status: state?.status.value, loading: state?.loading.value, world: !!app?.world, reveal: app?.['reveal'], progress: app?.world?.progress, tick: app?.world?.stats.tick };
+    }).catch(String));
+    throw e;
+  });
   assert.deepEqual(page.problems, [], name);
   await page.close();
   console.log(`ok  ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
