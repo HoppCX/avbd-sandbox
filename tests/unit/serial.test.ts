@@ -124,6 +124,13 @@ describe('saved worlds', () => {
     expect(back.params).toEqual(scene.params);
     expect(back.materials.map((m) => m.sheer ?? 0).toSorted()).toEqual([0, expect.closeTo(0.35, 2)]);
     expect(() => validateScene(back)).not.toThrow();
+    // Behind a script, with and without springs of its own.
+    const mine = { scene: 'flag', options: {}, tick: 7, bodies: scene.bodies.map((_, i) => i), joints: [], memory: '' };
+    for (const origin of [mine, { ...mine, springs: scene.springs.map((_, i) => i - 1) }]) {
+      const again = trip({ ...wrap(scene), origin });
+      expect(again.origin?.springs && Array.from(again.origin.springs)).toEqual('springs' in origin ? origin.springs : undefined);
+      expect(difference(scene.bends, again.scene.bends)).toBeLessThan(1e-6);
+    }
     // Older pages can still read what they know.
     expect((await encodeWorld(wrap(build('stack'))))[4]).toBe(1);
   });

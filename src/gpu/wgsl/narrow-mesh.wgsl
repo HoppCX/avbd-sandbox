@@ -124,7 +124,7 @@ fn crossing(c: vec3f, e: vec3f, p: vec3f, d: vec3f) -> Crossing {
   let cc = dot(e, r);
   let f = dot(d, r);
   let denominator = aa * ee - b * b;
-  if (!(denominator > 1e-4 * aa * ee)) { return Crossing(false, 0.0, 0.0); }
+  if (denominator <= 1e-4 * aa * ee) { return Crossing(false, 0.0, 0.0); }
   let s = (b * f - cc * ee) / denominator;
   let t = (aa * f - b * cc) / denominator;
   return Crossing(s > -1.0 && s < 1.0 && t > 0.0 && t < 1.0, s, t);
@@ -177,7 +177,7 @@ fn boxTouch(center: vec3f, r: mat3x3f, half: vec3f, closed: bool) {
       let e = r[axis] * half[axis];
       var m = cross(e, d);
       let l = length(m);
-      if (!(l > 1e-2 * half[axis] * length(d))) { continue; }
+      if (l <= 1e-2 * half[axis] * length(d)) { continue; }
       m /= l;
       if (dot(m, p - center) < 0.0) { m = -m; }
       // Of the four edges along this axis the one that reaches farthest towards the triangle.
@@ -235,7 +235,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   for (var k = 0u; k < 3u; k++) { tri[k] = poses[v[k]].p.xyz - pose.p.xyz; }
   normal = cross(tri[1] - tri[0], tri[2] - tri[0]);
   let area = length(normal);
-  if (!(area > 1e-12)) { return; }
+  if (area <= 1e-12) { return; }
   normal /= area;
   thick = word(at + 18u);
   margin = pose.p.w + max(poses[v.x].p.w, max(poses[v.y].p.w, poses[v.z].p.w));

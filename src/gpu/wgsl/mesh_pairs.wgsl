@@ -1,6 +1,7 @@
 #import "types"
 #import "bvh_tree"
 #import "mesh"
+#import "math"
 // What every triangle of a solid surface could touch in this substep. The triangles are not in the tree: each walks down the tree of the colliders,
 // which holds the vertices of all cloths as well.
 
@@ -37,7 +38,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let a = poses[v.x].p;
   let b = poses[v.y].p;
   let c = poses[v.z].p;
-  if (gone || !(dot(a.xyz, a.xyz) + dot(b.xyz, b.xyz) + dot(c.xyz, c.xyz) < 1e18)) { return; }
+  if (gone || !sane(a.xyz) || !sane(b.xyz) || !sane(c.xyz)) { return; }
 
   let family = mesh[at_ + 7u];
   let radius = bitcast<f32>(mesh[at_ + 18u]);

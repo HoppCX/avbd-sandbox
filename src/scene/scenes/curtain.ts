@@ -73,6 +73,8 @@ export const curtain: SceneDef = {
       shear: 1200,
       bend: 40,
       damping: 0.08,
+      solid: true,
+      air: true,
       tear: 90,
       material: cloth,
       pin: (i, j) => j === rows - 1 && hooks.has(i),
