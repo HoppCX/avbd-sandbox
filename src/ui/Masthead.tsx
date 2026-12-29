@@ -66,11 +66,14 @@ export function Masthead(): JSX.Element {
 }
 
 function CaptionText({ def, brief = false }: { def: SceneDef; brief?: boolean }): JSX.Element {
-  const exercise = findExercise(def.id), hint = coarsePointer.value ? exercise?.touch ?? (def.keys && def.hint ? touchHint(def.hint, controlsOf(def.keys, def.controls)) : def.hint) : def.hint;
+  const exercise = findExercise(def.id), { keys } = def;
+  /** A finger has no keys. */
+  const plain = (s: string): string => (coarsePointer.value && keys ? touchHint(s, controlsOf(keys, def.controls)) : s);
+  const hint = (coarsePointer.value && exercise?.touch) || (def.hint && plain(def.hint));
   return (
     <>
       {/* The goal of an exercise stands above it already. */}
-      {!(brief && hint) && <p class="caption-text">{exercise?.text ?? def.caption}</p>}
+      {!(brief && hint) && <p class="caption-text">{exercise ? plain(exercise.text) : def.caption}</p>}
       {hint && <p class="caption-hint">{hint}</p>}
       {!brief && <ExerciseLinks scene={def.id} />}
     </>

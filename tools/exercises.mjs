@@ -2,6 +2,7 @@
 //   node tools/exercises.mjs [id ...]            all plays that solve something, or those of the exercises named
 //   SHOW=<directory> node tools/exercises.mjs    takes pictures of the beginning and the end. SIZE=390x844 TOUCH=1 THEME=night change the visitor
 //   ALL=1                                        also the tricks that must not work
+//   PLAY="all four"                              only the plays with this in their name
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -105,6 +106,8 @@ class PageHand {
     await run(this.page, 4);
     await this.up();
     await run(this.page, 4);
+    // Whoever plays sees whether the piece has arrived.
+    for (let i = 0; i < 600 && (await this.page.evaluate(() => window.__avbd.app.tools.waiting)); i++) await run(this.page, 1);
   }
   async key(key, seconds) {
     await this.page.keyboard.down(key);
@@ -130,6 +133,7 @@ const failed = [];
 await withApp({ width, height, renderScale: show ? 1 : 0.15 }, async (open) => {
   for (const play of PLAYS) {
     if (wanted.length > 0 ? !wanted.includes(play.exercise) : false) continue;
+    if (!play.name.includes(process.env.PLAY ?? '')) continue;
     if (!process.env.ALL && play.ends !== 'solved') continue;
     const start = Date.now(), page = await open(`scene=${play.exercise}`), name = join(show ?? '.', `${play.exercise}-${width}`);
     const still = await page.evaluate((theme) => {
