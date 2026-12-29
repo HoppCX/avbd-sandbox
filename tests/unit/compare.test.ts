@@ -3,11 +3,11 @@ import {
   MOST_BODIES, OFFERS, PLAIN_VBD, Peak, clampDivider, errorKind, lengthText, readingLines, rivalOf, rivalParams, sideNames, smallerOptions, RIVAL_KINDS,
 } from '../../src/app/compare.ts';
 import { decodeHash, encodeHash } from '../../src/app/hash.ts';
-import { TwinWorld, meanDistance } from '../../src/app/twin.ts';
+import { TwinPast, TwinWorld, meanDistance } from '../../src/app/twin.ts';
 import { SCENES, defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import type { SceneDef, SolverParams, Vec3 } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
-import type { SimWorld } from '../../src/sim/types.ts';
+import type { Mark, Past, SimWorld } from '../../src/sim/types.ts';
 
 describe('the other side', () => {
   it('differs in one thing only', () => {
@@ -44,6 +44,40 @@ function shrunk(scene: SceneDef, most: number): { bodies: number } {
   const options = defaultOptions(scene);
   return { bodies: scene.build(smallerOptions(scene, options, scene.build(options).bodies.length, most)!).bodies.length };
 }
+
+describe('the past of two worlds', () => {
+  /** Remembers the ticks from `first` to `last`; with `last` before `first` it has had no memory to do so. */
+  const past = (first: number, last: number): Past & { shown: number[] } => {
+    const shown: number[] = [];
+    return {
+      first, last, shown, alpha: 1,
+      get at() { return shown.at(-1) ?? null; },
+      show(at) { if (last >= first) shown.push(at); },
+      resume: () => shown.at(-1) ?? 100,
+      mark: (): Mark => ({ tick: 100 }),
+      holds: () => last >= first,
+      revert: () => last >= first,
+    };
+  };
+
+  it('reaches as far back as both remember', () => {
+    const a = past(10, 100), b = past(40, 100), both = new TwinPast(a, b);
+    expect([both.first, both.last]).toEqual([40, 100]);
+    both.show(60);
+    expect([a.shown, b.shown]).toEqual([[60], [60]]);
+    expect(both.revert(both.mark())).toBe(true);
+  });
+
+  it('is nothing when only one of them remembers', () => {
+    for (const [a, b] of [[past(10, 100), past(0, -1)], [past(0, -1), past(10, 100)]] as const) {
+      const both = new TwinPast(a, b);
+      expect(both.last).toBeLessThan(both.first);
+      both.show(60);
+      expect([a.shown, b.shown, both.at]).toEqual([[], [], null]);
+      expect(both.revert(both.mark())).toBe(false);
+    }
+  });
+});
 
 describe('scenes', () => {
   it('offered for comparison exist', () => {
