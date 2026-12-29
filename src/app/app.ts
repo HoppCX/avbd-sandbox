@@ -2,15 +2,15 @@
 import { effect } from '@preact/signals';
 import { Sound, rememberSound, soundRemembered } from '../audio/sound.ts';
 import type { Ear } from '../audio/strikes.ts';
-import { compileQueue } from '../gpu/compile.ts';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
-import { groundHeight } from '../gpu/render-data.ts';
-import { GpuWorld } from '../gpu/world.ts';
+import type { GpuWorld } from '../gpu/world.ts';
 import type { LabWorld } from '../lab/index.ts';
 import { LAB_PANELS } from '../lab/plates.ts';
 import * as v3 from '../math/vec.ts';
-import { REVEAL_SECONDS, Renderer, extentOf } from '../render/index.ts';
+import type { Renderer } from '../render/index.ts';
+import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
 import { defaultOptions } from '../scene/catalog.ts';
+import { groundHeight } from '../scene/ground.ts';
 import type { CameraState } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
@@ -94,6 +94,7 @@ export class App {
   private preparing = false;
 
   private gpu: GpuContext | null = null;
+  private engine: typeof import('./engine.ts') | null = null;
   private renderer: Renderer | null = null;
   private readonly recorder = new Recorder();
   private request: Request | null = null;
@@ -231,14 +232,15 @@ export class App {
   // ------------------------------------------------------------------------------------------------------------------- device
 
   private async connect(): Promise<void> {
-    const gpu = await acquireDevice();
+    const [gpu, engine] = await Promise.all([acquireDevice(), import('./engine.ts')]);
     this.gpu = gpu;
+    this.engine = engine;
     gpu.device.addEventListener('uncapturederror', (e) => {
       this.errors.push(e.error.message);
       console.error(`WebGPU: ${e.error.message}`);
     });
     void gpu.device.lost.then((info) => { if (this.gpu === gpu && info.reason !== 'destroyed') void this.recover(info.message); });
-    this.renderer = Renderer.open(gpu, this.canvas);
+    this.renderer = engine.Renderer.open(gpu, this.canvas);
     // Every scene needs these. The solver has to queue behind them.
     void this.renderer.prepare(this.state.view.value, { springs: false, surfaces: false }).catch(() => {});
     this.renderer.onShortage = () => { this.state.notice.value = { text: 'Not enough graphics memory for this resolution. The picture has fewer pixels now.', tone: 'warning' }; };
@@ -428,7 +430,7 @@ export class App {
     const calm = sameScene || !arrive || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.revealed();
     this.reveal = calm ? Infinity : 0;
-    if (!calm) void compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
+    if (!calm) void this.engine?.compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
     this.preparing = false;
     this.revealPace = old ? NEXT_PACE : 1;
     this.waitingSince = performance.now();
@@ -489,6 +491,7 @@ export class App {
   }
 
   private async createWorld(gpu: GpuContext, scene: SceneDesc, params: SolverParams): Promise<GpuWorld> {
+    const { GpuWorld } = this.engine!;
     try {
       return await GpuWorld.open(gpu, scene, params);
     } catch (e) {

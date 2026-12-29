@@ -316,6 +316,7 @@ What a visitor sees, in this order. `node tools/film.mjs <directory>` films it, 
 2. **The device**, which the head of the page asks for before the application has arrived (`src/gpu/request.ts`, taken over by `device.ts`).
 3. **A drawing of the scene** (`src/app/sketch.ts`): the scene is built while the device is on its way, and the processor draws it in ink, from the camera
    that the visitor can already turn. Clicks of a tool on it are kept and act on the scene.
+   Solver and renderer are a file of their own (`src/app/engine.ts`), so that a slow connection does not hold this up.
 4. **The scene**, as soon as the renderer has its few pipelines, arriving piece by piece; the drawing stays under it for a moment as a plan. `App.reveal` is
    its clock. Firefox compiles on the thread that shows pictures, so there compilation rests meanwhile (`CompileQueue.keepClear`).
 5. **Time runs** when the tick has its kernels. If that takes longer than the arrival, a line under the title says so and how far it is.
@@ -327,6 +328,7 @@ The old scene stays up until the next can be drawn. A lost device goes through 4
 There is no service worker. GitHub Pages lets browsers keep every file for ten minutes and then ask with its ETag; the names of all files but `index.html`
 contain a hash. A worker would save a second visit those questions, about one round trip, and could keep somebody on an old version for good.
 Compiled pipelines are cached by the browser itself where it can.
+When a part that is fetched later has gone with its version, the page loads itself anew, once (`src/main.tsx`).
 
 Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn like 3, above the list of browsers that will do.
 

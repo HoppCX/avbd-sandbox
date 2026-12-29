@@ -1,8 +1,8 @@
 // A small scene moved by the processor and drawn with ink, for browsers in which nothing else of the sandbox runs.
 import { CpuWorld } from '../cpu/world.ts';
-import { groundHeight } from '../gpu/render-data.ts';
 import type { ThemeName } from '../render/types.ts';
 import { defaultOptions } from '../scene/catalog.ts';
+import { groundHeight } from '../scene/ground.ts';
 import type { Quat, SceneDef, SceneRuntime, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { OrbitCamera } from './camera.ts';

@@ -9,9 +9,10 @@ import { chromium } from 'playwright';
 import { build, preview } from 'vite';
 import { watch } from './watch.mjs';
 
-/** Pipelines that may be asked for before the first picture of the opening scene, and what may have been downloaded by then, fonts aside. */
+/** Pipelines that may be compiled before the first picture of the opening scene. */
 const MOST_PIPELINES = 24;
-const MOST_KILOBYTES = 200;
+/** What may be downloaded, fonts aside: for the interface and the drawing, and for the first picture. */
+const MOST_KILOBYTES = { drawing: 130, picture: 230 };
 
 const made = process.env.DIST ? null : await mkdtemp(join(tmpdir(), 'avbd-start-'));
 const outDir = process.env.DIST ?? made;
@@ -66,11 +67,12 @@ try {
     // The head of the page asks for it, right after the first paint. From here the script comes in no time, so either may be first.
     assert.ok(order.indexOf('graphics card asked for') < places[2], `the graphics card was asked for late: ${order}`);
     const first = at['first picture of the scene'];
-    const kilobytes = files.filter((f) => f.from < first.time && !f.name.endsWith('.woff2')).reduce((sum, f) => sum + f.bytes, 0) / 1000;
-    console.log(`    first picture after ${first.compiled} of ${first.asked} pipelines asked for, ${Math.round(100 * first.solver)} % of the solver and ${Math.round(kilobytes)} kB; layout shift ${shift.toFixed(4)}`);
+    const weigh = (wanted) => files.filter((f) => f.from < first.time && wanted(f.name)).reduce((sum, f) => sum + f.bytes, 0) / 1000;
+    const kilobytes = { drawing: weigh((name) => /\/$|\/index-/.test(name)), picture: weigh((name) => !name.endsWith('.woff2')) };
+    console.log(`    first picture after ${first.compiled} of ${first.asked} pipelines asked for, ${Math.round(100 * first.solver)} % of the solver and ${Math.round(kilobytes.picture)} kB, ${Math.round(kilobytes.drawing)} of them for the drawing; layout shift ${shift.toFixed(4)}`);
     assert.ok(first.compiled <= MOST_PIPELINES, `${first.compiled} pipelines before the first picture`);
     assert.ok(first.solver < 1, 'the scene has waited for its solver');
-    assert.ok(kilobytes < MOST_KILOBYTES, `${kilobytes} kB before the first picture`);
+    assert.ok(kilobytes.drawing < MOST_KILOBYTES.drawing && kilobytes.picture < MOST_KILOBYTES.picture, `too much to download: ${JSON.stringify(kilobytes)} kB`);
     assert.ok(shift < 0.002, `the page moved by ${shift} while it loaded: ${order.filter((what) => /shift/.test(what))}`);
     return page;
   });

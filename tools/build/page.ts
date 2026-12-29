@@ -38,6 +38,13 @@ export function page(): Plugin {
           tags.push({ tag: 'link', injectTo: 'head', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: `./${font.fileName}`, crossorigin: true } });
         }
 
+        // Solver and renderer, which the main script asks for: they travel at the same time.
+        const engine = files.find((f) => f.type === 'chunk' && f.name === 'engine');
+        if (engine?.type !== 'chunk') throw new Error('Solver and renderer are not a file of their own any more.');
+        for (const name of [engine.fileName, ...engine.imports.filter((i) => !html.includes(i))]) {
+          tags.push({ tag: 'link', injectTo: 'head', attrs: { rel: 'modulepreload', href: `./${name}`, crossorigin: true } });
+        }
+
         const sheets = /<link rel="stylesheet"[^>]*href="\.\/([^"]+)"[^>]*>/g;
         if (!sheets.test(html)) throw new Error('The page has no stylesheet to take in.');
         html = html.replace(sheets, (_, name: string) => {

@@ -1,3 +1,4 @@
+import { groundHeight } from '../scene/ground.ts';
 import { solidProperties } from '../scene/builder.ts';
 import type { BodyDesc, ColliderDesc, JointDesc, MaterialDesc, SceneDesc, SolverParams, SpawnSpec, SpringDesc, SurfaceDesc, Vec3 } from '../scene/types.ts';
 import { watchedBodies } from '../scene/shots.ts';
@@ -17,7 +18,7 @@ import {
 import { IMPACT_CAPACITY, ImpactPass, type RawImpact } from './passes/impacts.ts';
 import { PhaseTimer } from './passes/phase-timer.ts';
 import type { Measurement } from './passes/stats.ts';
-import { MATERIAL_WORDS, VISUAL_WORDS, groundHeight, packMaterial, packVisual, uploadSurface } from './render-data.ts';
+import { MATERIAL_WORDS, VISUAL_WORDS, packMaterial, packVisual, uploadSurface } from './render-data.ts';
 
 /** Materials added while running: the tools use a handful, scripts perhaps a few more. */
 const SPARE_MATERIALS = 128;

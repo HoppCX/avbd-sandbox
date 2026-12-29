@@ -1,6 +1,6 @@
 // Builds the variants of a figure and joins their scenes into one, so that a single renderer can draw them side by side.
+import { groundHeight } from '../scene/ground.ts';
 import type { MaterialDesc, SceneDesc, SolverParams, Vec3 } from '../scene/types.ts';
-import { groundHeight } from '../gpu/render-data.ts';
 import * as v3 from '../math/vec.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { fitCamera, NO_INSETS, sceneBounds, shift, type Box } from './framing.ts';

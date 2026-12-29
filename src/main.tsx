@@ -13,6 +13,14 @@ const state = createState(document.documentElement.dataset.theme === 'night' ? '
 if (window.innerWidth >= 1500) state.ui.inspector.value = 'solver';
 const app = new App(canvas, state);
 installDebugHandle(app);
+// Once there is a new version the files of the old one are gone, and with them what an open page has not fetched yet. The new page shows the same
+// scene, by the address. If that does not help either, the failure takes its course.
+window.addEventListener('vite:preloadError', (e) => {
+  if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('avbd.renewed')) < 60_000) return;
+  e.preventDefault();
+  sessionStorage.setItem('avbd.renewed', String(Date.now()));
+  location.reload();
+});
 // First what the page shows, then who shows it.
 const started = app.start();
 mountUi(root, state, app.actions);

@@ -3,9 +3,9 @@
 import { cameraFrame, dot, sub } from '../render/math.ts';
 import { THEMES } from '../render/theme.ts';
 import type { CameraState, ThemeName } from '../render/types.ts';
-import { groundHeight } from '../gpu/render-data.ts';
 import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
+import { groundHeight } from '../scene/ground.ts';
 import type { Quat, SceneDesc, Vec3, VisualShape } from '../scene/types.ts';
 
 /** Beyond this many pieces a drawing would take longer than the wait it is meant for. */

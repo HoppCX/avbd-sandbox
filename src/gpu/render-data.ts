@@ -1,10 +1,8 @@
 // Packs what only the renderer reads: visual instances, materials and surface meshes (docs/ARCHITECTURE.md, "Render data").
 import { srgbToLinear } from '../render/color.ts';
-import type { MaterialDesc, SceneDesc, SurfaceDesc, VisualDesc, VisualShape } from '../scene/types.ts';
+import type { MaterialDesc, SurfaceDesc, VisualDesc, VisualShape } from '../scene/types.ts';
 import type { RenderSurface } from '../sim/types.ts';
 import { Words } from './layout.ts';
-import * as quat from '../math/quat.ts';
-import * as v3 from '../math/vec.ts';
 
 export const VISUAL_WORDS = 16;
 export const MATERIAL_WORDS = 8;
@@ -44,15 +42,4 @@ export function uploadSurface(device: GPUDevice, s: SurfaceDesc): RenderSurface 
     tearSprings: s.tearSprings ? upload('surface.tears', s.tearSprings) : null, uvs: s.uvs ? upload('surface.uvs', s.uvs) : null,
     material: s.material, doubleSided: s.doubleSided,
   };
-}
-
-/** Height of the first level plane, which the renderer draws as the ground. */
-export function groundHeight(scene: SceneDesc): number | null {
-  for (const c of scene.colliders) {
-    if (c.shape.type !== 'plane') continue;
-    const body = scene.bodies[c.body]!;
-    const up = quat.rotate(quat.mul(body.rot, c.rot), [0, 1, 0]);
-    if (up[1] > 0.9999) return v3.add(body.pos, quat.rotate(body.rot, c.pos))[1];
-  }
-  return null;
 }
