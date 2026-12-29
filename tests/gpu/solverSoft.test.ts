@@ -1,7 +1,10 @@
 import { afterEach, expect, test } from 'vitest';
-import type { BodyDesc, TetDesc, Vec3 } from '../../src/scene/types.ts';
+import { CpuWorld } from '../../src/cpu/world.ts';
+import { BF, BODY, BODY_WORDS, SF, SPRING } from '../../src/gpu/layout.ts';
+import { clothBending, SceneBuilder, type Cloth, type ClothOptions } from '../../src/scene/builder.ts';
+import type { BendDesc, BodyDesc, SceneDesc, TetDesc, Vec3 } from '../../src/scene/types.ts';
 import { deviceErrors } from './helpers.ts';
-import { particle, Rig, type Snapshot } from './solverRig.ts';
+import { fixed, particle, Rig, spring, type Snapshot } from './solverRig.ts';
 
 afterEach(() => expect(deviceErrors).toEqual([]));
 
@@ -98,4 +101,46 @@ test('a tetrahedron squashed inside out returns to its rest shape', async () => 
   const edge = (i: number, j: number): number => Math.hypot(...s.pos(i).map((x, k) => x - s.pos(j)[k]!));
   for (const i of [1, 2, 3]) expect(edge(0, i)).toBeCloseTo(1, 1.7);
   rig.destroy();
+});
+
+/** A sheet held along one edge, without colliders. */
+function sheet(over: Partial<ClothOptions> = {}): { scene: SceneDesc; cloth: Cloth } {
+  const b = new SceneBuilder();
+  const cloth = b.cloth({
+    origin: [3, 1, 3], u: [0.1, 0, 0], v: [0, 0, 0.1], nx: 7, ny: 5, mass: 0.35, radius: 0.02, stretch: 400, shear: 150, damping: 0.1, ...clothBending(4e-3, 0.1),
+    bendDamping: 0.02, material: b.material({ color: [1, 1, 1] }), pin: (i) => i < 2, ...over,
+  });
+  return { scene: { ...b.build(), colliders: [] }, cloth };
+}
+
+test('bend elements hold up a sheet as they do in the reference', async () => {
+  const { scene, cloth } = sheet(), params = { iterations: 12 };
+  const rig = await Rig.create({ ...scene, params });
+  const world = new CpuWorld(scene, { ...params, angularDamping: 0 }, { order: 'color', precision: 'f32' });
+  rig.step(50);
+  for (let t = 0; t < 50; t++) world.step();
+  const s = await rig.read(), tip = cloth.at(6, 2);
+  scene.bodies.forEach((_, i) => s.pos(i).forEach((x, k) => expect(Math.abs(x - world.bodies.position(i)[k]!)).toBeLessThan(2e-3)));
+  // It bends, but would hang without them.
+  expect(1 - s.pos(tip)[1]).toBeGreaterThan(0.02);
+  expect(1 - s.pos(tip)[1]).toBeLessThan(0.3);
+  rig.destroy();
+});
+
+test('a bend element ends with its springs, and with its bodies', async () => {
+  // Two lone corners that only a bend element holds back from falling: with everything whole, with a torn guard, and with a dead vertex.
+  const drop = async (spoil: (rig: Rig) => void): Promise<number> => {
+    const bodies = [fixed([0, 0, 0]), fixed([1, 0, 0]), particle([2, 0, 0]), particle([0, 5, 0]), particle([1, 5, 0])];
+    const bends: BendDesc[] = [{ bodies: [0, 1, 2, 0], weights: [-1, 2, -1, 0], stiffness: 4000, damping: 0.05, springs: [0, 0xffffffff] }];
+    const rig = await Rig.create({ bodies, bends, springs: [spring(3, 4)] });
+    spoil(rig);
+    rig.step(20);
+    const y = (await rig.read()).pos(2)[1];
+    rig.destroy();
+    return -y;
+  };
+  const free = (9.81 / 2) * (20 / 60) ** 2;
+  expect(await drop(() => {})).toBeLessThan(0.01);
+  expect(await drop((rig) => rig.device.queue.writeBuffer(rig.buffers.springs, SPRING.flags * 4, new Uint32Array([SF.BROKEN])))).toBeGreaterThan(0.95 * free);
+  expect(await drop((rig) => rig.device.queue.writeBuffer(rig.buffers.bodies, (BODY_WORDS + BODY.flags) * 4, new Uint32Array([BF.DEAD])))).toBeGreaterThan(0.95 * free);
 });

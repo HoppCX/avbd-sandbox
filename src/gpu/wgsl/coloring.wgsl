@@ -1,5 +1,6 @@
 #import "types"
 #import "mesh_corners"
+#import "bend"
 // Incremental greedy vertex colouring (Sec. 4, "Parallelization"). Colours survive from step to step, so a round only has to
 // repair the clashes that new contacts created. Each round reads one half of `colors` and writes the other.
 
@@ -70,7 +71,11 @@ fn survey(i: u32, readHalf: u32) {
       case ADJ_SPRING: {
         if ((springs[index].flags & SF_BROKEN) == 0u) { look(springs[index].bodyA); look(springs[index].bodyB); }
       }
-      default: { let v = tets[index].v; look(v.x); look(v.y); look(v.z); look(v.w); }
+      default: {
+        if ((entry >> ADJ_TAG_SHIFT) == ADJ_BEND && bendTorn(tets[index])) { continue; }
+        let v = tets[index].v;
+        look(v.x); look(v.y); look(v.z); look(v.w);
+      }
     }
   }
 }
