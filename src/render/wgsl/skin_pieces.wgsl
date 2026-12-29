@@ -89,12 +89,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let v = vec3u(triangles[t * 3u], triangles[t * 3u + 1u], triangles[t * 3u + 2u]);
   var c: array<Corner, 3>;
   for (var k = 0u; k < 3u; k++) { c[k] = Corner(positions[v[k]].xyz, uvs[t * 3u + k], threads[v[k]]); }
-  var open = vec3<bool>(((item >> BROKEN_SHIFT) & 1u) != 0u, ((item >> BROKEN_SHIFT) & 2u) != 0u, ((item >> BROKEN_SHIFT) & 4u) != 0u);
+  var open = item >> BROKEN_SHIFT;
   var rest = vec3f(0.0);
   for (var k = 0u; k < 3u; k++) {
     let j = (k + 1u) % 3u;
     rest[k] = restOf(c[k], c[j]);
-    if (distance(c[k].p, c[j].p) > SPENT * rest[k]) { open[k] = true; }
+    if (distance(c[k].p, c[j].p) > SPENT * rest[k]) { open |= 1u << k; }
   }
   // `after[k]` lies half way from corner k to the next one, `before[k]` to the one before it.
   var after: array<vec4f, 3>;
@@ -105,11 +105,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   var borders: array<Border, 4>;
   var sides = 0u;
-  var n = 0u;
-  let count = countOneBits(select(0u, 1u, open.x) | select(0u, 2u, open.y) | select(0u, 4u, open.z));
+  var n = 12u;
+  let count = countOneBits(open);
   if (count == 1u) {
     // A slit from the middle of the broken edge to the corner that holds both sides.
-    let i = select(select(2u, 1u, open.y), 0u, open.x);
+    let i = firstTrailingBit(open);
     let j = (i + 1u) % 3u;
     let k = (i + 2u) % 3u;
     let left = PieceVertex(after[i].xyz, codeOf(t, i, NEXT));
@@ -123,11 +123,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     out[9] = right; out[10] = toRight; out[11] = end;
     borders[0] = Border(left, end, c[i].p, c[i].p, c[i].threads, after[i].w);
     borders[1] = Border(right, end, c[j].p, c[j].p, c[j].threads, before[j].w);
-    n = 12u;
     sides = 2u;
   } else if (count == 2u) {
     // Corners i and j are still tied to each other, k is alone.
-    let i = select(select(2u, 1u, !open.y), 0u, !open.x);
+    let i = firstTrailingBit(~open);
     let j = (i + 1u) % 3u;
     let k = (i + 2u) % 3u;
     let atJ = PieceVertex(after[j].xyz, codeOf(t, j, NEXT));
@@ -139,7 +138,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     out[9] = PieceVertex(c[k].p, codeOf(t, k, SELF)); out[10] = PieceVertex(after[k].xyz, codeOf(t, k, NEXT)); out[11] = PieceVertex(before[k].xyz, codeOf(t, k, LAST));
     borders[0] = Border(atJ, atI, c[j].p, c[i].p, c[i].threads, min(after[j].w, before[i].w));
     borders[1] = Border(out[10], out[11], c[k].p, c[k].p, c[k].threads, min(after[k].w, before[k].w));
-    n = 12u;
     sides = 2u;
   } else {
     // Three shares that meet in the middle of the longest edge, which is the diagonal of a cell of the weave: so all cuts run along threads.
@@ -159,7 +157,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     borders[1] = Border(out[4], out[5], c[j].p, c[j].p, c[j].threads, min(after[j].w, before[j].w));
     borders[2] = Border(out[7], middle, c[k].p, c[k].p, c[k].threads, after[k].w);
     borders[3] = Border(middle, out[11], c[k].p, c[k].p, c[k].threads, before[k].w);
-    n = 12u;
     sides = 4u;
   }
   // Cloth in shreds has enough borders without a fringe, and there would be no room for it.

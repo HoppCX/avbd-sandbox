@@ -26,7 +26,7 @@ export interface MaterialDesc {
   roughness?: number; // default 0.6
   metalness?: number;
   /** Share of the light that passes through a thin surface. */
-  sheer?: number; // default 0
+  sheer?: number; // default 0.42, ordinary cloth
   emissive?: number; // default 0, multiplies color
   /** Procedural surface: 0 plain, 1 wood grain, 2 brick speckle, 3 concrete, 4 checker, 5 stripes (shows spin). */
   pattern?: 0 | 1 | 2 | 3 | 4 | 5;

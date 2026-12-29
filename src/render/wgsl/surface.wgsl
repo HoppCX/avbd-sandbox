@@ -157,9 +157,10 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   }
   var vis = visibilityAround(v.clip.xy, depth, depthSlope, n);
   // Where the light only grazes a triangle, or falls on its back, it shades itself, in facets that the smooth normals do not have. Those already
-  // darken there.
-  let facet = dot(normalize(seen + vec3f(0.0, 1e-20, 0.0)), frame.sun.xyz);
-  let grazing = min(abs(dot(n, frame.sun.xyz)), select(facet, abs(facet), surface.doubleSided != 0u));
+  // darken there. Cloth turns away from the light sooner than its smooth normals say where it folds.
+  let across = dot(n, frame.sun.xyz);
+  let facet = dot(seen, frame.sun.xyz) / max(length(seen), 1e-20);
+  let grazing = min(abs(across), select(facet, max(facet * sign(across), 0.0) + 0.5 * abs(across), surface.doubleSided != 0u));
   vis.key = mix(1.0, vis.key, smoothstep(0.0, mix(0.2, 0.4, s.jelly), grazing) * (1.0 - vis.doubt));
   s.n = f.n;
   var color = shade(s, vis) + sheen(f, s, m.roughness, vis, v_);

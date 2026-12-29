@@ -27,7 +27,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let broken = item >> BROKEN_SHIFT;
   let v = vec3u(triangles[t * 3u], triangles[t * 3u + 1u], triangles[t * 3u + 2u]);
   var p = array(positions[v.x].xyz, positions[v.y].xyz, positions[v.z].xyz);
-  let n = array(normalOf(v.x), normalOf(v.y), normalOf(v.z));
+  var n = array(normalOf(v.x), normalOf(v.y), normalOf(v.z));
   let length_ = vec3f(distance(p[0], p[1]), distance(p[1], p[2]), distance(p[2], p[0]));
   var kind = KIND_NONE;
   if (countOneBits(broken) == 1u) {

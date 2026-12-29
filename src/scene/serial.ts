@@ -149,9 +149,8 @@ function writeMaterial(w: Writer, m: MaterialDesc): void {
   w.u8(Math.round((m.roughness ?? 0.6) * 255));
   w.u8(Math.round((m.metalness ?? 0) * 255));
   w.f32(m.emissive ?? 0);
-  const sheer = Math.round(Math.min(1, m.sheer ?? 0) * 255);
-  w.u8((m.pattern ?? 0) + (sheer > 0 ? SHEER : 0));
-  if (sheer > 0) w.u8(sheer);
+  w.u8((m.pattern ?? 0) + (m.sheer === undefined ? 0 : SHEER));
+  if (m.sheer !== undefined) w.u8(Math.round(Math.min(1, Math.max(0, m.sheer)) * 255));
 }
 
 function writeJointKind(w: Writer, j: JointDesc): void {
@@ -746,7 +745,7 @@ export async function inSlices<T>(job: Generator<void, T>): Promise<T> {
 
 /** The first in which everything about this world can be said: 2 has springs that a script may turn, 3 has cloth that is solid, bends and feels the air. */
 function versionOf({ scene: { bends, surfaces, materials, params }, origin }: SavedWorld): number {
-  const later = (bends?.length ?? 0) > 0 || surfaces.some((s) => s.size || s.solid || s.air) || materials.some((m) => (m.sheer ?? 0) > 0)
+  const later = (bends?.length ?? 0) > 0 || surfaces.some((s) => s.size || s.solid || s.air) || materials.some((m) => m.sheer !== undefined)
     || params.wind?.some((v) => v !== 0) || (params.airDensity ?? DEFAULT_PARAMS.airDensity) !== DEFAULT_PARAMS.airDensity;
   return later ? VERSION : hasWinches(origin) ? 2 : 1;
 }

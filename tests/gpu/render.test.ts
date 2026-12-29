@@ -12,7 +12,7 @@ import { cameraFrame, cross, dot, fitCascades, length, sub, transformPoint } fro
 import { Renderer } from '../../src/render/renderer.ts';
 import { THEMES } from '../../src/render/theme.ts';
 import { DEFAULT_VIEW, type FrameInput, type ViewSettings } from '../../src/render/types.ts';
-import type { Quat, Vec3, VisualShape } from '../../src/scene/types.ts';
+import type { MaterialDesc, Quat, Vec3, VisualShape } from '../../src/scene/types.ts';
 import type { RenderWorld } from '../../src/sim/types.ts';
 import { SyntheticWorld, axisAngle, random } from '../../tools/render-demo/synthetic.ts';
 import { deviceErrors, testCanvas, testDevice } from './helpers.ts';
@@ -406,6 +406,37 @@ describe('pictures', () => {
       const at = 1 + j * 17 + i, p = sphere(i / 16, j / 16);
       const v = [n[at * 4]!, n[at * 4 + 1]!, n[at * 4 + 2]!], l = Math.hypot(...v);
       expect((v[0]! * p[0] + v[1]! * (p[1] - 3) + v[2]! * p[2]) / (2 * l)).toBeGreaterThan(0.999);
+    }
+  });
+
+  /** Mean brightness of the middle of a curtain of 2 x 2 m seen from the side of the sun or against it. */
+  async function toneOf(material: Partial<MaterialDesc>, against: boolean, size: [number, number] | null, more?: (w: SyntheticWorld) => void): Promise<number> {
+    const { device, renderer, read } = await rig();
+    const w = new SyntheticWorld(), m = w.material({ color: [0.6, 0.3, 0.2], ...material });
+    w.sheet(8, 8, m, (u, v) => [(u - 0.5) * 2, 2 * v, 0]);
+    if (size) w.sheets[0]!.size = size;
+    more?.(w);
+    renderer.setWorld(w.build(device));
+    renderer.render(input({ bloom: false, ambientOcclusion: false }, against ? { camera: { ...CAMERA, eye: [0, 4, -8] } } : {}));
+    const px = await read(), [x, y] = pixelOf([0, 1, 0]);
+    let sum = 0;
+    for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) sum += luma(px(x + dx, y + dy)) / 289;
+    return sum;
+  }
+
+  test('sheer cloth glows with the light behind it, until something stands in between', async () => {
+    const [wool, cotton, voile] = [await toneOf({ sheer: 0 }, true, null), await toneOf({}, true, null), await toneOf({ sheer: 0.9 }, true, null)];
+    expect(cotton).toBeGreaterThan(wool + 4);
+    expect(voile).toBeGreaterThan(cotton + 4);
+    const shaded = await toneOf({ sheer: 0.9 }, true, null, (w) => { const { sun } = THEMES.day.lighting; w.box([0.9, 0.9, 0.9], w.material('#888888'), [sun[0] * 2.5, 1 + sun[1] * 2.5, sun[2] * 2.5]); });
+    expect(shaded).toBeLessThan(cotton);
+  });
+
+  test('threads and hem leave the tone of cloth as it is, near and far', async () => {
+    for (const roughness of [0.3, 0.9]) {
+      const plain = await toneOf({ roughness }, false, null);
+      expect(Math.abs((await toneOf({ roughness }, false, [2, 2])) / plain - 1)).toBeLessThan(0.08);
+      expect(Math.abs((await toneOf({ roughness }, false, [0.2, 0.2])) / plain - 1)).toBeLessThan(0.08);
     }
   });
 

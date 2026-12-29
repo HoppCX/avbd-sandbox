@@ -38,9 +38,9 @@ fn weigh(@builtin(global_invocation_id) id: vec3u) {
   let t = id.x;
   if (t >= info.triangleCount) { return; }
   let v = cornersOf(t);
-  let p = array(positions[v.x], positions[v.y], positions[v.z]);
+  var p = array(positions[v.x], positions[v.y], positions[v.z]);
   if (min(p[0].w, min(p[1].w, p[2].w)) <= 0.0 || v.x == v.y) { return; }
-  let uv = array(uvs[t * 3u], uvs[t * 3u + 1u], uvs[t * 3u + 2u]);
+  var uv = array(uvs[t * 3u], uvs[t * 3u + 1u], uvs[t * 3u + 2u]);
   var broken = 0u;
   for (var k = 0u; k < 3u; k++) {
     if (isBroken(tears[t * 3u + k])) { broken++; continue; }

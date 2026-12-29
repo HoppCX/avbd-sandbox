@@ -10,7 +10,7 @@ struct Fabric {
 }
 
 /// Fine for silk, coarse for canvas. Coarser than in life, as everything on a plate is drawn a little too large.
-fn pitchOf(roughness: f32) -> f32 { return mix(0.002, 0.0075, saturate(roughness)); }
+fn pitchOf(roughness: f32) -> f32 { return mix(0.002, 0.006, saturate(roughness)); }
 
 /// Width of the hem and of its seam, metres.
 const HEM: f32 = 0.016;
@@ -41,13 +41,13 @@ fn fabricAt(n: vec3f, pos: vec3f, at: vec2f, size: vec2f, roughness: f32) -> Fab
   // Across its own axis a thread is round. |cos| is the distance to the gaps on either side.
   let gap = mix(abs(turns.x), abs(turns.y), over);
   let lean = mix(cos(PI * q.x) * sign(turns.x), cos(PI * q.y) * sign(turns.y), over);
-  let relief = 0.42 * keep * lean * abs(lean);
+  let relief = 0.33 * keep * lean * abs(lean);
   let bent = normalize(n + mix(t, b, over) * relief * saturate(roughness + 0.25));
 
   // No two threads took up the same amount of dye, and none does so evenly along its length.
   let streaks = noise(vec3f(q.x * 0.37, q.y * 0.012, 3.0), max(w.x * 0.37, w.y * 0.012), 3) + noise(vec3f(q.x * 0.012, q.y * 0.37, 9.0), max(w.y * 0.37, w.x * 0.012), 3);
   var shade = 1.0 + 0.16 * roughness * streaks;
-  shade *= mix(1.0, 0.62 + 0.5 * sqrt(gap), keep * (0.35 + 0.65 * roughness));
+  shade *= mix(1.0, 0.7 + 0.4 * sqrt(gap), keep * (0.35 + 0.65 * roughness));
 
   // Turned over and sewn down.
   let rim = min(at, size - at);

@@ -145,8 +145,8 @@ fn shade(s: Surface, vis: Light) -> vec3f {
   let f = f0 + (f90 - f0) * pow(1.0 - saturate(dot(v, h)), 5.0);
   // sunColor is the radiance of a white matte surface, so irradiance is pi times that.
   let key = frame.sunColor.rgb * (vis.key * mix(1.0, vis.open, 0.25));
-  // What passes through does not come back. Up to DEFAULT_SHEER (render-data.ts) the pigments are meant as they are seen.
-  let kept = min(1.0, (1.0 - s.thin) / 0.58);
+  // What passes through does not come back, but something light behind it shows. Up to DEFAULT_SHEER (render-data.ts) pigments are meant as seen.
+  let kept = 0.5 + 0.5 * min(1.0, (1.0 - s.thin) / 0.58);
   var color = key * lit * (diffuse * kept + min(d * g * f * PI, vec3f(4.0)));
 
   // Light from behind has gone through the pigment instead of coming off it, which deepens the colour, and the threads scatter it a little forwards.

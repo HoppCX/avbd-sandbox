@@ -492,7 +492,7 @@ Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn
 `VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
 Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube).
 
-`Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, pad.
+`Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, `sheer: f32` (0.42 unless the scene says otherwise).
 
 The renderer interpolates `posesPrev` and `posesCurr`, so motion stays smooth on 120 Hz and faster displays.
 
@@ -530,6 +530,31 @@ a few looks at it, and the time goes into a wider search where thin things may c
 
 `FrameInput.quality` (`Quality` in `src/render/types.ts`) turns down what a frame costs without touching `ViewSettings`: a share of the internal
 resolution, half the samples and a quarter of the texels for shadows, one direction instead of two for the occlusion, fewer particles.
+
+### Cloth
+
+`src/render/surfaces.ts`. `wgsl/skin.wgsl` places the vertices, adds up smooth normals and lists what can be drawn whole. Each triangle becomes four small
+ones on a curved patch (nine for soft bodies), in every pass alike, so that folds and their shadows are round.
+
+A triangle that has lost one of its threads (`tearSprings`) goes on a second list, and that list is the size of three indirect dispatches: while nothing is
+torn they do nothing, and in worlds without cloth they are not even compiled.
+
+1. `skin_torn.wgsl` `weigh` and `settle`: which way the two families of threads run through each vertex, as metres per unit of u and v, averaged over the
+   edges that still hold. A vertex that hangs on nothing keeps the directions it had.
+2. `skin_pieces.wgsl` cuts the triangle at the middles of its broken edges. Every corner carries its share along at rest size, by its own threads and never
+   by the position of what it has lost. A thread stretched to 1.6 times its length next to a broken one counts as broken. Where all three are gone the
+   shares meet in the middle of the longest edge, the diagonal of the cell, so that a rip along a thread has a straight border half way to the next.
+   As long as the halves are less than about a tenth of a cell apart they share their border, so a cut cannot be seen before it opens; then
+   a few loose ends come out. The middle of an edge depends on nothing but the edge, so pieces and whole triangles meet without cracks.
+3. The pieces are drawn with `drawIndirect`: depth, shadows and light. They are 16 B a vertex: position, triangle and place in it.
+
+Rays (`trace_place_pieces.wgsl`) have one record per triangle: whole if one thread is gone, what is left between two corners if the third has parted. Pixels
+that show a piece carry the corner it hangs on in their key and find normal and motion there. Picking still passes through torn triangles.
+
+`wgsl/fabric.wgsl` makes the surface look woven, in metres by `SurfaceDesc.size`; without a size there is no weave. Threads are 2 mm apart (roughness 0, silk) to
+6 mm (roughness 1, canvas), a little coarser than life, and fade before they are finer than two pixels; from further away uneven dye remains. The gloss
+follows the threads (Kajiya and Kay 1989) and is gone on rough cloth. A hem of 16 mm runs along the outer rim, never along a tear. `MaterialDesc.sheer` is the
+share of light that comes through, coloured by the pigment. Behind a second layer nothing comes through, since a shadow map does not tell cloth from a wall.
 
 ### Impacts
 
