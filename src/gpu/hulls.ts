@@ -8,7 +8,7 @@ export class HullTable {
   size = 0;
   private words = new Float32Array(0);
   private readonly places = new Map<string, number>();
-  private readonly seen = new WeakMap<readonly Vec3[], number>();
+  private seen = new WeakMap<readonly Vec3[], number>();
 
   /** Where the record of this hull begins, in vec4f from the start of the table. */
   add(points: readonly Vec3[]): number {
@@ -30,6 +30,24 @@ export class HullTable {
     }
     this.seen.set(points, at);
     return at;
+  }
+
+  /** How much longer the table gets with these hulls. */
+  growth(hulls: Iterable<readonly Vec3[]>): number {
+    const fresh = new Map<string, number>();
+    for (const points of hulls) {
+      if (this.seen.has(points)) continue;
+      const key = points.join();
+      if (!this.places.has(key) && !fresh.has(key)) fresh.set(key, hullRecordSize(hullOf(points)));
+    }
+    return [...fresh.values()].reduce((sum, n) => sum + n, 0);
+  }
+
+  /** Forgets all records from `size` on. */
+  truncate(size: number): void {
+    this.size = size;
+    this.seen = new WeakMap();
+    for (const [key, at] of this.places) if (at >= size) this.places.delete(key);
   }
 
   /** The records from `from` on. */

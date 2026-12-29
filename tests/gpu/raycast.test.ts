@@ -1,11 +1,11 @@
 import { beforeAll, expect, test } from 'vitest';
-import { compiled } from '../../src/gpu/compile.ts';
+import { compileNow, compiled } from '../../src/gpu/compile.ts';
 import { bind, computeLayout, createKernel, readBuffer } from '../../src/gpu/kernel.ts';
 import { BF, BODY, NONE, PLANE_BIT } from '../../src/gpu/layout.ts';
 import type { WorldBuffers } from '../../src/gpu/buffers.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
 import { Raycaster } from '../../src/gpu/passes/raycast.ts';
-import { hullOf } from '../../src/math/hull.ts';
+import { hullOf, placedHull } from '../../src/math/hull.ts';
 import type { Shape, Vec3 } from '../../src/scene/types.ts';
 import { storage, testDevice } from './helpers.ts';
 import { random } from './rng.ts';
@@ -19,6 +19,7 @@ async function world(maker: SceneMaker, edit?: (b: WorldBuffers) => void): Promi
   const buffers = makeBuffers(device, maker.scene());
   edit?.(buffers);
   const broadphase = Broadphase.create(device, buffers), caster = Raycaster.create(device, buffers);
+  void compileNow(caster.needs());
   await compiled(device);
   submit(device, (pass) => broadphase.encodeTree(pass));
   return { buffers, broadphase, caster };
@@ -82,6 +83,7 @@ async function trace(b: WorldBuffers, rays: { o: Vec3; d: Vec3; tMin?: number; t
   const layout = computeLayout(device, 'test', ['uniform', 'read', 'read', 'read', 'read', 'read', 'rw']);
   const pipeline = await createKernel(device, { label: 'test', layouts: [layout], code: `
     #import "raycast"
+    #import "ray_hull"
     struct Out { n: vec3f, t: f32, collider: u32, any: u32 }
     @group(0) @binding(0) var<uniform> params: Params;
     @group(0) @binding(1) var<storage, read> bvh: array<Aabb>;
@@ -121,7 +123,7 @@ function clutter(n: number, seed: number, spread: number): SceneMaker {
 }
 
 test('closest and any hit agree with sphere tracing', async () => {
-  const m = clutter(400, 5, 12), r = random(6), { buffers } = await world(m);
+  const m = clutter(900, 5, 12), r = random(6), { buffers } = await world(m);
   const rays = Array.from({ length: 1500 }, (_, i) => {
     const o = inCube(r, i % 4 === 0 ? 10 : 40);
     // Rays from a distance aim into the clutter; those from inside go anywhere. Every tenth is parallel to an axis.
@@ -243,4 +245,23 @@ test('empty world, dead bodies and refitted poses', async () => {
   expect(await caster.cast([0, 10, 50], [0, -1, 0])).toBeNull();
   submit(device, (pass) => broadphase.encodeRefit(pass));
   expect((await caster.cast([0, 10, 50], [0, -1, 0]))!.body).toBe(1);
+});
+
+test('faces of cylinders and hulls: normals, starts inside, precision far away', async () => {
+  const m = new SceneMaker(), wedge = placedHull([[-1, 0, -1], [1, 0, -1], [-1, 1, -1], [-1, 0, 1], [1, 0, 1], [-1, 1, 1]]);
+  m.solid([0, 0, 0], { type: 'cylinder', radius: 0.5, halfLength: 1 });
+  m.solid([1000, 0, 0], wedge.shape, 'dynamic', { rot: wedge.rot });
+  const { caster } = await world(m);
+  const cap = (await caster.cast([0.3, 5, 0.3], [0, -1, 0]))!, side = (await caster.cast([5, 0.9, 0], [-1, 0, 0]))!;
+  expect([cap.collider, cap.distance, ...cap.normal]).toEqual([0, 4, 0, 1, 0].map((x) => expect.closeTo(x, 5)));
+  expect([side.collider, side.distance, ...side.normal]).toEqual([0, 4.5, 1, 0, 0].map((x) => expect.closeTo(x, 5)));
+  expect(await caster.cast([0.36, 5, 0.36], [0, -1, 0])).toBeNull();
+  // From inside there is nothing in the way but the wedge, whose back is a third of its length from the middle.
+  const back = (await caster.cast([0, 0, 0], [1, 0, 0]))!;
+  expect(back.collider).toBe(1);
+  expect(back.distance).toBeCloseTo(1000 - 2 / 3, 3);
+  back.normal.forEach((x, k) => expect(x).toBeCloseTo([-1, 0, 0][k]!, 5));
+  const slope = (await caster.cast([1000, 5, 0], [0, -1, 0]))!;
+  expect(slope.normal.map((x) => x * Math.sqrt(5))).toEqual([1, 2, 0].map((x) => expect.closeTo(x, 4)));
+  expect(await caster.cast([1000, 0, 0], [1, 0, 0])).toBeNull();
 });

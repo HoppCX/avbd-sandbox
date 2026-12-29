@@ -3,6 +3,7 @@ import { compiled } from '../../src/gpu/compile.ts';
 import { nextPow4, type WorldBuffers } from '../../src/gpu/buffers.ts';
 import { AABB_WORDS, BF, BODY, BODY_WORDS, NONE, PARAMS, POSE_WORDS, VELOCITY_WORDS } from '../../src/gpu/layout.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
+import { hullReach } from '../../src/math/hull.ts';
 import type { ColliderDesc, Quat, Vec3 } from '../../src/scene/types.ts';
 import { testDevice } from './helpers.ts';
 import { random } from './rng.ts';
@@ -121,7 +122,10 @@ test('boxes are tight: no slack beyond margin, none at all for static bodies', a
       axis[k] = 1;
       const col = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((e) => rotate(b.rot, rotate(c.rot, e as Vec3))[k]!);
       const ext = s.type === 'box' ? s.half.reduce((sum, h, j) => sum + h * Math.abs(col[j]!), 0)
-        : s.type === 'capsule' ? s.radius + s.halfLength * Math.abs(col[1]!) : s.type === 'sphere' ? s.radius : NaN;
+        : s.type === 'capsule' ? s.radius + s.halfLength * Math.abs(col[1]!) : s.type === 'sphere' ? s.radius
+        : s.type === 'cylinder' ? s.radius * Math.hypot(col[0]!, col[2]!) + s.halfLength * Math.abs(col[1]!)
+        // A hull has the box of its own box.
+        : s.type === 'hull' ? hullReach(s.points).reduce((sum, h, j) => sum + h * Math.abs(col[j]!), 0) : NaN;
       const center = add(b.pos, rotate(b.rot, c.pos))[k]!;
       expect(box.lo[k]!).toBeGreaterThanOrEqual(center - ext - margin - 1e-5);
       expect(box.hi[k]!).toBeLessThanOrEqual(center + ext + margin + 1e-5);

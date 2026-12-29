@@ -376,7 +376,19 @@ nodes are, and in four ticks few bodies get further than their own size.
 The table that finds last step's manifold of a pair is as large as the number of manifolds needs, not as large as its buffer: word 0 holds the mask,
 two to four slots per manifold follow (`manifold-hash.wgsl`).
 
-Planes are not in the tree. Every collider is tested against every plane in the narrowphase.
+Planes are not in the tree. Every collider is tested against every plane in the narrowphase. The box of a hull is that of the box around it in its own frame.
+
+### Hulls
+
+A collider has no room for a hull. Its `hull` and `sizes` lead to a record of corners, planes, edges and triangles (`packHull` in `src/math/hull.ts`, read
+through `hull.wgsl`). The records lie behind the colliders in their buffer, since kernels that read colliders have no binding left, and once more in
+`RenderWorld.hulls`. Every different hull has one (`HullTable`), those of the scene first. Behind them is half a megabyte for bodies made at run time. When it is used
+up, `GpuWorld.keepHull` moves the records of all spawned bodies that are there together and tells their colliders and visuals, so **the place of a hull may
+change between two frames**. If that does not suffice, the oldest bodies with hulls go, as they do when all slots are taken. The history keeps descriptions, not
+records: whoever comes back with an earlier moment gets a record anew (`enlist`).
+
+`raycast.wgsl` leaves `rayHull` to its importer: `ray_hull` with the records at hand, `ray_no_hull` without. Picking has a kernel of its own for worlds with hulls,
+compiled with the first of them (`WorldBuffers.holds`).
 
 Pairs (i, j), i < j, are emitted when the AABBs overlap, at least one body is dynamic, bodies differ, families differ or are zero, and
 group/mask agree both ways, and the bodies are not in each other's exclusion list (the exclusion CSR in the adjacency buffer: every joint
@@ -444,7 +456,9 @@ Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn
 ## Render data
 
 `VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
-Shapes 0-3 as SHAPE_*, 4 cylinder, 5 torus, NONE hidden. dims: box half extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube).
+Shapes 0-4 and 7 as SHAPE_*, 5 torus, NONE hidden (6 is a coil spring, which only the renderer knows). dims: box half
+extents; sphere (r); capsule and cylinder (r, halfLength); torus (R, tube); hull (where its record begins in `RenderWorld.hulls`, in vec4f, as a float;
+bounding radius; 1).
 
 `Material` (32 B): `color: vec3f` linear, `roughness: f32`, `metalness: f32`, `emissive: f32`, `pattern: u32`, pad.
 

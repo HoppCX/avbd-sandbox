@@ -3,7 +3,7 @@ import {
   AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
   POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
 } from './layout.ts';
-
+import { LARGEST_HULL } from '../math/hull.ts';
 import { HullTable } from './hulls.ts';
 
 export interface Capacities {
@@ -46,8 +46,11 @@ export interface CapacityHints {
 /** Links whose failure is remembered until the next tick. Beyond that they still break, but nobody hears of it. */
 export const BREAK_LOG = 1023;
 
-/** Room for the hulls that visitors add: some forty different ones of ordinary size. */
-const SPARE_HULLS = 4096;
+/**
+ * vec4f for the hulls that visitors add, 512 kB: two hundred rocks of different sizes in the world at once, or a thousand wedges. GpuWorld.keepHull uses
+ * the room of those that are gone again. No body needs more than LARGEST_HULL.
+ */
+const SPARE_HULLS = 32_768;
 
 function hullsIn(scene: SceneDesc): HullTable {
   const table = new HullTable();
@@ -81,7 +84,7 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
     pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 16))), 2),
     manifolds,
     staticAdjacency: 2 * joints + 2 * springs + 4 * tets,
-    hulls: hullsIn(scene).size + (spare > 0 ? SPARE_HULLS : 0),
+    hulls: hullsIn(scene).size + Math.min(SPARE_HULLS, spare * LARGEST_HULL),
     bvhLeaves: nextPow4(colliders),
     hash: nextPow2(manifolds * 2),
   };

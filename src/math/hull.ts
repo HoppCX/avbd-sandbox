@@ -71,26 +71,32 @@ function attempt(input: readonly ReadonlyVec3[], eps: number): Hull | null {
   }
 }
 
+/** Written out in plain numbers: 32 points have 4960 planes through three of them, and a file from a stranger may hold thousands of hulls. */
 function facesOf(vertices: readonly Vec3[], eps: number): HullFace[] {
   const n = vertices.length, found = new Map<string, { members: number[]; normal: Vec3 }>();
+  const at = Float64Array.from(vertices.flat());
   for (let i = 0; i < n; i++) {
+    const x = at[3 * i]!, y = at[3 * i + 1]!, z = at[3 * i + 2]!;
     for (let j = i + 1; j < n; j++) {
-      const along = v3.sub(vertices[j]!, vertices[i]!), length = v3.length(along);
+      const ax = at[3 * j]! - x, ay = at[3 * j + 1]! - y, az = at[3 * j + 2]! - z, least = 4 * eps * Math.sqrt(ax * ax + ay * ay + az * az);
       for (let k = j + 1; k < n; k++) {
-        const m = v3.cross(along, v3.sub(vertices[k]!, vertices[i]!)), area = v3.length(m);
-        if (area <= 4 * eps * length) continue; // on one line
-        let normal = v3.scale(m, 1 / area), above = false, below = false;
-        const offset = v3.dot(normal, vertices[i]!), members: number[] = [];
-        for (let p = 0; p < n && !(above && below); p++) {
-          const height = v3.dot(normal, vertices[p]!) - offset;
+        const bx = at[3 * k]! - x, by = at[3 * k + 1]! - y, bz = at[3 * k + 2]! - z;
+        let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const area = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (area <= least) continue; // on one line
+        nx /= area; ny /= area; nz /= area;
+        const offset = nx * x + ny * y + nz * z;
+        let above = false, below = false;
+        for (let p = 0; p < 3 * n && !(above && below); p += 3) {
+          const height = nx * at[p]! + ny * at[p + 1]! + nz * at[p + 2]! - offset;
           if (height > eps) above = true;
           else if (height < -eps) below = true;
-          else members.push(p);
         }
         if (above && below) continue;
-        if (above) normal = v3.neg(normal);
+        const members: number[] = [];
+        for (let p = 0; p < n; p++) if (Math.abs(nx * at[3 * p]! + ny * at[3 * p + 1]! + nz * at[3 * p + 2]! - offset) <= eps) members.push(p);
         const key = members.join();
-        if (!found.has(key)) found.set(key, { members, normal });
+        if (!found.has(key)) found.set(key, { members, normal: above ? [-nx, -ny, -nz] : [nx, ny, nz] });
       }
     }
   }
@@ -210,6 +216,9 @@ export const HULL_RECORD = { vertices: 1 } as const;
 export const hullTriangles = (h: Hull): number => 2 * h.vertices.length - 4;
 /** Size in vec4f. */
 export const hullRecordSize = (h: Hull): number => 1 + h.vertices.length + 2 * h.faces.length + h.edges.length + hullTriangles(h);
+
+/** The size of the largest record: with V vertices there are at most 3 V - 6 edges and 2 V - 4 faces, all of them triangles then. */
+export const LARGEST_HULL = 1 + MOST_VERTICES + 3 * (2 * MOST_VERTICES - 4) + (3 * MOST_VERTICES - 6);
 
 export function packHull(out: Float32Array, at: number, h: Hull): void {
   let o = at;

@@ -14,10 +14,10 @@ import { Engine } from './engine.ts';
 import { History, type Edit, type Moment, type Reel } from './history.ts';
 import { readBuffer, type Kernel } from './kernel.ts';
 import {
-  BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING, SPRING_WORDS, VELOCITY_WORDS, Words,
+  BF, BODY, BODY_WORDS, CNT, COLLIDER, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING, SPRING_WORDS, VELOCITY_WORDS, Words,
   adoptParams, bodyFlags, boundingRadius, isParticle, packBody, packCollider, packJoint, packParams, packPose, packSpring, packVelocity,
 } from './layout.ts';
-import type { HullTable } from './hulls.ts';
+import { HullTable } from './hulls.ts';
 import { HoldProbe } from './passes/hold.ts';
 import { IMPACT_CAPACITY, ImpactPass, type RawImpact } from './passes/impacts.ts';
 import { PhaseTimer } from './passes/phase-timer.ts';
@@ -109,8 +109,11 @@ export class GpuWorld implements SimWorld {
   /** What every body is made of, here and, as words of wgsl/impact.wgsl, on the GPU. */
   private readonly matters: BodyMatter[];
   private readonly matterWords: GPUBuffer;
-  /** Every hull there has been so far, and what the renderer sees of them. */
+  /** The hulls of the scene and behind them those of bodies made at run time, and what the renderer sees of them. */
   private readonly hullTable: HullTable;
+  private readonly sceneHulls: number;
+  /** By spawn slot: the hull that its collider points to at the moment. */
+  private readonly slotHulls: (readonly Vec3[] | undefined)[] = [];
   private readonly hulls: GPUBuffer;
   /** Radius of a sphere around every body. */
   private readonly sizes: number[];
@@ -188,6 +191,7 @@ export class GpuWorld implements SimWorld {
     const visualCount = scene.visuals.length;
     const visuals = new Words(Math.max(1, visualCount) * VISUAL_WORDS);
     this.hullTable = packed.hulls;
+    this.sceneHulls = packed.hulls.size;
     this.hulls = make('hulls', caps.hulls * 4);
     if (packed.hulls.size > 0) device.queue.writeBuffer(this.hulls, 0, packed.hulls.data());
     scene.visuals.forEach((v, i) => packVisual(visuals, i * VISUAL_WORDS, v, v.shape.type === 'hull' ? packed.hulls.add(v.shape.points) : 0));
@@ -468,7 +472,11 @@ export class GpuWorld implements SimWorld {
   private enlist(state: RosterState): void {
     const { roster } = this, before = roster.spawned, removed = new Set(roster.removed);
     roster.restore(state);
-    state.spawned.forEach((s, slot) => { if (s && s !== before[slot]) this.describe(this.engine, slot, s); });
+    state.spawned.forEach((s, slot) => {
+      // The hull of a body that has been gone for a while may have made room for another.
+      const { shape } = s?.solid ?? {}, lost = shape?.type === 'hull' && this.slotHulls[slot] !== shape.points;
+      if (s && (s !== before[slot] || (lost && !roster.removed.has(roster.firstBody + slot)))) this.describe(this.engine, slot, s);
+    });
     const changed = new Set([...removed].filter((i) => !roster.removed.has(i)));
     for (const i of roster.removed) if (!removed.has(i)) changed.add(i);
     if (changed.size > 0) this.redrawTriangles(changed);
@@ -732,6 +740,8 @@ export class GpuWorld implements SimWorld {
   spawn(spec: SpawnSpec): number {
     this.settle();
     const { roster } = this;
+    // First, because it may set slots free.
+    if (spec.shape.type === 'hull') this.makeRoom(spec.shape.points);
     const { slot, evict } = roster.nextSlot();
     if (slot < 0) return -1;
     const body = roster.firstBody + slot;
@@ -771,24 +781,85 @@ export class GpuWorld implements SimWorld {
       pack(w);
       this.device.queue.writeBuffer(target, index * words * 4, w.f);
     };
-    const { buffers } = engine, { body, shape } = solid, hull = shape.type === 'hull' ? this.keepHull(engine, shape.points) : 0;
+    const { buffers } = engine, { body, shape } = solid, hull = shape.type === 'hull' ? this.keepHull(engine, slot, shape.points) : 0;
+    if (shape.type !== 'hull') this.slotHulls[slot] = undefined;
     buffers.hold(shape);
     this.matters[body] = { matter, material };
     this.sizes[body] = boundingRadius(solid);
     this.device.queue.writeBuffer(this.matterWords, body * 4, new Uint32Array([matterWord(this.matters[body])]));
     write(buffers.bodies, body, BODY_WORDS, (w) => packBody(w, 0, desc, boundingRadius(solid)));
-    write(buffers.colliders, buffers.packed.colliderCount + slot, COLLIDER_WORDS, (w) => packCollider(w, 0, solid, hullBase(buffers.caps) + hull));
-    write(this.visuals, this.scene.visuals.length + slot, VISUAL_WORDS, (w) => packVisual(w, 0, { body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], material }, hull));
+    write(buffers.colliders, buffers.packed.colliderCount + slot, COLLIDER_WORDS, (w) => {
+      packCollider(w, 0, solid, hullBase(buffers.caps) + hull);
+      if (hull < 0) w.u[COLLIDER.shape] = NONE;
+    });
+    this.portray(slot, { desc, solid, matter, material }, Math.max(0, hull));
   }
 
-  /** Where a hull lies in the table, for a body made at run time. */
-  private keepHull(engine: Engine, points: readonly Vec3[]): number {
-    const { hullTable: table } = this, before = table.size, at = table.add(points);
-    if (table.size > before && table.size <= engine.buffers.caps.hulls) {
-      this.device.queue.writeBuffer(engine.buffers.colliders, (hullBase(engine.buffers.caps) + before) * 16, table.data(before));
-      this.device.queue.writeBuffer(this.hulls, before * 16, table.data(before));
+  /** What the renderer knows of a spawned body. */
+  private portray(slot: number, { solid: { body, shape }, material }: Spawned, hull: number): void {
+    const w = new Words(VISUAL_WORDS);
+    packVisual(w, 0, { body, shape, pos: [0, 0, 0], rot: [0, 0, 0, 1], material }, hull);
+    this.device.queue.writeBuffer(this.visuals, (this.scene.visuals.length + slot) * VISUAL_WORDS * 4, w.f);
+  }
+
+  /** The hulls of the spawned bodies that are there, by slot. */
+  private *livingHulls(): Generator<readonly [number, readonly Vec3[]]> {
+    const { roster } = this;
+    for (const [slot, s] of roster.spawned.entries()) if (s?.solid.shape.type === 'hull' && !roster.removed.has(roster.firstBody + slot)) yield [slot, s.solid.shape.points];
+  }
+
+  /** Where hulls of all sizes fill the table, the oldest of the bodies that have one make way for the next, as the oldest do when all slots are taken. */
+  private makeRoom(points: readonly Vec3[]): void {
+    const { hullTable: table, roster } = this, room = this.engine.buffers.caps.hulls;
+    const living = new Map(this.livingHulls());
+    // Some of them may still wait for their record (edit).
+    if (table.size + table.growth([points, ...living.values()]) <= room) return;
+    const needed = (): number => {
+      const kept = new HullTable();
+      return this.sceneHulls + kept.growth([points, ...living.values()]);
+    };
+    let linked = false;
+    for (const slot of roster.oldest.slice()) {
+      if (needed() <= room) break;
+      if (living.delete(slot)) linked = this.bury(roster.firstBody + slot) || linked;
     }
+    if (linked) this.reap();
+  }
+
+  /**
+   * Where the hull of a spawned body lies in the table, or -1 without any room: that only happens to one that is gone in the end, while the ticks
+   * of its days are run again. Whoever comes back later gets its record anew (enlist), so only the living hold on to theirs.
+   */
+  private keepHull(engine: Engine, slot: number, points: readonly Vec3[]): number {
+    const { hullTable: table, slotHulls } = this, { colliders, caps } = engine.buffers;
+    if (table.size + table.growth([points]) > caps.hulls) {
+      table.truncate(this.sceneHulls);
+      const living = new Map(this.livingHulls()), first = engine.buffers.packed.colliderCount;
+      // The living move together. The others lose their record, and with it their shape.
+      slotHulls.forEach((held, i) => {
+        if (!held || i === slot) return;
+        const stays = living.get(i) === held, at = stays ? table.add(held) : 0, word = (first + i) * COLLIDER_WORDS;
+        if (!stays) slotHulls[i] = undefined;
+        this.device.queue.writeBuffer(colliders, (word + (stays ? COLLIDER.hull : COLLIDER.shape)) * 4, new Uint32Array([stays ? hullBase(caps) + at : NONE]));
+        if (stays) this.portray(i, this.roster.spawned[i]!, at);
+      });
+      this.uploadHulls(engine, this.sceneHulls);
+    }
+    if (table.size + table.growth([points]) > caps.hulls) {
+      slotHulls[slot] = undefined;
+      return -1;
+    }
+    const before = table.size, at = table.add(points);
+    this.uploadHulls(engine, before);
+    slotHulls[slot] = points;
     return at;
+  }
+
+  private uploadHulls({ buffers }: Engine, from: number): void {
+    const words = this.hullTable.data(from);
+    if (words.length === 0) return;
+    this.device.queue.writeBuffer(buffers.colliders, (hullBase(buffers.caps) + from) * 16, words);
+    this.device.queue.writeBuffer(this.hulls, from * 16, words);
   }
 
   addMaterial(material: MaterialDesc): number {
