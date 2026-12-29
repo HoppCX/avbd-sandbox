@@ -77,24 +77,28 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (!isA && shapeB != SHAPE_SPHERE && shapeB != SHAPE_CAPSULE) { return; }
   let otherShape = select(shapeA, shapeB, isA);
   if (otherShape != SHAPE_HULL && otherShape != SHAPE_CYLINDER) { return; }
-  let at = placePair(ab.x, ab.y);
-  if (!at.near) { return; }
-
   let turned = !isA;
-  let a = placeRound(select(ab.x, ab.y, turned), select(at.qA, at.qB, turned), select(at.centreA, at.centreB, turned));
   let other = select(ab.y, ab.x, turned);
-  let q = select(at.qB, at.qA, turned);
-  let centre = select(at.centreB, at.centreA, turned);
-  begin(at.pair.margin);
+  var pair = pairOf(ab.x, ab.y);
+  var a: Shape;
   var b: Shape;
-  if (otherShape == SHAPE_HULL) {
-    b = placePolyhedron(other, q, centre, 0u);
-    againstPolyhedron(a, b, toleranceFor(a, b));
-  } else {
-    b = placeRound(other, q, centre);
-    againstCylinder(a, b);
+  for (var look = 0u; look <= MEETING_PASSES; look++) {
+    let at = placePair(pair);
+    if (!at.near) { return; }
+    a = placeRound(select(ab.x, ab.y, turned), select(at.qA, at.qB, turned), select(at.centreA, at.centreB, turned));
+    let q = select(at.qB, at.qA, turned);
+    let centre = select(at.centreB, at.centreA, turned);
+    begin(pair.margin);
+    if (otherShape == SHAPE_HULL) {
+      b = placePolyhedron(other, q, centre, 0u);
+      againstPolyhedron(a, b, toleranceFor(a, b));
+    } else {
+      b = placeRound(other, q, centre);
+      againstCylinder(a, b);
+    }
+    if (apart || best.score < -1e29) { return; }
+    if (look == MEETING_PASSES || !moveOn(&pair, best.separation, select(best.n, -best.n, turned))) { break; }
   }
-  if (apart || best.score < -1e29) { return; }
 
   let n = best.n;
   let t = dot(n, a.a);
@@ -104,5 +108,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (best.way == FACE) { p = a.c + select(sign(t) * a.h, 0.0, abs(t) < 1e-4) * a.a + a.r * n; }
     put(p, -best.separation, 256u);
   }
-  emitChosen(at.pair, n, turned, findPrevious(ab.x, ab.y));
+  emitChosen(pair, n, turned, findPrevious(ab.x, ab.y));
 }

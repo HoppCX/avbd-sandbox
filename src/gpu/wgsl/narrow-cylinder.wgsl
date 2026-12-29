@@ -145,6 +145,18 @@ fn capCap(a: Shape, i: f32, b: Shape, j: f32, n: vec3f) {
   }
 }
 
+fn facesAndCaps(a: Shape, b: Shape, poly: bool, tolerance: f32) {
+  if (poly) { facesOfSecond(a, b, 0.0, NONE, 0.0); }
+  for (var k = 0u; k < 2u; k++) {
+    let end = select(-1.0, 1.0, k == 1u);
+    let n = end * a.a;
+    if (offer(separationOf(a, b, n), select(0.0, 0.5 * tolerance, poly), n, FACE)) { best.owner = 0u; best.i = i32(end); }
+    if (poly) { continue; }
+    let m = end * b.a;
+    if (offer(separationOf(a, b, m), 0.5 * tolerance, m, FACE)) { best.owner = 1u; best.i = -i32(end); }
+  }
+}
+
 /// Every direction but those of the faces and caps.
 fn besideFaces(a: Shape, b: Shape, poly: bool, tolerance: f32, hair: f32) {
   if (poly) { sideAgainstEdges(a, b, tolerance); } else { sides(a, b, hair); }
@@ -202,49 +214,51 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (!isA && shapeB != SHAPE_CYLINDER) { return; }
   let otherShape = select(shapeA, shapeB, isA);
   if (otherShape != SHAPE_BOX && otherShape != SHAPE_HULL && otherShape != SHAPE_CYLINDER) { return; }
-  let at = placePair(ab.x, ab.y);
-  if (!at.near) { return; }
-
   // The cylinder comes first.
   let turned = !isA;
-  let a = placeRound(select(ab.x, ab.y, turned), select(at.qA, at.qB, turned), select(at.centreA, at.centreB, turned));
-  var b: Shape;
+  let first = select(ab.x, ab.y, turned);
+  let second = select(ab.y, ab.x, turned);
   let poly = otherShape != SHAPE_CYLINDER;
-  if (poly) { b = placePolyhedron(select(ab.y, ab.x, turned), select(at.qB, at.qA, turned), select(at.centreB, at.centreA, turned), 0u); }
-  else { b = placeRound(ab.y, at.qB, at.centreB); }
-  begin(at.pair.margin);
-  let tolerance = toleranceFor(a, b);
-  let hair = 1e-4 * min(a.size, b.size);
-
-  if (poly) { facesOfSecond(a, b, 0.0, NONE, 0.0); }
-  for (var k = 0u; k < 2u; k++) {
-    let end = select(-1.0, 1.0, k == 1u);
-    let n = end * a.a;
-    if (offer(separationOf(a, b, n), select(0.0, 0.5 * tolerance, poly), n, FACE)) { best.owner = 0u; best.i = i32(end); }
-    if (poly) { continue; }
-    let m = end * b.a;
-    if (offer(separationOf(a, b, m), 0.5 * tolerance, m, FACE)) { best.owner = 1u; best.i = -i32(end); }
-  }
-  if (apart) { return; }
+  var pair = pairOf(ab.x, ab.y);
+  var a: Shape;
+  var b: Shape;
+  var tolerance: f32;
   var face: Best;
-  for (var look = 0u; look < 2u; look++) {
-    besideFaces(a, b, poly, tolerance, hair);
+  var beside = false;
+  // Looks at the pair where it is, moves it on to where it meets, and looks beside the best face if nothing lies over that.
+  for (var look = 0u; look <= MEETING_PASSES + 1u; look++) {
+    if (!beside) {
+      let at = placePair(pair);
+      if (!at.near) { return; }
+      a = placeRound(first, select(at.qA, at.qB, turned), select(at.centreA, at.centreB, turned));
+      let q = select(at.qB, at.qA, turned);
+      let centre = select(at.centreB, at.centreA, turned);
+      if (poly) { b = placePolyhedron(second, q, centre, 0u); } else { b = placeRound(second, q, centre); }
+      tolerance = toleranceFor(a, b);
+      begin(pair.margin);
+      facesAndCaps(a, b, poly, tolerance);
+      if (apart) { return; }
+    }
+    besideFaces(a, b, poly, tolerance, 1e-4 * min(a.size, b.size));
     if (apart) { return; }
+    if (!beside && look < MEETING_PASSES && moveOn(&pair, best.separation, select(best.n, -best.n, turned))) { continue; }
+
     pointsAlong(a, b, poly);
     if (candidates > 0u) { break; }
-    if (best.way != FACE && (look == 0u || best.separation >= face.separation - 2.0 * tolerance)) {
+    if (best.way != FACE && (!beside || best.separation >= face.separation - 2.0 * tolerance)) {
       put(best.p, -best.separation, 256u);
       break;
     }
-    if (look == 0u) {
-      // Nothing lies over the face that was chosen. What touches is beside it, in a direction that was only a little better or worse.
-      face = best;
-      best.score = -1e30;
-      best.separation = -1e30;
-      continue;
+    if (beside) {
+      best = face;
+      put(outermost(a, b, poly), -best.separation, 256u);
+      break;
     }
-    best = face;
-    put(outermost(a, b, poly), -best.separation, 256u);
+    // Nothing lies over the face that was chosen. What touches is beside it, in a direction that was only a little better or worse.
+    beside = true;
+    face = best;
+    best.score = -1e30;
+    best.separation = -1e30;
   }
-  emitChosen(at.pair, best.n, turned, findPrevious(ab.x, ab.y));
+  emitChosen(pair, best.n, turned, findPrevious(ab.x, ab.y));
 }

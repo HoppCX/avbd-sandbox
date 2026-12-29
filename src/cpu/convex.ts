@@ -783,10 +783,16 @@ function alongside(
 function onGround(a: View, ux: number, uy: number, uz: number, px: number, py: number, pz: number): void {
   const nx = -ux, ny = -uy, nz = -uz, ground: Plane = { x: ux, y: uy, z: uz, d: ux * px + uy * py + uz * pz };
   if (a.poly) {
-    for (let i = 0; i < a.hull.vertices.length; i++) {
-      const x = a.v[3 * i], y = a.v[3 * i + 1], z = a.v[3 * i + 2];
-      put(x, y, z, ground.d - ux * x - uy * y - uz * z, i);
+    const n = a.hull.vertices.length, depthOf = (i: number): number => ground.d - ux * a.v[3 * i] - uy * a.v[3 * i + 1] - uz * a.v[3 * i + 2];
+    let near = 0, deepest = 0;
+    for (let i = 0; i < n; i++) {
+      if (depthOf(i) >= -gap) near++;
+      if (depthOf(i) > depthOf(deepest)) deepest = i;
     }
+    // If there is a choice, the corners of the face that looks at the plane most directly, and the deepest. One on the far side would only take the place
+    // of a corner that can touch.
+    const face = near > MAX_CONTACTS ? a.hull.faces[opposed(a, ux, uy, uz)].loop : null;
+    for (let i = 0; i < n; i++) if (!face || i === deepest || face.includes(i)) put(a.v[3 * i], a.v[3 * i + 1], a.v[3 * i + 2], depthOf(i), i);
     return;
   }
   const t = nx * a.a0 + ny * a.a1 + nz * a.a2, end = t >= 0 ? 1 : -1;
@@ -824,6 +830,9 @@ export function collideConvex(a: Solid, b: Solid, margin: number, out: ContactSe
     const turned = a.kind === SOLID_PLANE, solid = turned ? b : a, plane = turned ? a : b, { R } = plane;
     if (solid.kind === SOLID_PLANE) return 0;
     viewA.place(solid, 0, 0, 0);
+    const height = -(R[1] * (plane.p[0] - solid.p[0]) + R[4] * (plane.p[1] - solid.p[1]) + R[7] * (plane.p[2] - solid.p[2])) - viewA.reach(-R[1], -R[4], -R[7]);
+    if (height > margin) return 0;
+    out.gap = height;
     onGround(viewA, R[1], R[4], R[7], plane.p[0] - solid.p[0], plane.p[1] - solid.p[1], plane.p[2] - solid.p[2]);
     return emit(solid, -R[1], -R[4], -R[7], turned, out);
   }
@@ -859,6 +868,7 @@ export function collideConvex(a: Solid, b: Solid, margin: number, out: ContactSe
       else outermost(first, x, y, z, s);
     }
   }
+  out.gap = s;
   // `a` is where all positions are measured from, whichever of the two comes first.
   return emit(a, x, y, z, turned, out);
 }

@@ -2,7 +2,7 @@
 
 @group(0) @binding(8) var<storage, read> pairs: array<vec2u>;
 
-struct Placed { pair: Pair, qA: vec4f, qB: vec4f, centreA: vec3f, centreB: vec3f, near: bool }
+struct Placed { qA: vec4f, qB: vec4f, centreA: vec3f, centreB: vec3f, near: bool }
 
 fn otherPair(i: u32) -> vec2u {
   if (i >= min(atomicLoad(&counters[CNT_PAIRS_OTHER]), params.pairCapacity)) { return vec2u(NONE); }
@@ -10,17 +10,21 @@ fn otherPair(i: u32) -> vec2u {
   return vec2u(min(entry.x, entry.y), max(entry.x, entry.y));
 }
 
-fn placePair(a: u32, b: u32) -> Placed {
-  let bodyA = colliders[a].body;
-  let bodyB = colliders[b].body;
-  let boundA = colliders[a].half.w;
-  let boundB = colliders[b].half.w;
-  let pair = makePair(a, b, bodyA, bodyB, colliders[a].friction, colliders[b].friction, min(boundA, boundB));
-  let centreA = qrot(poses[bodyA].q, colliders[a].lp.xyz);
-  let centreB = pair.toB + qrot(poses[bodyB].q, colliders[b].lp.xyz);
+fn pairOf(a: u32, b: u32) -> Pair {
+  return makePair(a, b, colliders[a].body, colliders[b].body, colliders[a].friction, colliders[b].friction, min(colliders[a].half.w, colliders[b].half.w));
+}
+
+/// Where both shapes are at the time pair.when.
+fn placePair(pair: Pair) -> Placed {
+  let a = pair.colliderA;
+  let b = pair.colliderB;
+  let turnA = turnedAt(pair.bodyA, pair.when);
+  let turnB = turnedAt(pair.bodyB, pair.when);
+  let centreA = qrot(turnA, colliders[a].lp.xyz);
+  let centreB = pair.toB + qrot(turnB, colliders[b].lp.xyz);
   let d = centreB - centreA;
-  let reach = boundA + boundB + pair.margin;
-  return Placed(pair, qmul(poses[bodyA].q, colliders[a].lq), qmul(poses[bodyB].q, colliders[b].lq), centreA, centreB, dot(d, d) <= reach * reach);
+  let reach = colliders[a].half.w + colliders[b].half.w + pair.margin;
+  return Placed(qmul(turnA, colliders[a].lq), qmul(turnB, colliders[b].lq), centreA, centreB, dot(d, d) <= reach * reach);
 }
 
 /// A normal of a face is as good as another one that is better by less than this.

@@ -78,13 +78,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let shapeA = colliders[ab.x].shape;
   let shapeB = colliders[ab.y].shape;
   if (!((shapeA == SHAPE_HULL && (shapeB == SHAPE_HULL || shapeB == SHAPE_BOX)) || (shapeA == SHAPE_BOX && shapeB == SHAPE_HULL))) { return; }
-  let at = placePair(ab.x, ab.y);
-  if (!at.near) { return; }
-  let a = placePolyhedron(ab.x, at.qA, at.centreA, 0u);
-  let b = placePolyhedron(ab.y, at.qB, at.centreB, 1u);
-  begin(at.pair.margin);
-  let tolerance = toleranceFor(a, b);
-
   // The faces or edges that made last step's contacts are preferred to others that are as good.
   let old = findPrevious(ab.x, ab.y);
   var oldName = NONE;
@@ -92,18 +85,30 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let oldEdges = old != NONE && (oldName >> 26u) == 1u;
   let oldFace = select(NONE, oldName >> 19u, old != NONE && (oldName >> 26u) == 0u);
 
-  for (var f = 0u; f < a.F; f++) {
-    let plane = faceOf(a, f);
-    if (offer(-reachOf(b, -plane.xyz) - plane.w, select(0.0, -tolerance, f == oldFace), plane.xyz, FACE)) {
-      best.owner = 0u;
-      best.i = i32(f);
+  var pair = pairOf(ab.x, ab.y);
+  var a: Shape;
+  var b: Shape;
+  for (var look = 0u; look <= MEETING_PASSES; look++) {
+    let at = placePair(pair);
+    if (!at.near) { return; }
+    a = placePolyhedron(ab.x, at.qA, at.centreA, 0u);
+    b = placePolyhedron(ab.y, at.qB, at.centreB, 1u);
+    begin(pair.margin);
+    let tolerance = toleranceFor(a, b);
+    for (var f = 0u; f < a.F; f++) {
+      let plane = faceOf(a, f);
+      if (offer(-reachOf(b, -plane.xyz) - plane.w, select(0.0, -tolerance, f == oldFace), plane.xyz, FACE)) {
+        best.owner = 0u;
+        best.i = i32(f);
+      }
+      if (apart) { return; }
     }
+    facesOfSecond(a, b, 0.5 * tolerance, select(NONE, oldFace - 64u, oldFace != NONE && oldFace >= 64u), tolerance);
     if (apart) { return; }
+    edgesAgainstEdges(a, b, tolerance, select(NONE, oldName & 0x3fffu, oldEdges));
+    if (apart) { return; }
+    if (look == MEETING_PASSES || !moveOn(&pair, best.separation, best.n)) { break; }
   }
-  facesOfSecond(a, b, 0.5 * tolerance, select(NONE, oldFace - 64u, oldFace != NONE && oldFace >= 64u), tolerance);
-  if (apart) { return; }
-  edgesAgainstEdges(a, b, tolerance, select(NONE, oldName & 0x3fffu, oldEdges));
-  if (apart) { return; }
 
   let n = best.n;
   if (best.way == FACE) {
@@ -129,5 +134,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let mb = cornerOf(b, eb.x) + hb;
     put(ma + closest(ma - mb, ha, hb).x * ha, -best.separation, (1u << 26u) | (u32(best.i) << 7u) | u32(best.j));
   }
-  emitChosen(at.pair, n, false, old);
+  emitChosen(pair, n, false, old);
 }
