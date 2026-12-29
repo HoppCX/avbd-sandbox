@@ -3,14 +3,17 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { installFakeGpu, LEAST_LIMITS } from './fake-gpu.mjs';
 
-/** Calls `run(open)`; `open(hash)` resolves to a page with the application running and the first scene up. `limits` go on top of the guaranteed ones. */
-export async function withPaperGpu({ width = 1280, height = 800, limits = {}, deviceScaleFactor = 1 }, run) {
+/**
+ * Calls `run(open)`; `open(hash)` resolves to a page with the application running and the first scene up. `limits` go on top of the guaranteed ones.
+ * `touch`: on a phone.
+ */
+export async function withPaperGpu({ width = 1280, height = 800, limits = {}, deviceScaleFactor = 1, touch = false }, run) {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'silent', clearScreen: false });
   await server.listen();
   const browser = await chromium.launch();
   try {
     return await run(async (hash) => {
-      const page = Object.assign(await browser.newPage({ viewport: { width, height }, deviceScaleFactor }), { problems: /** @type {string[]} */ ([]) });
+      const page = Object.assign(await browser.newPage({ viewport: { width, height }, deviceScaleFactor, hasTouch: touch, isMobile: touch }), { problems: /** @type {string[]} */ ([]) });
       page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
       page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
       await page.addInitScript(installFakeGpu, { limits: { ...LEAST_LIMITS, ...limits } });

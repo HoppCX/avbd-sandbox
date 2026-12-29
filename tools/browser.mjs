@@ -15,13 +15,13 @@ async function serve() {
   return server.listen();
 }
 
-/** Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. `touch`: a phone. */
-export async function withApp({ width = 1280, height = 800, renderScale = 1, touch = false }, run) {
+/** Calls `run(open)`; `open(hash)` resolves to a page with the application running and paused. Cleans up afterwards. */
+export async function withApp({ width = 1280, height = 800, renderScale = 1 }, run) {
   const server = await serve();
   const browser = await chromium.launch({ args: WEBGPU });
   try {
     await run(async (hash) => {
-      const page = Object.assign(await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch }), { problems: /** @type {string[]} */ ([]) });
+      const page = Object.assign(await browser.newPage({ viewport: { width, height } }), { problems: /** @type {string[]} */ ([]) });
       page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
       page.on('pageerror', (e) => page.problems.push(e.stack ?? e.message));
       await page.goto(`${server.resolvedUrls.local[0]}#${hash}`);

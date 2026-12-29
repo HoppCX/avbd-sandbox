@@ -1,10 +1,11 @@
 // Uses the application on a phone, with fingers: node tools/check-phone.mjs
+// It runs on a card made of paper (fake-gpu.mjs), where no ray hits anything. What a finger does to bodies is in tests/unit/app-touch.test.ts.
 import assert from 'node:assert/strict';
-import { settled, withApp } from './browser.mjs';
+import { withPaperGpu } from './paper.mjs';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-await withApp({ width: 390, height: 844, renderScale: 0.5, touch: true }, async (open) => {
+await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
   const page = await open('scene=cards&o.levels=4');
   const cdp = await page.context().newCDPSession(page);
   const fingers = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -48,23 +49,7 @@ await withApp({ width: 390, height: 844, renderScale: 0.5, touch: true }, async 
     await until((d) => window.__avbd.app.camera.describe().distance < 0.75 * d, before.distance);
     await fingers('touchEnd', []);
     await page.evaluate(() => window.__avbd.actions.resetCamera());
-    await settled(page);
-  });
-
-  await step('a finger that lands beside a card takes hold of it and lets go', async () => {
-    const at = await page.evaluate(async () => {
-      const { app } = window.__avbd;
-      const card = async (x, y) => { const { origin, direction } = app.camera.ray(x, y); return (await app.world.pick(origin, direction))?.dynamic === true; };
-      // From above, down to the top of the tower.
-      for (let y = 130; y < 700; y += 4) if (await card(app.camera.middle.x, y)) return [app.camera.middle.x, y - 8];
-      return null;
-    });
-    assert.ok(at, 'the tower is in the picture');
-    await fingers('touchStart', [at]);
-    await until(() => window.__avbd.app.tools.holding);
-    await fingers('touchMove', [[at[0] + 40, at[1]]]);
-    await fingers('touchEnd', []);
-    await until(() => !window.__avbd.app.tools.holding);
+    await pause(1000);
   });
 
   const height = () => page.evaluate(() => document.querySelector('.inspector')?.clientHeight ?? 0);
