@@ -460,7 +460,7 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { post: numbe
   const tall = levels * pitch;
   const base = b.box([hx + 0.06, 0.025, hz + 0.06], { at: [x, floor + skin + 0.025, z], density: 450, friction: 0.7, material: p.timber });
   const bottom = floor + skin + 0.05;
-  const weld = { breakForce: 700, breakTorque: 60, collide: true };
+  const weld = { breakForce: 2000, breakTorque: 200, collide: true };
   const posts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => {
     const at: Vec3 = [x + sx! * hx, bottom + tall / 2, z + sz! * hz];
     const post = b.box([0.03, tall / 2, 0.03], { at, density: 450, material: p.dark });
@@ -495,7 +495,7 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { post: numbe
     const i = n % nx, k = Math.floor(n / nx) % nz, j = Math.floor(n / (nx * nz));
     balls.push(b.sphere(radius, {
       at: [x + (i - (nx - 1) / 2) * cell, bottom + 0.002 + radius + j * cell, z + (k - (nz - 1) / 2) * cell],
-      density: 350, friction: 0.3, material: sweep[(5 * n + 3 * j) % sweep.length]!,
+      density: 220, friction: 0.3, material: sweep[(5 * n + 3 * j) % sweep.length]!,
     }));
   }
   return { post: posts[1]!, balls };
