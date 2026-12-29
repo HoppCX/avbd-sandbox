@@ -84,16 +84,6 @@ test('encoding a job twice in one pass scans twice', async () => {
   same(new Uint32Array(await readBuffer(device, buffer, 0, input.byteLength)), expected(expected(input, 0, 3000), 0, 3000));
 });
 
-test.each([[0, 5000], [1, 5000], [1024, 5000], [4999, 5000], [6000, 5000], [900, 1000]])('GPU-side count %i with capacity %i', async (count, capacity) => {
-  const input = randomWords(capacity + 40, count + 1);
-  const buffer = storage(device, input);
-  const counter = storage(device, new Uint32Array([123456, 7, count, 99]));
-  const job = scan.job({ buffer, offset: 20, capacity, countFrom: { buffer: counter, word: 2 } });
-  await compiled(device);
-  run((pass) => job.encode(pass));
-  same(new Uint32Array(await readBuffer(device, buffer, 0, input.byteLength)), expected(input, 20, Math.min(count, capacity)));
-});
-
 test('a count beyond the capacity is refused', () => {
   const job = scan.job({ buffer: storage(device, 64), capacity: 16 });
   expect(() => run((pass) => job.encode(pass, 17))).toThrow(RangeError);

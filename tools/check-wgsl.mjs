@@ -7,7 +7,7 @@
 //   wgslc   that of Safari, from Source/WebGPU/WGSL of the WebKit repository, where cmake builds it, also on Linux. WGSLC=<path>.
 // Chrome's own opinion is known from running the application. Without either tool only the rules below apply. REQUIRE=naga makes its absence an error.
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { glob, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -109,6 +109,16 @@ const jobs = shaders.map(({ label, code, uses }, i) => async () => {
   }
 });
 await Promise.all(Array.from({ length: availableParallelism() }, async () => { for (let job = jobs.pop(); job; job = jobs.pop()) await job(); }));
+
+// A shader that never came up was not checked. The body tells entry points of the same name apart.
+const plain = (code) => code.replace(/\/\/.*/g, '').replace(/\s+/g, ' ');
+const created = new Map();
+for (const { code, uses } of shaders) for (const [, entryPoint] of uses) created.set(entryPoint, `${created.get(entryPoint) ?? ''}${plain(code)}`);
+for await (const file of glob('src/**/*.wgsl')) {
+  for (const [, body, name] of plain(await readFile(file, 'utf8')).matchAll(/@(?:compute|vertex|fragment)\b.*?\b(fn (\w+)\(.{0,120})/g)) {
+    if (!created.get(name)?.includes(body.replace(/\$.*/, ''))) problems.push(`${file} (collection): no pipeline uses ${name}`);
+  }
+}
 
 if (!keep) await rm(directory, { recursive: true });
 for (const p of problems.sort()) console.error(p);
