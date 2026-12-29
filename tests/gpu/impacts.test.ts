@@ -34,6 +34,17 @@ const sum = (list: readonly Impact[], of: (i: Impact) => number): number => list
 describe('impacts', () => {
   guardDevice();
 
+  it('leave a world alone that has gone while their kernels were compiled', async () => {
+    const b = new SceneBuilder();
+    b.ground();
+    b.sphere(0.2, { at: [0, 1, 0] });
+    const world = await makeWorld(b.build());
+    world.watchImpacts({ picture: true, report: true });
+    world.destroy();
+    // Another one that listens has its kernels no sooner than the first. The guard has the word on what the device says to this.
+    await listening(b.build());
+  });
+
   for (const substeps of [1, 4]) {
     it(`a falling ball gives up its momentum and its energy where it lands (${substeps} substeps)`, async () => {
       const b = new SceneBuilder();
