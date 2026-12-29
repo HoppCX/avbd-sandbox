@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { SPAWN_MATERIALS, SPEEDS, type SpawnMaterialId, type Speed, type ToolId, type ToolOptions } from '../app/state.ts';
+import { SPAWN_MATERIALS, type ConfigurableTool, SPEEDS, type SpawnMaterialId, type Speed, type ToolId, type ToolOptions, usableTools } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { Check, Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
 import type { IconName } from './icons.tsx';
@@ -45,8 +45,7 @@ export function Transport(): JSX.Element {
   const { state, actions } = useUi();
   const { ui } = state;
   const playing = state.playing.value;
-  /** Null: all of them. A figure of the Lab can only be pulled on. */
-  const usable = state.lab.value?.tools ?? null;
+  const usable = usableTools(state);
   const tool = state.tool.value;
   const open = ui.toolOptionsOpen.value;
   const dock = useRef<HTMLDivElement>(null);
@@ -80,7 +79,7 @@ export function Transport(): JSX.Element {
         {TOOLS.map((t) => (
           <IconButton
             key={t.id} icon={t.id === 'blast' ? state.toolOptions.value.blast.kind : t.id} label={t.name} shortcut={t.shortcut}
-            pressed={t.id === tool} expanded={t.id === tool && open} disabled={usable !== null && !usable.includes(t.id)} onClick={() => choose(t.id)}
+            class={usable !== null && !usable.includes(t.id) ? 'is-away' : ''} pressed={t.id === tool} expanded={t.id === tool && open} disabled={usable !== null && !usable.includes(t.id)} onClick={() => choose(t.id)}
           >
             <span class="tool-name">{t.name}</span>
           </IconButton>
@@ -132,7 +131,7 @@ function SpeedControl(): JSX.Element {
 }
 
 function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElement | null } }): JSX.Element {
-  const { ui, playing } = useUi().state, inspecting = ui.inspector.value !== null;
+  const { ui, playing, exercise } = useUi().state, inspecting = ui.inspector.value !== null;
   const ref = useSheet<HTMLDivElement>(true, () => void (ui.toolOptionsOpen.value = false));
   // At the right edge, because what one works on is in the middle. Where a panel is open there, above the tool's own button.
   useLayoutEffect(() => {
@@ -152,7 +151,7 @@ function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElem
       <SheetGrip />
       <h3 class="sheet-hold">{info.name}</h3>
       <p>{instruction(info, playing.value)}</p>
-      <ToolForm tool={info.id} />
+      {!exercise.value?.info.options?.[info.id as ConfigurableTool] && <ToolForm tool={info.id} />}
     </div>
   );
 }

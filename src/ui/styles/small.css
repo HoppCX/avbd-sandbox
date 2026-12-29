@@ -25,7 +25,7 @@
   /* Lies over the scene, so that nothing has to move when it goes. */
   .masthead-below { position: absolute; z-index: 1; top: 100%; left: var(--edge-left); right: var(--edge-right); }
   /* On paper of its own, which nobody sees where the scene is empty, and which keeps words off the drawing where it is not. */
-  .caption-body { margin: 0 calc(-1 * var(--edge-right)) 0 calc(-1 * var(--edge-left)); padding: 0 var(--edge-right) 30px var(--edge-left); background: linear-gradient(to top, transparent, var(--page) 30px); transition: opacity 0.35s, visibility 0.35s, translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .caption-body { margin: 0 calc(-1 * var(--edge-right)) 0 calc(-1 * var(--edge-left)); padding: 6px var(--edge-right) 30px var(--edge-left); background: linear-gradient(to top, transparent, var(--page) 30px); transition: opacity 0.35s, visibility 0.35s, translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .caption-body.is-folded { visibility: hidden; opacity: 0; translate: 0 -8px; }
   .caption-text, .caption-hint { display: block; }
   .caption-text { margin-top: 0; font-size: 1.0625rem; }
@@ -118,7 +118,7 @@
   .drive-action { width: 72px; height: 72px; margin-left: auto; }
   .plate:has(.drive) .return-view { bottom: calc(var(--dock) + 164px); }
 }
-@media (max-width: 429px), (max-width: 760px) and (max-height: 520px) {
+@media (max-width: 429px), (max-height: 520px) {
   .running-bodies { display: none; }
 }
 @media (max-height: 520px) and (min-width: 640px) and (max-width: 780px) {

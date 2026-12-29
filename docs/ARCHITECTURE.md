@@ -29,7 +29,9 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback, returning to the past |
 | `src/gpu/{roster,history}.ts` | Who is in the world, as far as the CPU knows; the last seconds of it |
 | `src/render/*` | WebGPU renderer |
+| `src/exercises/*`, `src/app/{referee,progress}.ts` | Exercises: goals, scenes and judges; who watches over them, and what a visitor has solved |
 | `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
+| `src/app/tour/*` | The guided tour: its stops as data, the player, and its hold on the application |
 | `src/audio/*` | Sound: the synthesiser and what it is told of the world |
 | `how-it-works.html`, `src/essay/*` | The article: plain HTML, ten canvas figures and a 2D AVBD of their own (`solver.ts`). Shares no script with the sandbox |
 | `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
@@ -314,6 +316,15 @@ slots freed by removals are not used again while the history reaches back to the
 replay that is filmed. `src/app/hint.ts` tells about it once, when a lot has just been broken. A scene script sees `SceneRuntime.tick` jump back; what it
 keeps in `SceneBuilder.memory` goes back too.
 
+## The guided tour
+
+`#tour` starts it. `src/app/tour/stops.ts` says what happens: a stop is a scene and a list of beats, and a beat is a caption, a camera move, a pace, perhaps a
+return to an earlier tick with another solver, and the tick that ends it. No beat ends before its caption can have been read, and none waits forever for a
+slow computer. `player.ts` runs the beats and knows the application only as `TourHost`, which `stage.ts` implements; so the tests run the whole tour on
+a clock of their own. Three things make it seamless: `App.getReady` builds the next world and compiles its solver behind the present one, `App.load` takes it
+from there, and the last picture of the old scene lies over the new one until that has been drawn, and dissolves. Whoever touches the scene has it: the tour
+gives back camera, pace and panels and offers to go on. Phones, and cards that would not keep up by the time that a tick takes, get smaller scenes.
+
 ## Broadphase tree
 
 Colliders sorted by 30-bit Morton code of their centre form the leaves of a complete 4-ary tree: level 0 is `bvhLeafCount` leaf boxes, node j
@@ -479,6 +490,22 @@ The names of the two sides are text on the page. In films and stills `split-titl
   pixel the picture is the unfiltered average and no more rays are sent, hence `Renderer.settleFrames`. `FrameInput.still` tells that nothing
   moves, which allows four times as many rays per frame.
 
+## Exercises
+
+An exercise is an ordinary scene of the catalogue with a goal. Three files make one: `src/exercises/info/*` says what the index shows, which tools there
+are and how often, and what counts for the marks; it is on the page from the start. `src/exercises/works/*` builds the scene and has the judge; all of them
+come as one file when the first exercise is opened (`fetchExercises`). `tests/play/plays/*` has solutions, and tricks that must not work.
+
+- The judge is a function of the places of up to 32 bodies (`SceneDesc.watch`), which come back with the statistics every other tick and a few frames late, of
+  the strokes so far and of its own notes. It never waits for the graphics card. It answers how far things are, 0..1, and whether it is done or lost.
+- Notes, result and score lie in `SceneDesc.memory`. Strokes are kept with their marks (`Past.mark`). So all of it goes back when time does: a ball that has been
+  taken back has not been thrown, and what counts is the run that stands in the end.
+- `src/app/referee.ts` hands out the tools and asks the judge. `Tools` asks it, as `ToolRules`, whether a stroke is left, whether a body may be touched, and whether
+  pieces may be placed while time stands still. `permitted` keeps parameters of the solver as they are, also those in a link.
+- The best results are in `localStorage` under `avbd.exercises` and go nowhere else. `&beat=12.3` in an address is the result that a friend asks to beat.
+- `tests/play/cpu-hand.ts` plays with the real tools, camera and referee on the reference solver, some hundred times faster than a browser without a graphics card.
+  `CI=1 node tools/exercises.mjs [id]` performs the same plays with pointer events in a browser.
+
 ## Sound
 
 Off until the visitor switches it on; before that nothing is loaded and no audio device is opened. `src/audio/strikes.ts` turns the impacts of a tick into
@@ -522,7 +549,7 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 | Scene | Moving bodies | Buffers, MB | The largest one, MB | Bodies at the largest settings | Buffers, MB | The largest one, MB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Ring wall | 6,017 | 36 | 14 | 110,081 | 375 | 134 |
-| Rows of pyramids | 8,010 | 46 | 18 | 200,020 | 439 | 134 |
+| Rows of pyramids | 8,010 | 46 | 18 | 200,020 | 440 | 134 |
 | Stiff and soft springs | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
 | Flag on a bending pole | 1,520 | 21 | 7.6 | 1,520 | 21 | 7.6 |
 | Card tower | 126 | 12 | 4.6 | 301 | 13 | 5.0 |
@@ -530,51 +557,44 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 | Two weights on a chain | 52 | 12 | 4.5 | 52 | 12 | 4.5 |
 | Growing stack | 7 | 12 | 4.4 | 9 | 12 | 4.4 |
 | Sliding blocks | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
-| Chain mail | 478 | 21 | 8.7 | 2,130 | 87 | 37 |
-| Breakable wall | 813 | 8.5 | 2.8 | 1,818 | 14 | 5.0 |
+| Chain mail | 478 | 22 | 8.7 | 2,130 | 87 | 37 |
+| Breakable wall | 813 | 8.7 | 2.8 | 1,818 | 15 | 5.0 |
 | Rain on a sheet | 11,964 | 74 | 27 | 57,464 | 328 | 123 |
 | Masonry arch | 19 | 12 | 4.4 | 31 | 12 | 4.5 |
 | Plank bridge | 32 | 12 | 4.6 | 40 | 12 | 4.6 |
-| Block tower | 54 | 12 | 4.5 | 150 | 12 | 4.7 |
-| Wrecking ball | 78 | 12 | 4.5 | 169 | 12 | 4.7 |
-| Domino spiral | 421 | 5.7 | 2.0 | 3,001 | 19 | 7.5 |
+| Block tower | 54 | 12 | 4.5 | 150 | 13 | 4.7 |
+| Wrecking ball | 78 | 12 | 4.5 | 169 | 13 | 4.7 |
+| Siege | 1,555 | 20 | 7.7 | 10,393 | 68 | 27 |
+| Domino spiral | 421 | 5.9 | 2.0 | 3,001 | 19 | 7.5 |
+| Chain reaction | 701 | 18 | 6.8 | 3,301 | 32 | 12 |
 | Rover | 23 | 12 | 4.6 | 23 | 12 | 4.6 |
+| Beach animals | 672 | 17 | 6.4 | 1,296 | 22 | 8.4 |
 | Trebuchet | 45 | 12 | 4.5 | 45 | 12 | 4.5 |
-| Tumbling drum | 320 | 5.3 | 1.8 | 4,000 | 25 | 9.6 |
+| Tumbling drum | 320 | 5.5 | 1.8 | 4,000 | 25 | 9.6 |
 | Tensegrity tower | 13 | 12 | 4.4 | 25 | 12 | 4.4 |
-| Jelly and crates | 1,006 | 8.2 | 2.8 | 1,006 | 8.2 | 2.8 |
+| Jelly and crates | 1,006 | 8.4 | 2.8 | 1,006 | 8.4 | 2.8 |
 | Trampoline | 1,557 | 22 | 8.0 | 1,821 | 23 | 8.6 |
 | Curtain to cut | 3,096 | 32 | 11 | 11,749 | 86 | 29 |
-| Stairs | 99 | 4.2 | 1.3 | 880 | 8.6 | 3.0 |
-| Hopper | 3,000 | 19 | 7.6 | 60,000 | 317 | 129 |
+| Stairs | 99 | 4.4 | 1.3 | 880 | 8.8 | 3.0 |
+| Hopper | 3,000 | 20 | 7.6 | 60,000 | 317 | 129 |
 | N boxes | 10,000 | 55 | 22 | 200,000 | 439 | 134 |
-| The comparisons of the Lab, computed on the CPU | up to 357 | under 1 | 0.4 | | | |
+| Blank plate | 0 | 12 | 4.4 | 0 | 12 | 4.4 |
+| The comparisons of the Lab, computed on the CPU | up to 357 | 1.0 | 0.4 | | | |
+
+The last seconds of a scene, to go back to, are not in the table: `historyBudget` grants them 96 MB, or 256 MB on cards with buffers of 1 GB.
 
 The picture comes on top, with 4x antialiasing. Large windows get 6 million pixels, and up to 16 million if the visitor raises the resolution
 (`internalSize` in `src/render/math.ts`):
 
 | Window | Million pixels drawn | Raster lighting, MB | Traced lighting, MB |
 | --- | ---: | ---: | ---: |
-| Phone, 390 × 844 at 3× | 1.3 | 168 | 194 |
-| Tablet, 1024 × 1366 at 2× | 5.6 | 550 | 826 |
-| 1280 × 800 | 1.0 | 142 | 151 |
-| 1920 × 1080 | 2.1 | 236 | 306 |
-| 2560 × 1440 | 3.7 | 380 | 544 |
-| Laptop, 1512 × 982 at 2× | 5.9 | 581 | 876 |
-| 3840 × 2160 | 6.0 | 586 | 885 |
-
-## Small screens and fingers
-
-- `src/ui/media.ts` has the breakpoints, `src/ui/styles/small.css` everything about small screens, `touch.css` everything about fingers on any screen.
-  Below 720 px of width or 520 px of height there is one column: running head and title above, all controls in the dock below. A phone on its side has a
-  dock of one row and panels at its right edge.
-- Panels are sheets (`src/ui/sheet.tsx`): `useSheet` lets an element be dragged by whatever has the class `sheet-hold`, or pulled down by its text. It rests
-  at the height the style sheet gives it, at that of its content, or closes. The scene moves out of the way of a sheet up to two thirds of the window
-  (`src/app/clearance.ts`).
-- The caption lies over the scene and folds by itself (`src/ui/caption.ts`), so it takes no room from the scene and nothing moves when it goes.
-- `src/app/framing.ts` trims a scene's opening view to what stands in it when the window is upright.
-- Sliders follow the way of a finger instead of jumping to it, and a held body hangs a little above the finger that holds it.
-- `node tools/icons.mjs` draws the icons that `public/manifest.webmanifest` names from `public/favicon.svg`.
+| Phone, 390 × 844 at 3× | 1.3 | 173 | 200 |
+| Tablet, 1024 × 1366 at 2× | 5.6 | 573 | 848 |
+| 1280 × 800 | 1.0 | 146 | 155 |
+| 1920 × 1080 | 2.1 | 244 | 314 |
+| 2560 × 1440 | 3.7 | 394 | 559 |
+| Laptop, 1512 × 982 at 2× | 5.9 | 605 | 900 |
+| 3840 × 2160 | 6.0 | 610 | 909 |
 
 ## Testing
 
@@ -588,6 +608,7 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
   application runs on one made of paper that offers the least a browser may and reports what goes beyond.
 - `npm run check:lost`: takes the graphics card away from the application in the ways that happen to visitors, on the same card made of paper;
   with `BROWSER=webkit` or `firefox` in the engines of Safari and Firefox.
+- `npm run check:tour`: takes the guided tour on the same card, by mouse, finger and keyboard, and interrupts it.
 - `npm run check:phone`: uses the application on a phone, with touches and on the same card: what fingers do to the view and to sheets, and that everything is on
   the screen.
 - `window.__avbd` (`src/app/debug.ts`) is the handle those tools use; it works in the browser console too.

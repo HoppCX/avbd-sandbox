@@ -13,8 +13,6 @@ export interface ScanTarget {
   offset?: number;
   /** Largest element count this job will ever see. */
   capacity: number;
-  /** Take the element count from word `word` of this buffer on the GPU timeline instead of from encode(). Clamped to `capacity`. */
-  countFrom?: { buffer: GPUBuffer; word: number };
 }
 
 interface Kernels {
@@ -66,7 +64,6 @@ export class ScanJob {
   private readonly zero: GPUBuffer;
   private readonly reduceGroups: GPUBindGroup[] = [];
   private readonly downGroups: GPUBindGroup[] = [];
-  private readonly indirect: { kernel: Kernel; args: GPUBuffer; config: GPUBuffer; group: GPUBindGroup } | null = null;
   private readonly capacity: number;
   private readonly levels: number;
   private uploadedCount = -1;
@@ -77,7 +74,7 @@ export class ScanJob {
     const sizes = levelSizes(this.capacity);
     this.levels = sizes.length;
     this.ranges = device.createBuffer({
-      label: 'scan.ranges', size: SLOT * this.levels, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | S,
+      label: 'scan.ranges', size: SLOT * this.levels, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.zero = device.createBuffer({ label: 'scan.zero', size: 16, usage: S });
     for (const size of sizes.slice(1)) {
@@ -90,32 +87,15 @@ export class ScanJob {
       this.downGroups.push(bind(device, kernels.downLayout, [range, data, above ?? this.zero], 'scan.down'));
       if (above) this.reduceGroups.push(bind(device, kernels.reduceLayout, [range, data, above], 'scan.reduce'));
     }
-    if (target.countFrom) {
-      const args = device.createBuffer({ label: 'scan.args', size: 16 * this.levels, usage: S | GPUBufferUsage.INDIRECT });
-      const config = device.createBuffer({ label: 'scan.config', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      device.queue.writeBuffer(config, 0, new Uint32Array([target.offset ?? 0, this.capacity, target.countFrom.word, this.levels]));
-      const layout = computeLayout(device, 'scan.args', ['uniform', 'read', 'rw', 'rw']);
-      this.indirect = {
-        kernel: kernel(device, { label: 'scan.args', code: wgsl('scan_args'), layouts: [layout] }), args, config,
-        group: bind(device, layout, [config, target.countFrom.buffer, this.ranges, args], 'scan.args'),
-      };
-    }
   }
 
   /**
-   * Records the scan. `count` defaults to the capacity and is ignored when the job was created with `countFrom`.
+   * Records the scan. `count` defaults to the capacity.
    *
    * The count travels through queue.writeBuffer, which takes effect before the next submit: one job may be encoded many times per
    * submit, but always with the same count. Use two jobs for two different counts.
    */
   encode(pass: GPUComputePassEncoder, count = this.capacity): void {
-    if (this.indirect) {
-      pass.setPipeline(this.indirect.kernel.pipeline);
-      pass.setBindGroup(0, this.indirect.group);
-      pass.dispatchWorkgroups(1);
-      this.sweep(pass, this.levels);
-      return;
-    }
     if (count > this.capacity) throw new RangeError(`scan of ${count} elements exceeds the job's capacity of ${this.capacity}`);
     if (count <= 0) return;
     const sizes = levelSizes(count);
@@ -125,25 +105,22 @@ export class ScanJob {
       this.device.queue.writeBuffer(this.ranges, 0, words);
       this.uploadedCount = count;
     }
-    this.sweep(pass, sizes.length, sizes);
+    this.sweep(pass, sizes);
   }
 
   /**
    * When fewer levels are needed than the job owns, the coarsest one still reads the totals above it, but only element 0,
    * and that is zero both in a fresh buffer and after any earlier exclusive scan.
    */
-  private sweep(pass: GPUComputePassEncoder, levels: number, sizes?: readonly number[]): void {
-    const dispatch = (level: number): void => {
-      if (sizes) pass.dispatchWorkgroups(Math.ceil(sizes[level]! / BLOCK));
-      else pass.dispatchWorkgroupsIndirect(this.indirect!.args, 16 * level);
-    };
+  private sweep(pass: GPUComputePassEncoder, sizes: readonly number[]): void {
+    const dispatch = (level: number): void => pass.dispatchWorkgroups(Math.ceil(sizes[level]! / BLOCK));
     pass.setPipeline(this.kernels.reduce.pipeline);
-    for (let level = 0; level < levels - 1; level++) {
+    for (let level = 0; level < sizes.length - 1; level++) {
       pass.setBindGroup(0, this.reduceGroups[level]!);
       dispatch(level);
     }
     pass.setPipeline(this.kernels.down.pipeline);
-    for (let level = levels - 1; level >= 0; level--) {
+    for (let level = sizes.length - 1; level >= 0; level--) {
       pass.setBindGroup(0, this.downGroups[level]!);
       dispatch(level);
     }
@@ -153,8 +130,6 @@ export class ScanJob {
     this.ranges.destroy();
     this.zero.destroy();
     this.totals.forEach((b) => b.destroy());
-    this.indirect?.args.destroy();
-    this.indirect?.config.destroy();
   }
 }
 

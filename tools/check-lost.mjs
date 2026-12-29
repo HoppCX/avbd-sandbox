@@ -1,6 +1,5 @@
 // Takes the graphics card away from the application, in the ways that happen to visitors: node tools/check-lost.mjs
 // It runs on a card made of paper (fake-gpu.mjs), which can be lost at any moment.
-import assert from 'node:assert/strict';
 import { withPaperGpu } from './paper.mjs';
 
 /** @typedef {import('playwright').Page} Page */
@@ -24,7 +23,7 @@ const runs = (page) => page.waitForFunction(() => {
 /** @param {Page} page @param {RegExp} reason */
 const fails = async (page, reason) => {
   await page.waitForFunction(() => window.__avbd.state.status.value.kind === 'failed', undefined, { timeout: 30_000 });
-  assert.match(await page.locator('body').innerText(), reason);
+  await page.getByText(reason).waitFor({ timeout: 10_000 });
 };
 
 /** @type {[string, (page: Page) => Promise<void>][]} */
@@ -47,6 +46,21 @@ const CASES = [
       await page.waitForFunction(() => window.__avbd);
       await runs(page);
     }
+  }],
+  ['a card that does not give what it promises is used with less', async (page) => {
+    await page.addInitScript(() => {
+      const { gpu } = navigator, real = gpu.requestAdapter;
+      gpu.requestAdapter = async (options) => {
+        const adapter = await real(options), { requestDevice } = /** @type {GPUAdapter} */ (adapter);
+        return Object.assign(/** @type {any} */ (adapter), { requestDevice: async (wanted) => {
+          if (wanted.requiredLimits) throw new Error('refused');
+          return requestDevice(wanted);
+        } });
+      };
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__avbd);
+    await runs(page);
   }],
   ['a lost device is replaced', async (page) => { await runs(page); await lose(page); await devices(page, 2); await runs(page); }],
   ['a device lost twice in a row is given up', async (page) => {

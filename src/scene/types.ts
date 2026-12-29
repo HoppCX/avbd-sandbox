@@ -255,6 +255,8 @@ export interface SceneDesc {
   follow?: number;
   /** What the camera shows by itself, in the order of the story, until somebody takes it over. Before the first cue it is `camera`. */
   shots?: ShotDesc[];
+  /** Bodies whose positions somebody on the processor wants to know, a few ticks late. With those of the camera at most 32. */
+  watch?: number[];
   /** Overrides on DEFAULT_PARAMS. */
   params: Partial<SolverParams>;
   /** Runs once per tick, before the step. */
@@ -281,8 +283,8 @@ export interface SceneOption {
   auto?: number;
 }
 
-/** 'own': what visitors build themselves. */
-export type SceneCategory = 'own' | 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
+/** 'own': what visitors build themselves. 'exercises': src/exercises. */
+export type SceneCategory = 'own' | 'exercises' | 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
 
 export interface SceneDef {
   id: string;

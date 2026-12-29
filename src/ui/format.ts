@@ -1,4 +1,5 @@
 // Numbers as text. Everything the readouts print goes through here, so that units and precision stay consistent.
+import { exerciseNumber } from '../exercises/list.ts';
 import type { GpuPhase, SimStats } from '../sim/types.ts';
 import type { SceneDef } from '../scene/types.ts';
 
@@ -78,7 +79,8 @@ export function gpuTotals(gpu: SimStats['gpu']): { solver: number; total: number
 /** "Fig. 6" for reproductions, "Plate 3" for scenes of our own, numbered in catalogue order. */
 export function figureLabel(def: SceneDef, catalog: readonly SceneDef[]): string {
   if (def.figure) return def.figure;
-  const own = catalog.filter((d) => !d.figure);
+  if (def.category === 'exercises') return `Exercise ${exerciseNumber(def.id)}`;
+  const own = catalog.filter((d) => !d.figure && d.category !== 'exercises');
   return `Plate ${own.findIndex((d) => d.id === def.id) + 1}`;
 }
 

@@ -37,7 +37,7 @@ function placeTitles(root: HTMLElement | null, at: number): void {
 export function CompareOffer(): JSX.Element | null {
   const { state, actions } = useUi();
   const offer = state.scene.value ? OFFERS[state.scene.value.id] : undefined;
-  if (state.lab.value) return null;
+  if (state.lab.value || state.exercise.value) return null;
   const on = state.compare.value !== null;
   return (
     <div class="compare-offer">

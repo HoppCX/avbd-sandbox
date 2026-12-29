@@ -95,11 +95,12 @@ try {
     await page.setViewportSize({ width: 800, height: 600 });
     await page.evaluate(() => window.__avbd.actions.loadScene('stack'));
     await drawn(page);
-    const { x, y, w } = await page.evaluate(() => { const { app } = window.__avbd; return { ...app.camera.middle, w: /** @type {HTMLCanvasElement} */ (document.querySelector('.sketch')).clientWidth }; });
-    assert.equal(w, 800);
+    assert.equal(await page.evaluate(() => document.querySelector('.sketch').clientWidth), 800);
     await page.evaluate(() => window.__avbd.actions.setParam('iterations', 7));
     await page.keyboard.press('t');
-    await page.mouse.click(x, y);
+    // Where neither the caption nor the options of the tool are in the way.
+    assert.equal(await page.evaluate(() => document.elementFromPoint(560, 130).id), 'view');
+    await page.mouse.click(560, 130);
     await answer(page);
     await runs(page);
     const { scene, thrown, sketches } = await page.evaluate(() => ({ scene: window.__avbd.state.scene.value.id, thrown: window.__avbd.app.world.bodyCount - window.__avbd.app.world.scene.bodies.filter((b) => b.motion === 'dynamic').length, sketches: document.querySelectorAll('.sketch:not(.is-done)').length }));

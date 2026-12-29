@@ -1,6 +1,6 @@
 // Every keyboard shortcut, in one table that both the key handler and the help sheet read.
 import { offeredRival } from '../app/compare.ts';
-import type { AppActions, AppState, ToolId } from '../app/state.ts';
+import { usableTools, type AppActions, type AppState, type ToolId } from '../app/state.ts';
 import type { SceneDef } from '../scene/types.ts';
 
 export type ShortcutGroup = 'Time' | 'Tools' | 'Panels' | 'Plates';
@@ -22,7 +22,7 @@ export interface Shortcut {
 const tool = (keys: string, id: ToolId, what: string, match: readonly string[] = [keys.toLowerCase()]): Shortcut => ({
   keys, what, group: 'Tools', match,
   run: (state, actions) => {
-    if (state.lab.value?.tools?.includes(id) === false) return;
+    if (usableTools(state)?.includes(id) === false) return;
     // Pressing the key again opens or closes the tool's options, as clicking its button does.
     state.ui.toolOptionsOpen.value = state.tool.value === id ? !state.ui.toolOptionsOpen.value : true;
     actions.setTool(id);

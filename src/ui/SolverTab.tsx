@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useSignal } from '@preact/signals';
 import type { SceneOption, SolverParams } from '../scene/types.ts';
+import { pinnedParams } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider } from './controls.tsx';
 import { formatCount, formatValue } from './format.ts';
@@ -30,7 +31,7 @@ export function SolverTab(): JSX.Element {
   };
 
   /** What the variants of a Lab figure differ in is not for the sliders to change. */
-  const pinned = state.lab.value?.pinned ?? [], methods = state.lab.value?.methods;
+  const pinned = pinnedParams(state), methods = state.lab.value?.methods;
   const free = (p: ParamInfo): boolean => !pinned.includes(p.write(p.read(params), params)[0]);
   const applies = (p: ParamInfo): boolean => !p.only || (pinned.includes('method') ? methods?.includes(p.only) ?? true : p.only === params.method);
   const visible = PARAMS.filter((p) => applies(p) && free(p));
@@ -63,7 +64,7 @@ export function SolverTab(): JSX.Element {
         <section class="section">
           <div class="method" {...about('method')}>
             <h3>Method</h3>
-            {pinned.includes('method') ? <span class="ref">set by each variant</span> : <Choices
+            {pinned.includes('method') ? <span class="ref">{state.exercise.value ? 'given' : 'set by each variant'}</span> : <Choices
               label="Method" value={params.method} choices={[{ value: 'avbd', label: <b>AVBD</b>, name: 'AVBD' }, { value: 'vbd', label: 'VBD' }]}
               onChange={(m) => actions.setParam('method', m)}
             />}

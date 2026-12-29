@@ -6,8 +6,10 @@ import './styles/panels.css';
 import './styles/time.css';
 import './styles/pages.css';
 import './styles/compare.css';
+import './styles/exercise.css';
 import './styles/touch.css';
 import './styles/small.css';
+import './styles/tour.css';
 
 import { effect, signal } from '@preact/signals';
 import { render, type JSX } from 'preact';
@@ -33,7 +35,10 @@ const PlateIndex = later(() => import('./PlateIndex.tsx').then((m) => m.PlateInd
 const KeepSheet = later(() => import('./Keep.tsx').then((m) => m.KeepSheet));
 const HelpSheet = later(() => import('./Sheets.tsx').then((m) => m.HelpSheet));
 const AboutSheet = later(() => import('./Sheets.tsx').then((m) => m.AboutSheet));
+const ExerciseSlip = later(() => import('./ExerciseSlip.tsx').then((m) => m.ExerciseSlip));
 const Unsupported = later(() => import('./Unsupported.tsx').then((m) => m.Unsupported));
+const TourCaption = later(() => import('./Tour.tsx').then((m) => m.TourCaption));
+const TourSlip = later(() => import('./Tour.tsx').then((m) => m.TourSlip));
 const Failed = later(() => import('./Unsupported.tsx').then((m) => m.Failed));
 
 export function App(): JSX.Element {
@@ -56,11 +61,13 @@ export function App(): JSX.Element {
             <Instruments />
             <Inspector />
             <Transport />
+            {state.exercise.value && !sheet && <ExerciseSlip />}
             {!narrow.value && <Colophon />}
             {narrow.value && !sheet && <ReturnView named />}
             {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}
           </>
         )}
+        {state.tour.value && <TourCaption />}
         <Aim />
         <Tag />
       </div>
@@ -85,8 +92,8 @@ function BenchPage({ report }: { report: BenchReport }): JSX.Element | null {
 }
 
 function NoticeLine(): JSX.Element {
-  const { notice, bench } = useUi().state, now = notice.value;
-  if (!now) return <div class="notice" role="status">{!bench.value && <Welcome />}</div>;
+  const { notice, bench, tour } = useUi().state, now = notice.value;
+  if (!now) return <div class="notice" role="status">{!bench.value && <><Welcome />{tour.value && <TourSlip />}</>}</div>;
   const { text, tone, action } = now;
   const act = (): void => {
     notice.value = null;

@@ -27,7 +27,8 @@ export function endWelcome(ui: UiState): void {
 
 /** One line on what the hand can do, until it has done it. */
 export function Welcome(): JSX.Element | null {
-  const { status, ui, tool, loading, ready, scene, lab, sceneKeys } = useUi().state;
+  const { status, ui, tool, loading, ready, scene, lab, sceneKeys, tour } = useUi().state;
+  if (tour.value) return null;
   // Not before there is something to pull on.
   if (status.value.kind !== 'running' || !ui.welcome.value || loading.value || !ready.value || !scene.value || !ui.visible.value || tool.value !== 'grab') return null;
   // In a figure of the Lab it would lie on the sub-captions.
@@ -37,7 +38,7 @@ export function Welcome(): JSX.Element | null {
   return (
     <div class="welcome slip">
       {coarsePointer.value
-        ? <p><b>Pull on anything.</b> Empty space turns the view, two fingers move and zoom.</p>
+        ? <p><b>Pull on anything.</b> Empty space turns the view, two fingers move and zoom. <a class="link" href="#tour">Or take the tour</a></p>
         : (
           <p>
             <b>Drag a body</b> to pull on it. <b>Drag empty space</b> to look around.{' '}
