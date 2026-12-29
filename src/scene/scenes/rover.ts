@@ -19,6 +19,8 @@ const STEER = 9;
 /** Largest change of a wheel's target speed, rad/s per second. A sudden full throttle would flip the rover over. */
 const RAMP = 30;
 const SPRING = 2600;
+/** Turns the axis of a cylinder from Y to X. */
+const ACROSS = quat.fromAxisAngle([0, 0, 1], -Math.PI / 2);
 
 export const rover: SceneDef = {
   id: 'rover',
@@ -63,9 +65,7 @@ export const rover: SceneDef = {
         const load = ((b.bodyMass(chassis) / 4) * 9.81) / SPRING;
         b.spring(chassis, top, knuckle, mount, { stiffness: SPRING, damping: 140, rest: top[1] - mount[1] + load, radius: 0.025, material: trim });
 
-        const wheel = b.sphere(WHEEL, { at, mass: 7, friction: 0.9, family, visible: false });
-        const upright = quat.fromAxisAngle([0, 0, 1], -Math.PI / 2);
-        b.visual(wheel, { type: 'cylinder', radius: WHEEL, halfLength: 0.11 }, { rot: upright, material: tyre });
+        const wheel = b.compound([{ shape: { type: 'cylinder', radius: WHEEL, halfLength: 0.11 }, rot: ACROSS }], { at, mass: 7, friction: 0.9, family, material: tyre });
         b.visual(wheel, { type: 'box', half: [0.118, 0.2, 0.035] }, { material: hub });
         b.visual(wheel, { type: 'box', half: [0.118, 0.035, 0.2] }, { material: hub });
         wheels.push({ joint: b.hinge(knuckle, wheel, at, [1, 0, 0], { motor: { speed: 0, maxTorque: TORQUE } }), side, speed: 0 });
