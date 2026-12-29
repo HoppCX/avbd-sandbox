@@ -8,8 +8,8 @@ const MAX_IN_FLIGHT = 2;
 export interface LoopHost {
   /** Seconds of simulated time per tick. */
   tickLength(): number;
-  /** Simulated seconds per real second; 0 while paused. */
-  rate(): number;
+  /** Simulated seconds per real second; 0 while paused. Asked once per frame, `dt` real seconds after the last one. */
+  rate(dt: number): number;
   tick(): void;
   /** `alpha` in 0..1 lies between the last two ticks; `dt` is real time. Returns false if the picture was up to date and the GPU got nothing to do. */
   draw(alpha: number, dt: number): boolean;
@@ -24,6 +24,8 @@ export interface LoopHost {
  * come in pairs; more than that is dropped, and `lost` is the share. Exported for the tests.
  */
 export function advance(debt: number, dt: number, rate: number, length: number, most = MAX_TICKS): { ticks: number; debt: number; lost: number } {
+  // A paused world may have a whole tick on show. It must not take that for a debt.
+  if (rate === 0) return { ticks: 0, debt, lost: 0 };
   const total = debt + dt * rate;
   // Tolerates the rounding of 1/60 s frames against 1/60 s ticks, which would otherwise alternate between 0 and 2 ticks.
   const due = Math.floor(total / length + 1e-3);
@@ -89,11 +91,14 @@ export class Loop {
     this.handle = 0;
   }
 
-  /** Forgets time owed, after a pause or a new scene. */
-  rebase(): void {
-    this.debt = 0;
+  /** Forgets time owed, after a new scene or ticks run by hand. `phase`: the share of the latest tick that the picture shows from now on. */
+  rebase(phase = 1): void {
+    this.debt = phase * this.host.tickLength();
     this.pace.reset();
   }
+
+  /** The share of the latest tick that is on show. */
+  get phase(): number { return Math.min(1, this.debt / this.host.tickLength()); }
 
   private readonly frame = (now: number): void => {
     this.handle = requestAnimationFrame(this.frame);
@@ -106,15 +111,14 @@ export class Loop {
     // Browsers stop animation frames in hidden tabs; the first one back must not try to catch up.
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
-    const rate = this.host.rate();
+    const rate = this.host.rate(dt);
     const length = this.host.tickLength();
     const { ticks, debt, lost } = advance(this.debt, dt, rate, length, this.pace.most);
     this.debt = debt;
     this.pace.after(lost, this.waited);
     this.waited = false;
     for (let i = 0; i < ticks; i++) this.host.tick();
-    // While paused the picture stays on the latest state.
-    const drew = this.host.draw(rate > 0 ? Math.min(1, debt / length) : 1, dt);
+    const drew = this.host.draw(this.phase, dt);
     if (!drew && ticks === 0) return;
     this.inFlight++;
     const done = (): void => void this.inFlight--;

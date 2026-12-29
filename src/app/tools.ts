@@ -1,23 +1,45 @@
 // What the pointer does to the world. Input decides whether a gesture belongs to a tool or to the camera; a tool only sees strokes:
 // begin, any number of moves, end.
+//
+// Only the graphics card knows where the bodies are, and an answer from there takes two or three frames. So that nothing has to wait for it, a stroke
+// starts from what the hovering pointer has already found, and in between two answers a mark slides over the plane of the surface that was hit last.
+import * as quat from '../math/quat.ts';
 import * as v3 from '../math/vec.ts';
-import type { GizmoLine, GizmoSphere } from '../render/types.ts';
-import type { SpawnSpec, Vec3 } from '../scene/types.ts';
-import type { PickHit, SimWorld } from '../sim/types.ts';
+import type { FrameInput } from '../render/types.ts';
+import type { Quat, SpawnSpec, Vec3 } from '../scene/types.ts';
+import type { Mark, PickHit, SimWorld } from '../sim/types.ts';
 import { ACCENTS } from '../ui/palette.ts';
+import { aim, evenly, flight } from './ballistics.ts';
 import type { OrbitCamera, Ray } from './camera.ts';
-import { SPAWN_MATERIALS, type AppState, type ToolId } from './state.ts';
+import { Gizmos } from './gizmos.ts';
+import { DEFAULT_TOOL_OPTIONS, SPAWN_MATERIALS, type AppState, type ConfigurableTool, type ToolId, type ToolOptions } from './state.ts';
 
-/** Seconds a button is held before throw and spawn start repeating, and between repeats. */
-const REPEAT_AFTER = 0.35;
-const REPEAT_EVERY = { throw: 0.16, spawn: 0.09 } as const;
+/** Seconds a button is held before bodies start to pour, and between two of them. */
+const POUR_AFTER = 0.35;
+const POUR_EVERY = 0.09;
 const BALL_DENSITY = 3000;
+/** Holding the button gathers strength: seconds until it starts, seconds to the most, and how many times the speed that is. */
+const WIND_UP_AFTER = 0.2;
+const WIND_UP = 1.3;
+const STRONGEST = 3;
 /** Seconds the trace of the knife stays visible. */
-const TRACE_LIFE = 0.25;
+const TRACE_LIFE = 0.9;
+/** Dashes along the path of a throw. */
+const DASHES = 16;
+/** CSS pixels: a pointer this close to where it rested is still over the same thing, and a cut shorter than this is a click. */
+const SAME_PLACE = 3;
+const SHORTEST_CUT = 6;
+/** Seconds after a cut in which broken links are put down to it. The count comes from the graphics card, and late. */
+const CUT_ANSWER = 1.5;
+/** Radians per CSS pixel when a held body is turned. */
+const TURN_RATE = 0.012;
+/** Actions that can be taken back. */
+const REMEMBERED = 50;
 
 /** Of the balls one throws. */
 const RED: Vec3 = [0.82, 0.33, 0.22];
 const COOL: Vec3 = [0.25, 0.5, 0.75];
+const ALARM: Vec3 = [0.86, 0.22, 0.12];
 
 /** CSS pixels by which a body hangs above the finger that holds it, so that the finger does not hide it. */
 const ABOVE_FINGER = 46;
@@ -25,55 +47,99 @@ const ABOVE_FINGER = 46;
 const FINGERTIP = 14;
 const AROUND = 6;
 
-interface Stroke {
+const CURSORS: Readonly<Record<ToolId, string>> = { grab: 'default', throw: 'crosshair', spawn: 'crosshair', blast: 'crosshair', cut: 'crosshair', link: 'crosshair', remove: 'default' };
+
+interface Point { x: number; y: number }
+
+interface Stroke extends Point {
   tool: ToolId;
-  x: number;
-  y: number;
   /** Where a finger came down; null for a mouse, which hides nothing. */
-  finger: { x: number; y: number } | null;
+  finger: Point | null;
   ray: Ray;
+  /** The ray it started with. */
+  from: Point & { ray: Ray };
   held: number;
-  nextRepeat: number;
+  nextPour: number;
   /** The first pick of the stroke. */
   start: PickHit | null;
-  /** Latest hit under the cursor, for tools that follow it. */
+  /** Latest hit under the pointer, for tools that follow it, and the ray that found it. */
   hit: PickHit | null;
+  hitRay: Ray | null;
   picking: boolean;
   ended: boolean;
   /** Ended without taking effect. */
   cancelled: boolean;
 }
 
+interface Grabbed {
+  body: number;
+  local: Vec3;
+  /** Along the line of sight. */
+  depth: number;
+  target: Vec3;
+  /** Orientation it is held in, once somebody has turned it. */
+  turn: Quat | null;
+}
+
+const two = (v: number): number => Number(v.toPrecision(2));
+
+/**
+ * Tools of a size that suits a scene seen from this far away: a ball that a wall of a house notices, and that does not flatten a house of cards. What
+ * somebody has set by hand (it is not in `before`, the last ones that came from here) stays.
+ */
+export function fitted(options: Readonly<ToolOptions>, before: Readonly<ToolOptions>, distance: number): ToolOptions {
+  const radius = Math.min(1.5, Math.max(0.03, 0.0185 * distance)), haste = Math.sqrt(Math.min(60, Math.max(1.5, distance)) / 20);
+  const fit: ToolOptions = {
+    ...DEFAULT_TOOL_OPTIONS,
+    throw: { speed: Math.round(30 * haste), mass: two(((4 * Math.PI) / 3) * radius ** 3 * BALL_DENSITY) },
+    spawn: { ...DEFAULT_TOOL_OPTIONS.spawn, size: two(Math.min(2, Math.max(0.05, 0.025 * distance))) },
+    blast: { ...DEFAULT_TOOL_OPTIONS.blast, radius: two(Math.min(12, Math.max(0.4, 0.2 * distance))), strength: Math.round(12 * haste) },
+  };
+  const keep = <T extends ConfigurableTool>(tool: T): ToolOptions[T] => (options[tool] === before[tool] ? fit[tool] : options[tool]);
+  return { throw: keep('throw'), spawn: keep('spawn'), blast: keep('blast'), link: keep('link') };
+}
+
 export class Tools {
   /** Drawn by the renderer on top of the scene. */
-  readonly lines: GizmoLine[] = [];
-  readonly spheres: GizmoSphere[] = [];
+  readonly gizmos = new Gizmos();
+  blade: NonNullable<FrameInput['blade']> | null = null;
   highlight = -1;
+  /** For the pointer over the canvas. */
+  cursor = 'default';
 
   private stroke: Stroke | null = null;
-  private hover: { x: number; y: number } | null = null;
-  private hoverHit: PickHit | null = null;
+  private hover: Point | null = null;
+  /** What was under the hovering pointer lately, and where the pointer was then. */
+  private seen: { at: Point; hit: PickHit | null } | null = null;
   private hoverBusy = false;
-  private grabbed: { body: number; depth: number; target: Vec3 } | null = null;
-  private linking = false;
+  private grabbed: Grabbed | null = null;
   private picks = 0;
   /** Clicks on the drawing of a scene that is still on its way. */
   private early: { x: number; y: number }[] = [];
   private trace: { a: Vec3; b: Vec3; age: number }[] = [];
+  /** A cut whose result is not known yet: the broken links before it, and the seconds left to wait. */
+  private severed: { before: number; left: number } | null = null;
+  /** The moments before the latest actions, oldest first. */
+  private readonly marks: Mark[] = [];
+  /** How the next body will lie. Decided beforehand, so that what is shown is what comes. */
+  private lay = this.throwDice();
 
-  constructor(private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null) {}
+  /** `act` is called before every stroke: whoever acts on a moment of the past makes it the present. */
+  constructor(private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null, private readonly act: () => void = () => {}) {}
+
+  get lines(): FrameInput['lines'] { return this.gizmos.lines; }
+  get spheres(): FrameInput['spheres'] { return this.gizmos.spheres; }
 
   /** True while a body hangs on the cursor; the wheel then pushes and pulls it. */
   get holding(): boolean { return this.grabbed !== null; }
-
-  /** True while a stroke is under way or its last effect is still being worked out. */
-  get busy(): boolean { return this.stroke !== null || this.linking; }
 
   /** True while the answer to a pick is still on its way from the GPU. */
   get waiting(): boolean { return this.picks > 0; }
 
   /** The second colour of the page, also for what is drawn into the scene. */
   get accent(): Vec3 { return ACCENTS[this.state.view.value.theme]; }
+
+  // ------------------------------------------------------------------------------------------------------------------- strokes
 
   /** Resolves to false when there is nothing here for the tool to work on, so that the gesture can turn the camera instead. */
   async begin(x: number, y: number, finger = false): Promise<boolean> {
@@ -84,32 +150,31 @@ export class Tools {
       this.early.push({ x, y });
       return true;
     }
-    const ray = this.camera.ray(x, y);
+    this.act();
+    const ray = this.camera.ray(x, y), { seen } = this;
     const stroke: Stroke = {
-      tool, x, y, finger: finger ? { x, y } : null, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false, cancelled: false,
+      tool, x, y, finger: finger ? { x, y } : null, ray, from: { x, y, ray }, held: 0, nextPour: POUR_AFTER, start: null, hit: seen?.hit ?? null, hitRay: null, picking: false, ended: false, cancelled: false,
     };
     this.stroke = stroke;
-    this.hoverHit = null;
-    if (stroke.tool === 'cut') return true;
-    if (stroke.tool === 'throw') {
-      this.throwBall(world, ray);
-      return true;
-    }
+    if (tool === 'cut' || tool === 'throw') return true;
     // Until the solver is there nothing can be pulled, and the camera is all there is to play with.
-    if (stroke.tool === 'grab' && world.progress < 1) return this.nothing(stroke);
-    const hit = await (finger && ['grab', 'link', 'remove'].includes(stroke.tool) ? this.feel(world, x, y) : this.pick(world, ray));
+    if (tool === 'grab' && world.progress < 1) return this.nothing(stroke);
+    const known = seen?.hit && near(seen.at, stroke) ? seen.hit : null;
+    this.seen = null;
+    const hit = known ?? await (finger && ['grab', 'link', 'remove'].includes(tool) ? this.feel(world, x, y) : this.pick(world, ray));
     if (world !== this.world() || stroke.cancelled) return false;
     stroke.start = hit;
     stroke.hit = hit;
-    const usable = hit !== null && (hit.dynamic || stroke.tool === 'spawn' || stroke.tool === 'blast' || stroke.tool === 'link');
-    if (!usable) return this.nothing(stroke);
+    stroke.hitRay = ray;
+    if (!hit || (!hit.dynamic && (tool === 'grab' || tool === 'remove'))) return this.nothing(stroke);
     // Quicker than the graphics card could tell what was under the hand.
-    if (stroke.ended && stroke.tool === 'link') void this.link(world, stroke, hit);
-    if (stroke.ended && stroke.tool !== 'spawn' && stroke.tool !== 'blast' && stroke.tool !== 'remove') return true;
-    switch (stroke.tool) {
+    if (stroke.ended && tool === 'link') void this.link(world, stroke, hit);
+    if (stroke.ended && (tool === 'grab' || tool === 'link')) return true;
+    if (tool !== 'link') this.remember(world);
+    switch (tool) {
       case 'grab': {
         const depth = v3.dot(v3.sub(hit.point, ray.origin), this.camera.basis().forward);
-        this.grabbed = { body: hit.body, depth, target: hit.point };
+        this.grabbed = { body: hit.body, local: hit.local, depth, target: hit.point, turn: null };
         world.grab(hit.body, hit.local, hit.point);
         this.follow(world);
         break;
@@ -130,18 +195,8 @@ export class Tools {
   move(x: number, y: number): void {
     const world = this.world(), { stroke } = this;
     if (!stroke || !world) return;
-    const before = stroke.ray;
-    stroke.x = x;
-    stroke.y = y;
-    stroke.ray = this.camera.ray(x, y);
+    Object.assign(stroke, { x, y, ray: this.camera.ray(x, y) });
     if (stroke.tool === 'grab') this.follow(world);
-    if (stroke.tool === 'cut') {
-      const { origin } = stroke.ray;
-      const reach = this.camera.focusDistance * 20 + 100;
-      world.cut(origin, v3.addScaled(origin, before.direction, reach), v3.addScaled(origin, stroke.ray.direction, reach));
-      const near = this.camera.focusDistance * 0.5;
-      this.trace.push({ a: v3.addScaled(origin, before.direction, near), b: v3.addScaled(origin, stroke.ray.direction, near), age: 0 });
-    }
   }
 
   end(): void {
@@ -150,7 +205,13 @@ export class Tools {
     this.drop();
     if (!stroke) return;
     stroke.ended = true;
-    if (stroke.tool === 'link' && stroke.start && world) void this.link(world, stroke, stroke.start);
+    if (!world) return;
+    if (stroke.tool === 'link' && stroke.start) void this.link(world, stroke, stroke.start);
+    if (stroke.tool === 'throw') {
+      this.remember(world);
+      this.throwBall(world, stroke);
+    }
+    if (stroke.tool === 'cut') this.cut(world, stroke);
   }
 
   /** Abandons the stroke, for example because a second finger came down. */
@@ -163,10 +224,15 @@ export class Tools {
   /** Forgets everything about the previous world. */
   clear(): void {
     this.cancel();
-    this.hoverHit = null;
+    this.seen = null;
     this.highlight = -1;
     this.trace = [];
+    this.severed = null;
+    this.marks.length = 0;
   }
+
+  /** The moment before the latest action, which is then forgotten. Undefined when there is none left. */
+  takeBack(): Mark | undefined { return this.marks.pop(); }
 
   /** Pushes the held body away from the viewer (factor > 1) or pulls it closer. */
   reel(factor: number): void {
@@ -176,10 +242,20 @@ export class Tools {
     this.follow(world);
   }
 
+  /** Turns the held body by CSS pixels to the side and down, and by an angle about the line of sight. It then stays as it is turned. */
+  turn(dx: number, dy: number, roll = 0): void {
+    const world = this.world(), { grabbed } = this;
+    if (!grabbed || !world?.turnGrab || (!grabbed.turn && !world.held)) return;
+    const { right, up, forward } = this.camera.basis();
+    const by = v3.addScaled(v3.addScaled(v3.scale(forward, roll), up, dx * TURN_RATE), right, dy * TURN_RATE);
+    grabbed.turn = quat.normalize(quat.mul(quat.fromRotationVector(by), grabbed.turn ?? world.held!.rotation));
+    world.turnGrab(grabbed.turn);
+  }
+
   /** Where a mouse rests without a button; null when it left. */
-  point(at: { x: number; y: number } | null): void {
+  point(at: Point | null): void {
     this.hover = at;
-    if (!at) this.hoverHit = null;
+    if (!at) this.seen = null;
   }
 
   /** Once per simulated tick: fields that act for as long as the button is down. */
@@ -188,7 +264,8 @@ export class Tools {
     const { kind, radius, strength } = this.state.toolOptions.value.blast;
     if (!world || stroke?.tool !== 'blast' || !stroke.hit || kind === 'blast') return;
     // An acceleration, scaled so that the default clearly beats gravity.
-    const center: Vec3 = kind === 'attract' ? v3.add(stroke.hit.point, [0, radius * 0.4, 0]) : stroke.hit.point;
+    const at = this.slide(stroke.hit, stroke.ray).point;
+    const center: Vec3 = kind === 'attract' ? v3.add(at, [0, radius * 0.4, 0]) : at;
     const { forward } = this.camera.basis();
     const direction: Vec3 = kind === 'wind' ? v3.normalize([forward[0], 0, forward[2]], [0, 0, -1]) : [0, 1, 0];
     world.field({ kind, center, radius, strength: strength * 3 * dt, direction });
@@ -210,18 +287,32 @@ export class Tools {
     if (world && stroke) {
       stroke.held += dt;
       if (stroke.tool === 'grab') this.follow(world); // the camera may have moved under a still pointer
-      if (stroke.held >= stroke.nextRepeat && (stroke.tool === 'throw' || stroke.tool === 'spawn')) {
-        stroke.nextRepeat = Math.max(stroke.held, stroke.nextRepeat) + REPEAT_EVERY[stroke.tool];
-        if (stroke.tool === 'throw') this.throwBall(world, stroke.ray);
-        else if (stroke.hit) this.spawn(world, stroke.hit);
+      if (stroke.tool === 'spawn' && stroke.hit && stroke.held >= stroke.nextPour) {
+        stroke.nextPour = Math.max(stroke.held, stroke.nextPour) + POUR_EVERY;
+        this.spawn(world, this.slide(stroke.hit, stroke.ray));
       }
-      if (stroke.start && ['spawn', 'blast', 'link', 'remove'].includes(stroke.tool)) void this.track(world, stroke);
+      if (stroke.tool === 'throw' || (stroke.start && stroke.tool !== 'grab')) void this.track(world, stroke);
     }
-    if (world && !stroke && this.hover && !this.hoverBusy) void this.look(world, this.hover);
+    if (world && !stroke && this.hover && this.state.tool.value !== 'cut' && !this.hoverBusy) void this.look(world, this.hover);
+    if (world && this.severed) this.countSevered(world, this.severed, dt);
     this.draw(dt);
   }
 
   // ------------------------------------------------------------------------------------------------------------------- actions
+
+  private countSevered(world: SimWorld, cut: { before: number; left: number }, dt: number): void {
+    const count = world.stats.brokenJoints - cut.before;
+    cut.left -= dt;
+    if (count <= 0 && cut.left > 0) return;
+    this.severed = null;
+    if (count > 0) this.state.notice.value = { text: count === 1 ? 'One link cut.' : `${count.toLocaleString('en')} links cut.`, tone: 'info' };
+  }
+
+  private remember(world: SimWorld): void {
+    if (!world.past) return;
+    this.marks.push(world.past.mark());
+    if (this.marks.length > REMEMBERED) this.marks.shift();
+  }
 
   private async pick(world: SimWorld, ray: Ray): Promise<PickHit | null> {
     this.picks++;
@@ -260,27 +351,48 @@ export class Tools {
     this.grabbed = null;
   }
 
-  private throwBall(world: SimWorld, ray: Ray): void {
+  /** Where a ball would start, how fast, and where it is meant to go: it leaves the hand below the eye and hits what is under the pointer. */
+  private launch(world: SimWorld, ray: Ray, hit: PickHit | null, power: number): { from: Vec3; velocity: Vec3; target: Vec3; radius: number } {
     const { speed, mass } = this.state.toolOptions.value.throw;
-    const radius = Math.cbrt((3 * mass) / (4 * Math.PI * BALL_DENSITY));
-    world.spawn({
-      shape: { type: 'sphere', radius }, pos: v3.addScaled(ray.origin, ray.direction, 1 + 2 * radius), linVel: v3.scale(ray.direction, speed),
-      density: BALL_DENSITY, friction: 0.5, material: { color: RED, roughness: 0.3, pattern: 5 },
-    });
+    const radius = Math.cbrt((3 * mass) / (4 * Math.PI * BALL_DENSITY)), reach = 1 + 2 * radius;
+    const { right, up, forward } = this.camera.basis();
+    const from = v3.addScaled(v3.addScaled(v3.addScaled(ray.origin, forward, reach), right, 0.16 * reach), up, -0.26 * reach);
+    if (this.camera.floor !== null) from[1] = Math.max(from[1], this.camera.floor + 1.05 * radius);
+    const target = hit ? this.slide(hit, ray).point : v3.addScaled(ray.origin, ray.direction, this.camera.focusDistance);
+    return { from, velocity: aim(from, target, speed * power, world.params), target, radius };
   }
 
-  private spawn(world: SimWorld, hit: PickHit): void {
-    const o = this.state.toolOptions.value.spawn;
-    const { friction, look } = SPAWN_MATERIALS[o.material];
-    const half = o.size / 2;
+  /** How much harder than usual a throw is after the button has been held for so long. */
+  private power(held: number): number {
+    const t = Math.min(1, Math.max(0, (held - WIND_UP_AFTER) / WIND_UP));
+    return 1 + (STRONGEST - 1) * t * t * (3 - 2 * t);
+  }
+
+  private throwBall(world: SimWorld, stroke: Stroke): void {
+    const { from, velocity, radius } = this.launch(world, stroke.ray, stroke.hit, this.power(stroke.held));
+    world.spawn({ shape: { type: 'sphere', radius }, pos: from, linVel: velocity, density: BALL_DENSITY, friction: 0.5, material: { color: RED, roughness: 0.3, pattern: 5 } });
+  }
+
+  /** What the spawn tool would set on a surface, and exactly where. */
+  private piece(hit: PickHit): { shape: SpawnSpec['shape']; pos: Vec3; rot: Quat } {
+    const o = this.state.toolOptions.value.spawn, half = o.size / 2, { turn, aside } = this.lay;
     const shape: SpawnSpec['shape'] = o.shape === 'box' ? { type: 'box', half: [half, half, half] }
       : o.shape === 'sphere' ? { type: 'sphere', radius: half }
         : { type: 'capsule', radius: half * 0.45, halfLength: half * 0.55 };
-    // A little off the surface and out of true, so that a poured heap does not grow into a pillar.
-    const jitter = (): number => (Math.random() - 0.5) * 0.15 * o.size;
-    const pos = v3.add(v3.addScaled(hit.point, hit.normal, half * 1.1), [jitter(), half * 0.5, jitter()]);
-    const turn = Math.random() * Math.PI;
-    world.spawn({ shape, pos, rot: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], density: o.density, friction, material: look });
+    const pos = v3.add(v3.addScaled(hit.point, hit.normal, half * 1.1), [aside[0] * o.size, half * 0.5, aside[1] * o.size]);
+    return { shape, pos, rot: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] };
+  }
+
+  private spawn(world: SimWorld, hit: PickHit): void {
+    const o = this.state.toolOptions.value.spawn, { friction, look } = SPAWN_MATERIALS[o.material];
+    world.spawn({ ...this.piece(hit), density: o.density, friction, material: look });
+    this.lay = this.throwDice();
+  }
+
+  /** A little aside and out of true, so that a poured heap does not grow into a pillar. */
+  private throwDice(): { turn: number; aside: [number, number] } {
+    const jitter = (): number => (Math.random() - 0.5) * 0.15;
+    return { turn: Math.random() * Math.PI, aside: [jitter(), jitter()] };
   }
 
   private blast(world: SimWorld, at: Vec3): void {
@@ -289,16 +401,38 @@ export class Tools {
     world.field({ kind: 'blast', center: v3.add(at, [0, -0.15 * radius, 0]), radius, strength });
   }
 
+  /** The triangle from the eye through both ends of the stroke, or null while that is hardly more than a point. */
+  private bladeOf({ x, y, ray, from }: Stroke): { a: Vec3; b: Vec3; c: Vec3 } | null {
+    if (Math.hypot(x - from.x, y - from.y) < SHORTEST_CUT) return null;
+    const reach = this.camera.focusDistance * 20 + 100, { origin } = from.ray;
+    return { a: origin, b: v3.addScaled(origin, from.ray.direction, reach), c: v3.addScaled(origin, ray.direction, reach) };
+  }
+
+  /** The stroke of the knife as it is seen: half way to the scene, in front of everything. */
+  private edge({ ray, from }: Stroke): { a: Vec3; b: Vec3 } {
+    const near = this.camera.focusDistance * 0.5, { origin } = from.ray;
+    return { a: v3.addScaled(origin, from.ray.direction, near), b: v3.addScaled(origin, ray.direction, near) };
+  }
+
+  private cut(world: SimWorld, stroke: Stroke): void {
+    const blade = this.bladeOf(stroke);
+    if (!blade) return;
+    this.remember(world);
+    this.severed = { before: world.stats.brokenJoints, left: CUT_ANSWER };
+    world.cut(blade.a, blade.b, blade.c);
+    this.trace.push({ ...this.edge(stroke), age: 0 });
+  }
+
   private async link(world: SimWorld, stroke: Stroke, a: PickHit): Promise<void> {
     const { kind } = this.state.toolOptions.value.link;
-    const ray = stroke.ray;
-    this.linking = true;
-    const hit = await (stroke.finger ? this.feel(world, stroke.x, stroke.y) : this.pick(world, ray));
-    this.linking = false;
+    const { ray } = stroke;
+    const hit = stroke.finger ? await this.feel(world, stroke.x, stroke.y) : stroke.hitRay === ray ? stroke.hit : await this.pick(world, ray);
     if (world !== this.world()) return;
     if (hit && hit.body === a.body && v3.distance(hit.point, a.point) < 0.02 * this.camera.focusDistance) return; // a click, not a stroke
     const end = hit ?? this.inAir(a, ray);
+    this.remember(world);
     if (world.link(a, end, kind) < 0) {
+      this.marks.pop();
       const text = hit?.body === a.body ? 'A link needs two different bodies.' : !a.dynamic && !end.dynamic ? 'At least one end has to be able to move.' : 'No room for more links.';
       this.state.notice.value = { text, tone: 'info' };
     }
@@ -312,57 +446,140 @@ export class Tools {
     return { body: -1, collider: -1, point, normal: [0, 1, 0], distance: t, local: point, dynamic: false };
   }
 
+  /** The latest hit, moved over its surface to where the pointer is now. */
+  private slide(hit: PickHit, ray: Ray): PickHit {
+    const steep = v3.dot(ray.direction, hit.normal), distance = v3.dot(v3.sub(hit.point, ray.origin), hit.normal) / steep;
+    // Near the edge of the surface the plane runs away towards the horizon.
+    if (!(steep < -0.05) || distance > 1.5 * hit.distance || distance < 0.5 * hit.distance) return hit;
+    return { ...hit, point: v3.addScaled(ray.origin, ray.direction, distance) };
+  }
+
   private async track(world: SimWorld, stroke: Stroke): Promise<void> {
     if (stroke.picking) return;
     stroke.picking = true;
-    const hit = await this.pick(world, stroke.ray);
+    const { ray } = stroke;
+    const hit = await this.pick(world, ray);
     stroke.picking = false;
     if (this.stroke !== stroke || world !== this.world()) return;
-    if (hit || stroke.tool === 'link' || stroke.tool === 'remove') stroke.hit = hit;
+    if (hit || stroke.tool === 'link' || stroke.tool === 'remove' || stroke.tool === 'throw') {
+      stroke.hit = hit;
+      stroke.hitRay = ray;
+    }
     if (stroke.tool === 'remove' && hit?.dynamic) world.remove(hit.body);
   }
 
-  private async look(world: SimWorld, at: { x: number; y: number }): Promise<void> {
+  private async look(world: SimWorld, at: Point): Promise<void> {
     this.hoverBusy = true;
     const hit = await this.pick(world, this.camera.ray(at.x, at.y));
     this.hoverBusy = false;
-    this.hoverHit = this.hover && !this.stroke && world === this.world() ? hit : null;
+    this.seen = this.hover && !this.stroke && world === this.world() ? { at, hit } : null;
   }
 
   // -------------------------------------------------------------------------------------------------------------------- gizmos
 
   private draw(dt: number): void {
-    const { lines, spheres, stroke, accent } = this;
-    lines.length = 0;
-    spheres.length = 0;
+    const { gizmos, stroke, accent, state } = this, world = this.world(), tool = stroke?.tool ?? state.tool.value;
+    gizmos.clear();
+    this.blade = null;
     this.highlight = -1;
-    const size = this.camera.focusDistance * 0.006;
-    const tool = this.state.tool.value;
-    const hit = stroke ? stroke.hit : this.hoverHit;
-
-    if (this.grabbed) {
-      this.highlight = this.grabbed.body;
-      spheres.push({ center: this.grabbed.target, radius: size, color: accent, alpha: 0.9 });
-    } else if (hit?.dynamic && (tool === 'grab' || tool === 'link' || tool === 'remove')) {
-      this.highlight = hit.body;
-    }
-    if (tool === 'blast' && hit) {
-      const { radius } = this.state.toolOptions.value.blast;
-      spheres.push({ center: hit.point, radius, color: COOL, alpha: stroke ? 0.22 : 0.1 });
-    }
-    if (tool === 'spawn' && hit && !stroke) {
-      const half = this.state.toolOptions.value.spawn.size / 2;
-      spheres.push({ center: v3.addScaled(hit.point, hit.normal, half), radius: half, color: accent, alpha: 0.16 });
-    }
-    if (stroke?.tool === 'link' && stroke.start) {
-      const end = stroke.hit ?? this.inAir(stroke.start, stroke.ray);
-      lines.push({ a: stroke.start.point, b: end.point, color: accent, width: 3 });
-      for (const center of [stroke.start.point, end.point]) spheres.push({ center, radius: size, color: accent, alpha: 0.9 });
+    let tag = '';
+    const ray = stroke?.ray ?? (this.hover && this.camera.ray(this.hover.x, this.hover.y));
+    const hit = stroke ? stroke.hit : this.seen?.hit ?? null;
+    if (world && ray) {
+      if (tool === 'grab') tag = this.drawGrab(world, hit);
+      if (tool === 'remove' && hit?.dynamic) this.highlight = hit.body;
+      if (tool === 'throw' && (stroke || hit)) tag = this.drawThrow(world, ray, hit, stroke);
+      if (tool === 'spawn' && hit && !stroke) {
+        const { shape, pos, rot } = this.piece(this.slide(hit, ray));
+        gizmos.outline(shape, pos, rot, accent, 1.6, 0.85);
+      }
+      if (tool === 'blast' && hit) {
+        const { radius } = state.toolOptions.value.blast, at = this.slide(hit, ray).point;
+        gizmos.sphere(at, radius, COOL, stroke ? 0.3 : 0.16);
+        gizmos.dot(at, COOL, 6);
+      }
+      if (tool === 'link') tag = this.drawLink(hit, stroke, ray);
+      if (tool === 'cut' && stroke) this.drawCut(stroke);
     }
     for (const t of this.trace) {
       t.age += dt;
-      lines.push({ a: t.a, b: t.b, color: accent, width: 4 * Math.max(0, 1 - t.age / TRACE_LIFE) });
+      const left = Math.max(0, 1 - t.age / TRACE_LIFE);
+      gizmos.line(t.a, t.b, accent, 3.5 * left, { alpha: left });
     }
     this.trace = this.trace.filter((t) => t.age < TRACE_LIFE);
+    this.cursor = this.grabbed ? 'grabbing' : tool === 'grab' && hit?.dynamic && !stroke ? 'grab' : tool === 'remove' && hit?.dynamic ? 'pointer' : CURSORS[tool];
+    this.label(tag);
   }
+
+  /** The elastic between the held point and the hand: thinner and redder the harder it pulls. Returns what it says next to the pointer. */
+  private drawGrab(world: SimWorld, hit: PickHit | null): string {
+    const { gizmos, grabbed, accent } = this;
+    if (!grabbed) {
+      if (hit?.dynamic && !this.stroke) this.highlight = hit.body;
+      return '';
+    }
+    this.highlight = grabbed.body;
+    const held = world.held ?? null, strain = held?.strain ?? 0;
+    const color = v3.lerp(accent, ALARM, Math.min(1, strain * strain * 1.2));
+    // The Lab draws its own lines, one in every variant.
+    if (!this.state.lab.value) gizmos.line(grabbed.local, grabbed.target, color, 4.2 - 2.4 * strain, { bodyA: grabbed.body });
+    gizmos.dot(grabbed.local, color, 8, grabbed.body);
+    gizmos.dot(grabbed.target, color, 11);
+    return held ? `${quantity(held.mass, 'kg')} \u00b7 ${quantity(held.force, 'N')}` : '';
+  }
+
+  private drawThrow(world: SimWorld, ray: Ray, hit: PickHit | null, stroke: Stroke | null): string {
+    const { gizmos } = this, power = stroke ? this.power(stroke.held) : 1;
+    const { from, velocity, target, radius } = this.launch(world, ray, hit, power);
+    const whole = v3.distance(from, target), speed = v3.length(velocity);
+    const path = flight(from, velocity, world.params, Math.min(400, Math.ceil((3 * whole) / speed / world.params.dt) + 2), (p) => v3.distance(from, p) >= whole);
+    const strong = stroke !== null;
+    // It fades in, because it begins right in front of the eye.
+    const dots = evenly(path, 2 * DASHES);
+    for (let i = 1; i < dots.length; i += 2) gizmos.line(dots[i - 1]!, dots[i]!, RED, strong ? 3 : 2, { alpha: (strong ? 0.95 : 0.7) * Math.min(1, i / DASHES) });
+    if (hit) gizmos.ring(target, this.slide(hit, ray).normal, Math.max(radius, 0.008 * this.camera.focusDistance), RED, strong ? 2.4 : 1.6, { alpha: strong ? 0.95 : 0.7 });
+    return strong ? `${speed.toFixed(0)} m/s` : '';
+  }
+
+  private drawLink(hit: PickHit | null, stroke: Stroke | null, ray: Ray): string {
+    const { gizmos, accent } = this, start = stroke?.start ?? null;
+    if (!start) {
+      if (!hit) return '';
+      if (hit.dynamic) this.highlight = hit.body;
+      gizmos.dot(hit.local, accent, 9, hit.body, 0.9);
+      return '';
+    }
+    // On a body the end holds on to it and the line is drawn through. In the air it is dashed.
+    const caught = hit !== null && hit.body !== start.body, end = hit ?? this.inAir(start, ray);
+    const at = caught ? this.slide(hit, ray).point : end.point;
+    if (caught && hit.dynamic) this.highlight = hit.body;
+    gizmos.line(start.local, at, accent, 3, { bodyA: start.body, dash: caught ? 0 : 3 });
+    gizmos.dot(start.local, accent, 10, start.body);
+    gizmos.dot(at, accent, caught ? 12 : 8);
+    return `${v3.distance(start.point, at).toFixed(2)} m`;
+  }
+
+  private drawCut(stroke: Stroke): void {
+    const { a, b } = this.edge(stroke), { accent } = this;
+    this.gizmos.line(a, b, accent, 2.4);
+    for (const end of [a, b]) this.gizmos.dot(end, accent, 6);
+    const blade = this.bladeOf(stroke);
+    this.blade = blade && { ...blade, color: accent };
+  }
+
+  /** A few words next to the pointer. */
+  private label(text: string): void {
+    const at = this.stroke, { tag } = this.state, before = tag.peek();
+    if (!text || !at) {
+      if (before) tag.value = null;
+    } else if (before?.text !== text || before.x !== at.x || before.y !== at.y) tag.value = { x: at.x, y: at.y, text };
+  }
+}
+
+const near = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) <= SAME_PLACE;
+
+/** Two significant digits, and thousands as k: the hand is not a scale. */
+export function quantity(value: number, unit: string): string {
+  const [v, u] = unit === 'kg' && value >= 1000 ? [value / 1000, 't'] : unit === 'N' && value >= 1000 ? [value / 1000, 'kN'] : unit === 'kg' && value < 1 ? [value * 1000, 'g'] : [value, unit];
+  return `${v >= 100 ? (Number(v.toPrecision(2))).toLocaleString('en') : v >= 10 ? v.toFixed(0) : v.toFixed(1)}\u2009${u}`;
 }

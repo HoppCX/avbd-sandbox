@@ -24,7 +24,8 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/cpu/*` | f64 reference AVBD / VBD, plus XPBD and sequential-impulse baselines for the paper comparisons |
 | `src/gpu/{request,device,compile,kernel,shader,layout,buffers}.ts` | GPU plumbing |
 | `src/gpu/passes/*` + `src/gpu/wgsl/*` | One class per pipeline stage |
-| `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback |
+| `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback, returning to the past |
+| `src/gpu/{roster,history}.ts` | Who is in the world, as far as the CPU knows; the last seconds of it |
 | `src/render/*` | WebGPU renderer |
 | `src/lab/*` | Side-by-side reproductions of the paper's figures on CPU solvers |
 | `src/audio/*` | Sound: the synthesiser and what it is told of the world |
@@ -276,6 +277,34 @@ A tick has substeps x iterations x (colorLimit + 2) primal dispatches, so in sma
 every indirect dispatch with a dispatch of their own. Where the CPU knows that no more than 32 workgroups can be needed (`passes/dispatch.ts`: up
 to 2048 bodies, some 60 colliders for contacts), it sends them all and the surplus returns at once. Larger scenes use the counts found
 by the GPU. In the settled trebuchet (4 substeps of 10 iterations) this left 487 direct dispatches per tick of 146 direct and 445 indirect ones.
+
+## The past
+
+`src/gpu/history.ts` keeps the last seconds on the GPU: 30 s at most, or what 256 MB hold (96 MB where the adapter offers no buffer of 1 GB). Every tick leaves
+36 bytes per body (position f32, rotation 60 bits, velocities, load and error f16, and whether the body is dead) and one bit per joint and spring, broken or not.
+That is all it takes to show the tick again. It is grouped in *segments* of 8 to 32 ticks, as few as leave room for 30 s, each a buffer of its own that begins with what the solver needs besides: multipliers,
+stiffness and running means of joints (96 B), springs (16 B) and tetrahedra (4 B), and the contacts, reduced to what the narrowphase reads of a previous step (128 B a
+manifold). 800 bricks with 2,400 welds reach 30 s; 6,000 blocks with 36,000 manifolds about 10 s. Segments are allocated while the world runs and used in turn once the
+memory is full, and never before the device has confirmed them: a submit that touches an invalid buffer is dropped, the tick with it.
+
+Each tick also has a `Moment` on the CPU: its uniform, the solver parameters, a snapshot of the roster, and the *edits* since the tick before (spawns, cuts, blasts,
+velocities and motor speeds set by scripts) as functions that can be applied again.
+
+`SimWorld.past.show(t)` unpacks two ticks into `posesPrev` and `posesCurr`, and the latter into the live buffers too, so that picking works. Nothing is lost by it.
+The next step or edit makes the moment on show the present (`GpuWorld.goBack`):
+
+1. The solver's state at the start K of the segment comes back, with the bodies as they were then. The anchors of the old contacts are relative to x^t of the last substep, which
+   follows from v = (x - x^t) / h.
+2. The last ticks before the moment T, at most ten, run again. In scenes of up to about a thousand bodies that is all of them since K, so forces are what they were. Each begins with the recorded poses, velocities and broken links of the tick before, its own uniform and
+   its own edits. So nothing can drift; only forces, friction and stiffness are found again.
+3. The recorded bodies and broken links of T replace what came out, which differs from them by rounding and by the order of the contacts.
+
+Solver parameters are not part of the past: the world goes on from T with those that are set now. Broken links hold again, and their masses follow (`LinkMasses.forget`). Link
+slots freed by removals are not used again while the history reaches back to them, because half of a link's description exists only on the GPU. Worlds without
+`past`, the figures of the Lab, run forwards only. `tests/gpu/history.test.ts` compares runs resumed from the past with the original.
+
+`src/app/clock.ts` is what the visitor feels of it: glides between speeds, slow motion, winding back, the bar, undo (`Past.mark` before every stroke of a tool), and the
+replay that is filmed. `src/app/hint.ts` tells about it once, when a lot has just been broken. A scene script sees `SceneRuntime.tick` jump back.
 
 ## Broadphase tree
 

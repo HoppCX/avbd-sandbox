@@ -1,0 +1,30 @@
+/* Time: the axis of the past along the dock, and the words next to the pointer. */
+
+.time-bar { position: absolute; left: -1px; right: -1px; bottom: calc(100% - 3px); height: 18px; cursor: ew-resize; touch-action: none; outline: none; }
+.time-axis { position: absolute; left: 0; right: 0; bottom: 2px; height: 3px; transition: height 0.14s ease-out; clip-path: inset(0 0 0 calc((1 - var(--reach)) * 100%)); }
+/* A line with a tick per second, counted from the present. */
+.time-axis::before { content: ''; position: absolute; inset: auto 0 0; height: 1px; background: var(--ink-3); }
+.time-axis::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(to left, var(--ink-3) 0 1px, transparent 1px calc(100% / var(--seconds))); }
+.time-thumb { position: absolute; bottom: 1px; right: calc(var(--ahead) * 100%); width: 3px; height: 5px; margin-right: -1px; background: var(--accent); transition: height 0.14s ease-out; }
+.time-label { position: absolute; bottom: calc(100% + 3px); left: 50%; translate: -50% 0; padding: 0 6px; background: var(--slip); border: 1px solid var(--rule); color: var(--ink); font: 400 var(--t-body) / 1.35 var(--serif); white-space: nowrap; }
+.time-bar:hover .time-axis, .time-bar.is-away .time-axis, .time-bar:focus-visible .time-axis { height: 9px; }
+.time-bar:hover .time-thumb, .time-bar.is-away .time-thumb, .time-bar:focus-visible .time-thumb { height: 14px; }
+.time-bar:focus-visible .time-axis { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* The options of a tool and messages start above the axis. */
+@media (pointer: coarse) {
+  .time-bar { height: 28px; }
+  .time-axis { height: 7px; }
+  .time-thumb { height: 12px; }
+}
+
+.rewind { display: contents; }
+.rewind .icon-button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rewind .icon-button:active { color: var(--accent); }
+.speed.is-slow { color: var(--accent); }
+
+.tag { position: absolute; left: 18px; top: 14px; pointer-events: none; padding: 0 6px; background: color-mix(in srgb, var(--slip) 82%, transparent); color: var(--ink); font: 400 var(--t-body) / 1.4 var(--serif); white-space: nowrap; }
+.plate > .tag { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .time-axis, .time-thumb { transition: none; }
+}

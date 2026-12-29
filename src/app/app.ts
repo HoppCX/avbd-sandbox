@@ -22,13 +22,15 @@ import { Director } from './director.ts';
 import { trim } from './framing.ts';
 import { Governor } from './governor.ts';
 import { changed, decodeHash, encodeHash, snap } from './hash.ts';
+import { Clock } from './clock.ts';
+import { RewindHint, browserStore, hintText } from './hint.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
 import { Recorder, fileName, handOver } from './recorder.ts';
 import { Sketch } from './sketch.ts';
-import { effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel } from './state.ts';
-import { Tools } from './tools.ts';
+import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
+import { Tools, fitted } from './tools.ts';
 
 /** Seconds between updates of the readouts. */
 const READOUT_PERIOD = 0.125;
@@ -40,6 +42,8 @@ const RELAPSE = 20_000;
 const RETRIES = [500, 1500, 4000];
 /** Phones take the graphics card away from pages in the background, and tell them up to this long (ms) after they are back. */
 const AFTER_RETURN = 5000;
+/** Seconds of the past in a replay. */
+const REPLAY = 10;
 /** Beyond two device pixels per CSS pixel the cost quadruples and nobody sees the difference. */
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
@@ -54,6 +58,8 @@ const LONGEST_REVEAL = 3000;
 const HOVER = 90;
 /** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
 const PATIENCE = 400;
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /** What it takes to build a scene again. */
 interface Request {
@@ -71,6 +77,7 @@ export class App {
   readonly governor = new Governor();
   readonly sound = new Sound();
   readonly loop: Loop;
+  readonly clock: Clock;
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
   world: SimWorld | null = null;
@@ -97,6 +104,7 @@ export class App {
   private engine: typeof import('./engine.ts') | null = null;
   private renderer: Renderer | null = null;
   private readonly recorder = new Recorder();
+  private readonly rewindHint = new RewindHint(browserStore());
   private request: Request | null = null;
   /** Bumped by every load; whoever finds it changed after an await has been overtaken. */
   private loads = 0;
@@ -110,6 +118,8 @@ export class App {
   /** Seconds for which contacts have been dropped. */
   private overflowAge = 0;
   private seenTick = 0;
+  /** Tick of the latest sample in the plots. */
+  private plotted = 0;
   private frameTime = 1 / 60;
   /** Last known position of the body the camera travels with. */
   private companion: Vec3 | null = null;
@@ -122,6 +132,8 @@ export class App {
   private devicePixels: { width: number; height: number } | null = null;
   /** Device pixels per CSS pixel when the canvas got its size. */
   private density = 0;
+  /** Tool options as they were last fitted to a scene. */
+  private fittedTools: Readonly<ToolOptions> = DEFAULT_TOOL_OPTIONS;
   private labInsets: Partial<Insets> = {};
   /** Where the panels were when a figure was last fitted between them. */
   private labPanels = '';
@@ -129,12 +141,13 @@ export class App {
   private hint = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
-    this.tools = new Tools(state, this.camera, () => this.world);
+    this.clock = new Clock(state, { world: () => this.world, returned: (tick, phase) => this.returned(tick, phase) }, () => reducedMotion.matches);
+    this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle());
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
     this.actions = this.makeActions();
     this.loop = new Loop({
       tickLength: () => state.params.value.dt,
-      rate: () => (state.playing.value && this.running ? Math.min(state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0),
+      rate: (dt) => this.clock.advance(dt, this.wantedPace, this.loop.phase),
       tick: () => this.tick(),
       draw: (alpha, dt) => this.draw(alpha, dt),
       idle: () => this.idle(),
@@ -202,7 +215,7 @@ export class App {
   }
 
   /** True when the picture is up to date and nothing in it moves. */
-  get resting(): boolean { return this.still && !this.renderer?.missing; }
+  get resting(): boolean { return this.still && !this.renderer?.missing && !this.tools.waiting; }
 
   /** Drawing the same once more would change nothing, at least until another pipeline has been compiled. */
   private get still(): boolean { return this.repeats > Math.max(REPEATS, this.renderer?.settleFrames ?? 0); }
@@ -211,12 +224,25 @@ export class App {
   tick(): void {
     const { world } = this;
     if (!world) return;
+    this.clock.settle();
+    if (world.pending) return;
     const { dt } = world.params;
     this.tools.tick(dt);
     // Figures run their scripts next to their solvers.
     if (!this.lab) world.scene.update?.(this.runtime(world, dt));
     world.step();
     this.tickCount++;
+  }
+
+  /** Simulated seconds per real second by the controls. */
+  private get wantedPace(): number { return this.state.playing.value && this.running ? Math.min(this.state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0; }
+
+  /** The world goes on from an earlier moment. */
+  private returned(tick: number, phase: number): void {
+    this.tickCount = tick;
+    this.plotted = Math.min(this.plotted, tick);
+    if (this.world) this.state.history.truncate(tick * this.world.params.dt);
+    this.loop.rebase(phase);
   }
 
   /** Resolves when the GPU has finished everything submitted so far. */
@@ -443,9 +469,11 @@ export class App {
     this.watchImpacts();
     this.tickCount = 0;
     this.seenTick = 0;
+    this.plotted = 0;
     this.companion = null;
     // Whoever has asked for less motion keeps the view of the whole.
     this.director = world.scene.shots && !matchMedia('(prefers-reduced-motion: reduce)').matches ? new Director(world.scene) : null;
+    this.clock.reset();
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
     this.camera.setInsets(this.insets());
@@ -456,6 +484,10 @@ export class App {
       if (!sameScene) this.camera.frame(view);
       else if (!lab) this.camera.reframe(view);
       if (camera) this.camera.jump(camera);
+    }
+    if (!sameScene) {
+      const before = this.fittedTools;
+      state.toolOptions.value = this.fittedTools = fitted(state.toolOptions.value, before, world.scene.camera.distance);
     }
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, plate);
@@ -542,11 +574,12 @@ export class App {
   // -------------------------------------------------------------------------------------------------------------------- frame
 
   private ear(): Ear {
-    return { eye: this.camera.state().eye, right: this.camera.basis().right, focus: this.camera.focusDistance, rate: this.state.speed.value };
+    return { eye: this.camera.state().eye, right: this.camera.basis().right, focus: this.camera.focusDistance, rate: this.clock.pace > 0 ? this.clock.pace : this.state.speed.value };
   }
 
-  private draw(alpha: number, dt: number): boolean {
-    const { state, world, renderer } = this;
+  private draw(phase: number, dt: number): boolean {
+    const { state, world, renderer } = this, past = world?.past, at = past?.at ?? null;
+    const alpha = past && at !== null ? past.alpha : phase;
     // The window has moved to another screen, or the page was zoomed.
     if (window.devicePixelRatio !== this.density) this.resize();
     this.input.update(dt);
@@ -558,12 +591,13 @@ export class App {
     if (!renderer || !world) return false;
     this.report(dt);
     const view = effectiveView(state);
-    const { highlight, lines, spheres } = this.tools;
+    const { highlight, lines, spheres, blade, cursor } = this.tools;
+    if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
     const { quality } = this.governor;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, quality, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
-    this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
+    const picture = JSON.stringify([camera, alpha, at, this.lab?.lab.version, highlight, lines, spheres, blade, view, quality, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
+    this.repeats = picture === this.shown ? this.repeats + 1 : 0;
     this.shown = picture;
     if (this.still) {
       // With nothing else to do, some browsers take their time to hand over the answer to a pick. See loop.ts.
@@ -572,7 +606,7 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    const drawn = renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, still: this.repeats > 0, reveal: this.reveal });
+    const drawn = renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal });
     if (drawn) {
       this.fadeSketch();
       this.advanceReveal(dt);
@@ -609,7 +643,7 @@ export class App {
     if (!lab) return;
     state.labVersion.value = lab.lab.version;
     state.labAnchors.value = lab.lab.anchors(camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight });
-    for (const pull of lab.pulls) this.tools.lines.push({ a: pull.from, b: pull.to, color: this.tools.accent, width: 2 });
+    for (const pull of lab.pulls) this.tools.gizmos.line(pull.from, pull.to, this.tools.accent, 2);
     if (lab.failure && state.playing.value) {
       state.playing.value = false;
       state.notice.value = { text: lab.failure, tone: 'warning' };
@@ -620,9 +654,15 @@ export class App {
     const { state, world } = this;
     if (world?.takeImpacts && state.sound.value) this.sound.hear(world.takeImpacts(), this.ear(), world.params.dt);
     this.frameTime += (dt - this.frameTime) * 0.08;
+    const travelling = this.clock.travelling;
+    if (travelling || state.past.value?.ahead) state.past.value = this.clock.reach;
     if (world && world.stats.tick !== this.seenTick) {
+      // The plots keep what is ahead of a moment in the past until the world goes on from there.
+      if (!travelling && world.stats.tick > this.plotted) {
+        this.plotted = world.stats.tick;
+        state.history.push(this.plotted * world.params.dt, world.stats);
+      }
       this.seenTick = world.stats.tick;
-      state.history.push(this.seenTick * world.params.dt, world.stats);
       const { follow } = world.scene, followed = follow === undefined ? undefined : world.watched?.get(follow);
       if (followed) {
         if (this.companion) this.camera.carry(v3.sub(followed, this.companion));
@@ -635,11 +675,15 @@ export class App {
     if (before < OVERFLOW_PATIENCE && this.overflowAge >= OVERFLOW_PATIENCE) {
       state.notice.value = { text: 'More contacts than the graphics memory can hold. Some are ignored.', tone: 'warning' };
     }
+    if (world?.past && !travelling && !state.notice.value && this.rewindHint.due(world.stats.brokenJoints, dt)) {
+      state.notice.value = { text: hintText(matchMedia('(pointer: coarse)').matches), tone: 'info' };
+    }
     this.readoutAge += dt;
     if (this.readoutAge < READOUT_PERIOD) return;
     this.readoutAge = 0;
     this.reportSolver();
     if (world) state.stats.value = world.stats;
+    state.past.value = this.clock.reach;
     state.fps.value = 1 / Math.max(1e-3, this.frameTime);
     state.pixelsPerMetre.value = this.camera.pixelsPerMetre();
     state.strayed.value = this.camera.strayed;
@@ -684,6 +728,35 @@ export class App {
     const exact = this.devicePixels;
     if (exact && Math.abs(exact.width - width) < 2 && Math.abs(exact.height - height) < 2) ({ width, height } = exact);
     this.renderer?.resize(width, height);
+  }
+
+  private undo(): void {
+    const past = this.world?.past;
+    let mark = this.tools.takeBack();
+    while (mark && !past?.holds(mark)) mark = this.tools.takeBack();
+    if (!mark || !this.clock.undo(mark)) this.state.notice.value = { text: 'There is nothing to take back.', tone: 'info' };
+  }
+
+  /** Runs the last seconds once more, with the camera free to move, and films them. */
+  private saveReplay(say: (text: string, tone?: 'info' | 'warning') => void): void {
+    if (this.recorder.seconds !== null) return;
+    const started = this.clock.replay(REPLAY, () => this.recorder.stop());
+    if (!started) return say('Nothing has happened yet that could be filmed.');
+    if (this.film('replay', say)) return;
+    this.clock.settle();
+  }
+
+  /** Starts to record. Reports by itself what becomes of it. */
+  private film(kind: string, say: (text: string, tone?: 'info' | 'warning') => void): boolean {
+    const name = fileName([this.state.scene.value?.id ?? 'view', kind].filter(Boolean).join('-'), new Date());
+    const started = this.recorder.start(this.canvas, (video, extension) => {
+      this.state.recording.value = null;
+      if (!video) return say('The recording was too short to hold a picture.', 'warning');
+      void handOver(video, `${name}.${extension}`).then((asked) => { if (!asked) say('Video saved.'); });
+    });
+    if (started) this.state.recording.value = 0;
+    else say('This browser cannot record the canvas.', 'warning');
+    return started;
   }
 
   private async focusAt(x: number, y: number): Promise<void> {
@@ -741,13 +814,28 @@ export class App {
         state.playing.value = false;
         const { world } = this;
         this.finishReveal();
-        if (this.solvable) this.tick();
+        if (this.solvable) {
+          this.tick();
+          this.loop.rebase();
+        }
         else void world?.ready.then(() => { if (this.world === world) this.tick(); }, () => {});
       },
+      slowDown: (held) => {
+        state.slow.value = held;
+        this.clock.hold(held);
+      },
+      rewind: (held) => {
+        if (this.clock.rewind(held)) this.rewindHint.learnt();
+        else say(this.lab ? 'The figures of the Lab run forwards only. R starts one again.' : 'There is nothing to go back to yet.');
+      },
+      scrub: (ahead) => this.clock.drag(ahead),
+      stepBack: () => this.clock.back(),
+      undo: () => this.undo(),
+      saveReplay: () => this.saveReplay(say),
       reset: () => {
         if (this.lab) {
           this.lab.reset();
-          this.seenTick = 0;
+          this.plotted = 0;
           state.history.clear();
         } else if (this.request) void this.load(this.request);
       },
@@ -770,16 +858,10 @@ export class App {
       toggleRecording: () => {
         if (this.recorder.seconds !== null) {
           this.recorder.stop();
-          state.recording.value = null;
+          this.clock.finish();
           return;
         }
-        const name = fileName(state.scene.value?.id ?? 'view', new Date());
-        const started = this.recorder.start(this.canvas, (video, extension) => {
-          if (!video) return say('The recording was too short to hold a picture.', 'warning');
-          void handOver(video, `${name}.${extension}`).then((asked) => { if (!asked) say('Video saved.'); });
-        });
-        if (started) state.recording.value = 0;
-        else say('This browser cannot record the canvas.', 'warning');
+        this.film('', say);
       },
       drive: (x, y, action) => this.input.setPad(x, y, action),
       restart: () => location.reload(),

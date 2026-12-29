@@ -5,22 +5,32 @@
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var visibility: texture_2d<f32>;
 
-struct GizmoLine { a: vec3f, width: f32, b: vec3f, _p0: f32, color: vec3f, _p1: f32 }
+struct GizmoLine {
+  a: vec3f, width: f32,
+  b: vec3f, alpha: f32,
+  color: vec3f, dash: f32,
+  bodyA: u32, bodyB: u32, _p0: u32, _p1: u32,   // whose frame an end is in, NONE: the world
+}
 struct GizmoSphere { center: vec3f, radius: f32, color: vec3f, alpha: f32 }
 
 @group(1) @binding(0) var<storage, read> lines: array<GizmoLine>;
 @group(1) @binding(0) var<storage, read> spheres: array<GizmoSphere>;
 @group(1) @binding(0) var<storage, read> nodes: array<Aabb>;
 @group(1) @binding(0) var<storage, read> joints: array<Joint>;
+@group(1) @binding(0) var<storage, read> springs: array<Spring>;
 @group(1) @binding(0) var<storage, read> manifolds: array<Manifold>;
 @group(1) @binding(1) var<storage, read> posesPrev: array<Pose>;
 @group(1) @binding(2) var<storage, read> posesCurr: array<Pose>;
 @group(1) @binding(3) var<storage, read> bodies: array<Body>;
+struct Blade { a: vec3f, _p0: f32, b: vec3f, _p1: f32, c: vec3f, _p2: f32, color: vec3f, _p3: f32 }
+@group(2) @binding(0) var<uniform> blade: Blade;
 
 /// A clear blue: no pigment in the scenes comes close, so force arrows read on brick as well as on ink.
 const FORCE: vec4f = vec4f(0.07, 0.5, 0.72, 0.95);
 const LINE: u32 = 0u;
 const ARROW: u32 = 1u;
+/// Above this, the kind is the length of the dashes in widths, added to it.
+const DASHED: f32 = 2.0;
 
 struct Mark {
   @builtin(position) clip: vec4f,
@@ -33,7 +43,8 @@ struct Mark {
 fn nothing() -> Mark { return Mark(vec4f(0.0, 0.0, -1.0, 1.0), vec2f(0.0), 0.0, vec3f(0.0), vec4f(0.0)); }
 
 /// Widths are in pixels of a 1080-line canvas and grow with larger ones.
-fn mark(vid: u32, a0: vec3f, b0: vec3f, width0: f32, color: vec4f, kind: u32) -> Mark {
+fn mark(vid: u32, a0: vec3f, b0: vec3f, width0: f32, color: vec4f, kind: u32) -> Mark { return dashed(vid, a0, b0, width0, color, f32(kind)); }
+fn dashed(vid: u32, a0: vec3f, b0: vec3f, width0: f32, color: vec4f, kind: f32) -> Mark {
   var a = a0;
   var b = b0;
   let near = frame.eye.w * 1.01;
@@ -51,13 +62,13 @@ fn mark(vid: u32, a0: vec3f, b0: vec3f, width0: f32, color: vec4f, kind: u32) ->
   let span = pb - pa;
   let len = length(span);
   let dir = select(vec2f(1.0, 0.0), span / max(len, 1e-5), len > 1e-3);
-  let pad = width * select(0.5, 2.0, kind == ARROW) + 1.5;
+  let pad = width * select(0.5, 2.0, kind == f32(ARROW)) + 1.5;
   let corner = vec2f(f32(vid == 1u || vid == 2u || vid == 4u), select(-1.0, 1.0, vid == 2u || vid == 4u || vid == 5u));
   let x = mix(-pad, len + pad, corner.x);
   let y = corner.y * pad;
   let p = pa + dir * x + vec2f(-dir.y, dir.x) * y;
   let t = saturate(x / max(len, 1e-3));
-  return Mark(vec4f(p / toPx, 0.5, 1.0), vec2f(x, y), mix(1.0 / ca.w, 1.0 / cb.w, t), vec3f(len, width, f32(kind)), color);
+  return Mark(vec4f(p / toPx, 0.5, 1.0), vec2f(x, y), mix(1.0 / ca.w, 1.0 / cb.w, t), vec3f(len, width, kind), color);
 }
 
 @fragment fn markColor(m: Mark) -> @location(0) vec4f {
@@ -68,6 +79,10 @@ fn mark(vid: u32, a0: vec3f, b0: vec3f, width0: f32, color: vec4f, kind: u32) ->
   var d: f32;
   if (m.shape.z < 0.5) {
     d = length(vec2f(x - clamp(x, 0.0, len), y)) - r;
+  } else if (m.shape.z > DASHED) {
+    let dash = (m.shape.z - DASHED) * m.shape.y;
+    let along = x - 2.0 * dash * floor(clamp(x, 0.0, len) / (2.0 * dash));
+    d = length(vec2f(along - clamp(along, 0.0, dash), y)) - r;
   } else {
     let head = min(7.0 * r, 0.6 * len);
     let shaft = length(vec2f(x - clamp(x, 0.0, max(len - head, 0.0)), y)) - r;
@@ -82,7 +97,47 @@ fn mark(vid: u32, a0: vec3f, b0: vec3f, width0: f32, color: vec4f, kind: u32) ->
 
 @vertex fn gizmoLine(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> Mark {
   let l = lines[iid];
-  return mark(vid, l.a, l.b, l.width, vec4f(l.color, 1.0), LINE);
+  return dashed(vid, placed(l.a, l.bodyA), placed(l.b, l.bodyB), l.width, vec4f(l.color, l.alpha), select(0.0, DASHED + l.dash, l.dash > 0.0));
+}
+
+fn placed(p: vec3f, body: u32) -> vec3f {
+  if (body == NONE) { return p; }
+  let pose = blendPose(posesPrev[body], posesCurr[body], frame.alpha);
+  return pose.p.xyz + qrot(pose.q, p);
+}
+
+/// Where a segment goes through the blade, w = 1, or nowhere, w = 0. The same test as in gpu/wgsl/link_edit.wgsl.
+fn severed(p: vec3f, q: vec3f) -> vec4f {
+  let n = cross(blade.b - blade.a, blade.c - blade.a);
+  let hp = dot(n, p - blade.a);
+  let hq = dot(n, q - blade.a);
+  if (hp * hq > 0.0 || hp == hq) { return vec4f(0.0); }
+  let x = mix(p, q, hp / (hp - hq));
+  let u = dot(n, cross(blade.b - blade.a, x - blade.a));
+  let v = dot(n, cross(blade.c - blade.b, x - blade.b));
+  let w = dot(n, cross(blade.a - blade.c, x - blade.c));
+  return select(vec4f(0.0), vec4f(x, 1.0), min(u, min(v, w)) >= 0.0);
+}
+fn bladeMark(vid: u32, at: vec4f, width: f32) -> Mark {
+  if (at.w == 0.0) { return nothing(); }
+  return mark(vid, at.xyz, at.xyz, width, vec4f(blade.color, 1.0), LINE);
+}
+fn free(body: u32) -> bool { return (bodies[body].flags & (BF_DYNAMIC | BF_DEAD)) == BF_DYNAMIC; }
+
+@vertex fn severedJoint(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> Mark {
+  let j = joints[iid];
+  if ((j.flags & JF_BROKEN) != 0u) { return nothing(); }
+  let middle = placed(j.rA, j.bodyA);
+  let first = severed(placed(vec3f(0.0), j.bodyA), middle);
+  if (free(j.bodyA) && first.w > 0.0) { return bladeMark(vid, first, 8.0); }
+  if (!free(j.bodyB)) { return nothing(); }
+  return bladeMark(vid, severed(middle, placed(vec3f(0.0), j.bodyB)), 8.0);
+}
+
+@vertex fn severedSpring(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> Mark {
+  let s = springs[iid];
+  if ((s.flags & SF_BROKEN) != 0u) { return nothing(); }
+  return bladeMark(vid, severed(placed(s.rA, s.bodyA), placed(s.rB, s.bodyB)), 5.0);
 }
 
 @vertex fn bvhEdge(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> Mark {

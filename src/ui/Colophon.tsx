@@ -47,6 +47,7 @@ export function CaptureButtons(): JSX.Element {
       <IconButton icon={seconds === null ? 'record' : 'stop'} label={seconds === null ? 'Record video' : 'Stop recording'} pressed={seconds !== null} class={seconds === null ? '' : 'is-recording'} onClick={() => actions.toggleRecording()}>
         {seconds !== null && <span class="clock">{formatClock(seconds)}</span>}
       </IconButton>
+      {seconds === null && <IconButton icon="replay" label="Film the last ten seconds" disabled={state.past.value === null} onClick={() => actions.saveReplay()} />}
       {shots.value > 0 && <CropMarks key={shots.value} />}
     </div>
   );

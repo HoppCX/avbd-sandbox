@@ -1,6 +1,16 @@
 // Pictures and videos of the canvas, handed to the browser as downloads.
 
+/** H.264 plays everywhere. Its encoders take even sizes only, up to about 4K. */
+const MP4 = 'video/mp4;codecs=avc1.640033';
 const FORMATS = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+/** Bits per pixel and second: enough for flat paper with fine lines on it, and bounds for tiny and huge windows. */
+const BITS_PER_PIXEL = 8;
+const BITS: readonly [number, number] = [8e6, 40e6];
+
+export function formatFor(width: number, height: number, supported: (format: string) => boolean): string | undefined {
+  const plain = width % 2 === 0 && height % 2 === 0 && Math.max(width, height) <= 4096;
+  return (plain ? [MP4, ...FORMATS] : FORMATS).find(supported);
+}
 
 export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
@@ -62,12 +72,12 @@ export class Recorder {
   /** Returns false when the browser cannot record a canvas. `done` receives the finished video, or null if it has no pictures, and its file extension. */
   start(canvas: HTMLCanvasElement, done: (video: Blob | null, extension: string) => void): boolean {
     if (this.recorder) return true;
-    const mimeType = typeof MediaRecorder === 'undefined' ? undefined : FORMATS.find((f) => MediaRecorder.isTypeSupported(f));
+    const mimeType = typeof MediaRecorder === 'undefined' ? undefined : formatFor(canvas.width, canvas.height, (f) => MediaRecorder.isTypeSupported(f));
     if (!mimeType) return false;
     let stream: MediaStream, recorder: MediaRecorder;
     try {
       stream = canvas.captureStream(60);
-      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 16_000_000 });
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.min(BITS[1], Math.max(BITS[0], canvas.width * canvas.height * BITS_PER_PIXEL)) });
     } catch {
       return false; // not every browser can film a canvas that WebGPU draws on
     }
@@ -77,6 +87,8 @@ export class Recorder {
       stream.getTracks().forEach((t) => t.stop());
       done(chunks.length > 0 ? new Blob(chunks, { type: mimeType }) : null, mimeType.startsWith('video/mp4') ? 'mp4' : 'webm');
     };
+    // An encoder may give up, for example when the window has been resized. What there is by then is still a film.
+    recorder.onerror = () => this.stop();
     recorder.start(1000);
     this.recorder = recorder;
     this.startedAt = performance.now();
@@ -85,8 +97,9 @@ export class Recorder {
   }
 
   stop(): void {
-    this.recorder?.stop();
+    const { recorder } = this;
     this.recorder = null;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
     void this.lock?.release();
     this.lock = null;
   }

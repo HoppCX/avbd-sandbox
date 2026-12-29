@@ -192,6 +192,16 @@ export class StatsHistory {
     this.version.value = this.version.peek() + 1;
   }
 
+  /** Forgets everything after this time: the world has gone back. */
+  truncate(time: number): void {
+    const before = this.size;
+    while (this.size > 0 && this.time[(this.head - 1 + this.capacity) % this.capacity]! > time) {
+      this.head = (this.head - 1 + this.capacity) % this.capacity;
+      this.size--;
+    }
+    if (this.size !== before) this.version.value = this.version.peek() + 1;
+  }
+
   clear(): void {
     this.head = 0;
     this.size = 0;
@@ -256,6 +266,10 @@ export interface AppState {
   speed: Signal<Speed>;
   /** The visitor wants to hear the world. Remembered between visits. */
   sound: Signal<boolean>;
+  /** Seconds that the world can go back from the moment on the screen, and forward again. `ahead` is 0 in the present. Null without a past. */
+  past: Signal<Readonly<{ behind: number; ahead: number }> | null>;
+  /** Slow motion is being held. */
+  slow: Signal<boolean>;
   /** Seconds recorded so far, or null when not recording. */
   recording: Signal<number | null>;
 
@@ -266,6 +280,8 @@ export interface AppState {
 
   /** CSS pixels per metre at the camera target, for the scale bar; 0 hides it. */
   pixelsPerMetre: Signal<number>;
+  /** What the tool has to say about the stroke under way, "12 kg · 85 N", and where the pointer is, in CSS pixels on the canvas. */
+  tag: Signal<Readonly<{ x: number; y: number; text: string }> | null>;
   /** The view is not the scene's opening one any more. */
   strayed: Signal<boolean>;
   /** Where the Enter key applies the tool, in CSS pixels on the canvas, while the canvas has the focus of the keyboard. */
@@ -309,6 +325,19 @@ export interface AppActions {
   reset(): void;
   setSpeed(speed: Speed): void;
   setSound(on: boolean): void;
+
+  /** Slow motion, and running backwards, for as long as they are held. */
+  slowDown(held: boolean): void;
+  rewind(held: boolean): void;
+  /** Shows the world as it was this many seconds before the latest moment. Null lets go: a running world goes on from there. */
+  scrub(ahead: number | null): void;
+  /** One tick back, then pause. */
+  stepBack(): void;
+  /** Takes back the last thing that a tool did. */
+  undo(): void;
+  /** Saves a video of the last seconds, which run once more while it is taken. */
+  saveReplay(): void;
+
   resetCamera(): void;
 
   /** Copies a link that restores the scene, options, parameters and camera, and reports through `notice`. */
@@ -349,11 +378,14 @@ export function createState(theme: ViewSettings['theme'] = 'day'): AppState {
     playing: signal(true),
     speed: signal<Speed>(1),
     sound: signal(false),
+    past: signal<Readonly<{ behind: number; ahead: number }> | null>(null),
+    slow: signal(false),
     recording: signal<number | null>(null),
     stats: signal<Readonly<SimStats>>(EMPTY_STATS),
     fps: signal(0),
     history: new StatsHistory(),
     pixelsPerMetre: signal(0),
+    tag: signal<Readonly<{ x: number; y: number; text: string }> | null>(null),
     strayed: signal(false),
     aim: signal<Readonly<{ x: number; y: number }> | null>(null),
     lab: signal<LabModel | null>(null),

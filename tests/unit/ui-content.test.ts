@@ -13,7 +13,7 @@ import { loadNeighbour, matchShortcut, SHORTCUTS, type KeyPress } from '../../sr
 
 const actionStub = (): AppActions => ({
   loadScene: vi.fn(), prepareScene: vi.fn(), setOption: vi.fn(), setParam: vi.fn(), resetParams: vi.fn(), setView: vi.fn(), setTool: vi.fn(), setToolOptions: vi.fn(),
-  togglePlay: vi.fn(), step: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
+  togglePlay: vi.fn(), step: vi.fn(), slowDown: vi.fn(), rewind: vi.fn(), scrub: vi.fn(), stepBack: vi.fn(), undo: vi.fn(), saveReplay: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
   toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(),
 });
 
@@ -59,7 +59,7 @@ describe('parameters', () => {
 describe('shortcuts', () => {
   const press = (key: string, more: Partial<KeyPress> = {}): KeyPress => ({ key, ctrlKey: false, metaKey: false, altKey: false, ...more });
   it('never share a key', () => {
-    const keys = SHORTCUTS.flatMap((s) => s.match);
+    const keys = SHORTCUTS.flatMap((s) => s.match.map((key) => `${s.ctrl ? 'ctrl ' : ''}${key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
   it('ignore case, typing, browser commands, and the space bar on a focused button', () => {

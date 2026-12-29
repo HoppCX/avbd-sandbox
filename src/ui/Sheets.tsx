@@ -11,13 +11,15 @@ const POINTER: readonly [string, string][] = [
   ['Right button', 'Turn the camera; so does the left button on empty space'],
   ['Middle button, or Shift and right', 'Move the camera'],
   ['Wheel', 'Move closer or further away; pushes or pulls a body you hold'],
+  ['Right button or Shift while holding', 'Turn the body you hold'],
+  ['Bar above the tools', 'Drag it to see the past; let go to live it again'],
   ['Double click, or F', 'Look at the spot under the cursor'],
   ['Arrow keys', 'Fly; so do W A S D Q E with the right button held'],
-  ['Tab, then Enter', 'Use the tool in the middle of the view; fly to drag'],
+  ['Tab, then Enter', 'Use the tool in the middle of the view; fly to drag, Page Up and Down to push and pull'],
 ];
 const TOUCH: readonly [string, string][] = [
   ['One finger', 'Uses the current tool; turns the view where the tool has nothing to work on'],
-  ['Two fingers', 'Move the view and zoom, with any tool'],
+  ['Two fingers', 'Move the view and zoom, with any tool; push, pull and turn a body you hold'],
   ['Double tap', 'Looks at the spot under the finger'],
   ['Tap a tool twice', 'Opens its options'],
   ['Pull a sheet by its short line', 'Makes it higher, lower, or puts it away'],

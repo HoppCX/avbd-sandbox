@@ -3,6 +3,7 @@ import './styles/tokens.css';
 import './styles/controls.css';
 import './styles/layout.css';
 import './styles/panels.css';
+import './styles/time.css';
 import './styles/pages.css';
 import './styles/touch.css';
 import './styles/small.css';
@@ -21,6 +22,7 @@ import { LabLabels } from './Lab.tsx';
 import { Masthead } from './Masthead.tsx';
 import { coarsePointer, narrow } from './media.ts';
 import { installShortcuts } from './shortcuts.ts';
+import { Tag } from './TimeBar.tsx';
 import { TOOLS, Transport } from './Transport.tsx';
 import { endWelcome, isFirstVisit, Welcome } from './Welcome.tsx';
 
@@ -54,6 +56,7 @@ export function App(): JSX.Element {
           </>
         )}
         <Aim />
+        <Tag />
       </div>
       <NoticeLine />
       {overlay === 'plates' && <PlateIndex />}
@@ -62,6 +65,9 @@ export function App(): JSX.Element {
     </>
   );
 }
+
+/** Milliseconds per letter for those who read slowly. */
+const READING = 80;
 
 function NoticeLine(): JSX.Element {
   const notice = useUi().state.notice.value;
@@ -97,7 +103,7 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
     effect(() => {
       const notice = state.notice.value;
       if (!notice) return;
-      const timer = setTimeout(() => void (state.notice.value = null), notice.tone === 'warning' ? 8000 : 4000);
+      const timer = setTimeout(() => void (state.notice.value = null), Math.max(notice.tone === 'warning' ? 8000 : 4000, notice.text.length * READING));
       return () => clearTimeout(timer);
     }),
 

@@ -52,7 +52,20 @@ export interface Quality {
 export const FULL_QUALITY: Readonly<Quality> = { scale: 1, shadows: 1, occlusion: 1, particles: 1 };
 
 /** Things the app wants drawn on top of the scene: tool feedback, link previews, blast radius. */
-export interface GizmoLine { a: Vec3; b: Vec3; color: Vec3; width: number }
+export interface GizmoLine {
+  a: Vec3;
+  b: Vec3;
+  color: Vec3;
+  /** Pixels. A line without length is a disc. */
+  width: number;
+  /** 1 if absent. */
+  alpha?: number | undefined;
+  /** Drawn in dashes with gaps as long, of this many widths. */
+  dash?: number;
+  /** The end is given in the frame of this body and moves with it as it is drawn. */
+  bodyA?: number | undefined;
+  bodyB?: number | undefined;
+}
 export interface GizmoSphere { center: Vec3; radius: number; color: Vec3; alpha: number }
 
 export interface FrameInput {
@@ -72,4 +85,6 @@ export interface FrameInput {
   highlight: number;
   lines: readonly GizmoLine[];
   spheres: readonly GizmoSphere[];
+  /** Triangle of a cut that is about to be made: every joint and spring it goes through gets a mark. */
+  blade?: { a: Vec3; b: Vec3; c: Vec3; color: Vec3 } | null;
 }

@@ -21,7 +21,7 @@ const page = () => {
   for (const name of ['HTMLTextAreaElement', 'HTMLSelectElement']) vi.stubGlobal(name, class {});
   const canvas = new FakeElement(), state = createState(), camera = new OrbitCamera(), focusAt = vi.fn();
   camera.resize(1000, 700);
-  const tools = { begin: vi.fn(async () => true), move: vi.fn(), end: vi.fn(), cancel: vi.fn(), point: vi.fn(), reel: vi.fn(), holding: false };
+  const tools = { begin: vi.fn(async () => true), move: vi.fn(), end: vi.fn(), cancel: vi.fn(), point: vi.fn(), reel: vi.fn(), turn: vi.fn(), holding: false };
   const input = new Input(canvas as unknown as HTMLCanvasElement, state, camera, tools as unknown as Tools, focusAt);
   const finger = (type: 'down' | 'move' | 'up', pointerId: number, offsetX: number, offsetY: number): void => {
     canvas.dispatchEvent(Object.assign(new Event(`pointer${type}`), { pointerId, pointerType: 'touch', button: 0, offsetX, offsetY }));
@@ -140,7 +140,60 @@ describe('fingers', () => {
   });
 });
 
+describe('a held body', () => {
+  const mouse = (canvas: EventTarget, type: string, offsetX: number, offsetY: number, buttons: number): void => {
+    canvas.dispatchEvent(Object.assign(new Event(`pointer${type}`), { pointerId: 1, pointerType: 'mouse', button: 0, buttons, offsetX, offsetY }));
+  };
+
+  it('is turned by the other button without being moved', async () => {
+    const { tools, canvas } = page();
+    mouse(canvas, 'down', 400, 300, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    tools.holding = true;
+    mouse(canvas, 'move', 420, 300, 1);
+    expect(tools.move).toHaveBeenLastCalledWith(420, 300);
+    mouse(canvas, 'move', 450, 310, 3);
+    expect(tools.turn).toHaveBeenLastCalledWith(30, 10);
+    expect(tools.move).toHaveBeenCalledTimes(1);
+    mouse(canvas, 'move', 451, 310, 1);
+    expect(tools.move).toHaveBeenLastCalledWith(421, 300);
+  });
+
+  it('is turned and moved away by a second finger, and stays in the hand when either lets go', async () => {
+    const { tools, finger, camera } = page();
+    finger('down', 1, 400, 300);
+    await vi.advanceTimersByTimeAsync(0);
+    tools.holding = true;
+    const before = camera.describe();
+    finger('down', 2, 500, 300);
+    expect(tools.cancel).not.toHaveBeenCalled();
+    finger('move', 2, 400, 400);
+    expect(tools.turn.mock.lastCall![2]).toBeCloseTo(Math.PI / 2);
+    finger('move', 2, 400, 500);
+    expect(tools.reel.mock.lastCall![0]).toBeCloseTo(0.5);
+    expect(camera.describe()).toEqual(before);
+    finger('up', 1, 400, 300);
+    expect(tools.end).not.toHaveBeenCalled();
+    finger('move', 2, 410, 500);
+    expect(tools.move).toHaveBeenLastCalledWith(410, 300);
+    finger('up', 2, 410, 500);
+    expect(tools.end).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('keys', () => {
+  it('call a stroke off', async () => {
+    const { tools, finger, key } = page();
+    finger('down', 1, 400, 300);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(key('Escape')).toBe(false);
+    expect(tools.cancel).toHaveBeenCalledTimes(1);
+    finger('up', 1, 400, 300);
+    expect(tools.end).not.toHaveBeenCalled();
+    expect(key('Escape')).toBe(true);
+  });
+
+
   it('fly the camera, but not while a control has the focus', () => {
     const { input, camera, key } = page();
     const start = camera.describe().target;

@@ -39,6 +39,12 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
       state.playing.value = false;
       tick();
     },
+    slowDown: (held) => void (state.slow.value = held),
+    rewind: (held) => void (state.past.value = held ? { behind: 5, ahead: 3 } : { behind: 8, ahead: 0 }),
+    scrub: (ahead) => void (state.past.value = { behind: 8 - (ahead ?? 0), ahead: ahead ?? 0 }),
+    stepBack: () => undefined,
+    undo: () => say('There is nothing to take back.'),
+    saveReplay: () => say('Video saved.'),
     reset: () => load(state.scene.value?.id ?? ''),
     setSound: (on) => void (state.sound.value = on),
     resetCamera: () => say('The camera is back where it started.'),

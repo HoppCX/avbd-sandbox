@@ -25,10 +25,12 @@ export function installDebugHandle(app: App): void {
       // Pictures of the ticks in between would take most of the time.
       app.loop.stop();
       for (let i = 1; i <= ticks; i++) {
+        while (app.world?.pending) await new Promise((r) => setTimeout(r, 5));
         app.tick();
         if (i % 4 === 0) await app.idle();
       }
       await app.idle();
+      app.loop.rebase();
       app.loop.start();
     },
     async ready() {

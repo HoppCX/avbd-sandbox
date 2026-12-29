@@ -87,9 +87,25 @@ async function walkThrough(open) {
     assert.ok((await height()) > before + 0.2, 'the body did not follow the mouse');
     await page.mouse.up();
   });
+  await step('time runs backwards and goes on from there', async () => {
+    const past = () => world(() => { const { first, last, at } = window.__avbd.app.world.past; return { first, last, at }; });
+    const before = await past();
+    assert.equal(before.first, 0);
+    await page.evaluate(() => window.__avbd.actions.scrub(0.5));
+    await page.waitForFunction((t) => window.__avbd.app.world.past.at === t, before.last - 30, { timeout: 60_000 });
+    await page.evaluate(() => window.__avbd.actions.scrub(null));
+    await settled(page);
+    assert.equal((await past()).last, before.last, 'a paused world forgot what is ahead');
+    await press('.');
+    assert.deepEqual(await past(), { first: 0, last: before.last - 28, at: null });
+  });
   await step('spawn, throw, link and remove', async () => {
     const { live } = await stats(page);
     await press('s');
+    await page.mouse.click(width * 0.3, height * 0.72);
+    await page.waitForFunction((n) => window.__avbd.app.world.bodyCount > n, live, { timeout: 60_000 });
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction((n) => window.__avbd.app.world.bodyCount === n, live, { timeout: 60_000 });
     await page.mouse.click(width * 0.3, height * 0.72);
     await page.waitForFunction((n) => window.__avbd.app.world.bodyCount > n, live, { timeout: 60_000 });
     await press('t');
@@ -181,7 +197,7 @@ async function walkThrough(open) {
       window.__avbd.actions.toggleRecording();
       window.__avbd.state.playing.value = false;
     });
-    assert.match(film.name, /\.webm$/);
+    assert.match(film.name, /\.(webm|mp4)$/);
     assert.ok(film.bytes > 10_000, `a film of ${film.bytes} bytes`);
   });
   await step('a figure of the lab runs', async () => {

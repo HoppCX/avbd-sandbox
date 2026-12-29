@@ -6,6 +6,7 @@ import { Choices, IconButton, NumberField, Slider, type Choice } from './control
 import type { IconName } from './icons.tsx';
 import { coarsePointer, narrow } from './media.ts';
 import { SheetGrip, useSheet } from './sheet.tsx';
+import { RewindButton, TimeBar } from './TimeBar.tsx';
 import { linearScale, logScale, type Scale } from './scales.ts';
 
 interface ToolInfo {
@@ -17,11 +18,11 @@ interface ToolInfo {
 }
 
 export const TOOLS: readonly ToolInfo[] = [
-  { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly.' },
-  { id: 'throw', name: 'Throw', shortcut: 'T', use: 'Click to launch a ball from the camera towards the pointer.' },
+  { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly. The wheel brings it closer, the right button turns it.' },
+  { id: 'throw', name: 'Throw', shortcut: 'T', use: 'Click to throw a ball at what is under the pointer. Hold to throw it harder.' },
   { id: 'spawn', name: 'Spawn', shortcut: 'S', use: 'Click a surface to set a body on it. Hold to pour.' },
   { id: 'blast', name: 'Blast', shortcut: 'B', use: 'Click to push, pull or stir everything inside the radius.' },
-  { id: 'cut', name: 'Cut', shortcut: 'X', use: 'Drag across cloth, ropes, springs and joints to sever them.' },
+  { id: 'cut', name: 'Cut', shortcut: 'X', use: 'Draw a line across cloth, ropes, springs and joints. Everything marked comes apart when you let go.' },
   { id: 'link', name: 'Link', shortcut: 'L', use: 'Drag from one body to another, or to empty space to pin it there.' },
   { id: 'remove', name: 'Remove', shortcut: 'Del', use: 'Click a body to take it out of the scene.' },
 ];
@@ -59,7 +60,9 @@ export function Transport(): JSX.Element {
 
   return (
     <div class="transport slip" ref={dock}>
+      <TimeBar />
       <div class="transport-time" role="group" aria-label="Time">
+        <RewindButton />
         <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} shortcut={state.sceneKeys.value.includes(' ') ? 'K' : 'Space'} class="is-primary" onClick={() => actions.togglePlay()} />
         <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />
         <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
@@ -104,10 +107,10 @@ function PanelButtons(): JSX.Element {
 /** A native select: five rarely changed values, and it works everywhere. The label over it shows the fraction. */
 function SpeedControl(): JSX.Element {
   const { state, actions } = useUi();
-  const speed = state.speed.value;
+  const speed = state.speed.value, slow = state.slow.value;
   return (
-    <label class="speed icon-button tip-above">
-      <SpeedLabel speed={speed} />
+    <label class={`speed icon-button tip-above${slow ? ' is-slow' : ''}`}>
+      {slow ? <span>slow</span> : <SpeedLabel speed={speed} />}
       <select
         aria-label="Speed" value={String(speed)}
         onChange={(e) => {

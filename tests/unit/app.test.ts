@@ -4,7 +4,7 @@ import { sceneInsets, type Rect } from '../../src/app/clearance.ts';
 import { changed, decodeHash, encodeHash, LIMITS, snap } from '../../src/app/hash.ts';
 import { legendFor } from '../../src/app/legend.ts';
 import { advance, Loop } from '../../src/app/loop.ts';
-import { fileName } from '../../src/app/recorder.ts';
+import { fileName, formatFor } from '../../src/app/recorder.ts';
 import * as v3 from '../../src/math/vec.ts';
 import type { CameraDesc } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
@@ -78,6 +78,10 @@ describe('the clock', () => {
   it('slows down rather than fall behind', () => {
     expect(run(0.5, 5).every((n) => n === 2)).toBe(true);
     expect(advance(0, 0.5, 1, 1 / 60).debt).toBe(0);
+  });
+
+  it('does not run while time stands still, however much of the last tick is on show', () => {
+    expect(advance(1 / 60, 1 / 60, 0, 1 / 60)).toEqual({ ticks: 0, debt: 1 / 60, lost: 0 });
   });
 
   it('follows the speed setting', () => {
@@ -324,4 +328,12 @@ it('explains the colours', () => {
 
 it('names files after the scene and the time', () => {
   expect(fileName('wall', new Date(2025, 0, 5, 9, 3, 7))).toBe('avbd-wall-20250105-090307');
+});
+
+it('films in the format that plays in most places, if the picture has a size for it', () => {
+  const all = (): boolean => true;
+  expect(formatFor(1920, 1080, all)).toMatch(/^video\/mp4/);
+  expect(formatFor(1921, 1080, all)).toMatch(/^video\/webm/);
+  expect(formatFor(1920, 1080, (f) => f.startsWith('video/webm'))).toMatch(/vp9/);
+  expect(formatFor(1920, 1080, () => false)).toBeUndefined();
 });
