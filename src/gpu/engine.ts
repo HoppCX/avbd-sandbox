@@ -163,6 +163,7 @@ export class Engine {
     const enc = this.device.createCommandEncoder({ label: 'adopt' });
     const copy = (a: GPUBuffer, b: GPUBuffer): void => enc.copyBufferToBuffer(a, 0, b, 0, Math.min(a.size, b.size));
     const old = from.buffers, now = this.buffers;
+    Object.assign(now.holds, old.holds);
     for (const key of ['poses', 'velocities', 'bodies', 'colliders', 'joints', 'springs', 'tets', 'colors', 'counters'] as const) copy(old[key], now[key]);
     copy(old.manifolds[from.slot], now.manifolds[from.slot]);
     copy(from.solver.bodyInfo, this.solver.bodyInfo);

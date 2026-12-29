@@ -1,4 +1,4 @@
-import type { JointDesc, SceneDesc, SolverParams, SpringDesc } from '../scene/types.ts';
+import type { JointDesc, SceneDesc, Shape, SolverParams, SpringDesc } from '../scene/types.ts';
 import {
   AABB_WORDS, BODY_WORDS, BF, BODY, CNT, COLLIDER, COLLIDER_WORDS, IA, JOINT_WORDS, MANIFOLD_WORDS, NONE, PARAMS, PARAMS_WORDS,
   POSE_WORDS, SPRING_WORDS, TET_WORDS, VELOCITY_WORDS, Words, buildExclusions, buildStaticAdjacency, packParams, packScene, type PackedScene,
@@ -129,6 +129,8 @@ export class WorldBuffers {
 
   readonly paramWords = new Words(PARAMS_WORDS);
   readonly packed: PackedScene;
+  /** Shapes that ask for kernels of their own. Once there has been one, there may always be another. */
+  readonly holds = { hulls: false, cylinders: false };
 
   constructor(readonly device: GPUDevice, readonly scene: SceneDesc, readonly caps: Capacities, params: SolverParams) {
     const S = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
@@ -136,6 +138,7 @@ export class WorldBuffers {
     const h = params.dt / params.substeps;
     const packed = (this.packed = packScene(scene, h, hullBase(caps)));
     const n = scene.bodies.length;
+    for (const { shape } of scene.colliders) this.hold(shape);
 
     this.params = make('params', PARAMS_WORDS, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
     this.poses = make('poses', caps.bodies * 2 * POSE_WORDS);
@@ -202,6 +205,12 @@ export class WorldBuffers {
     packParams(this.paramWords, params);
     this.uploadParams();
     this.uploadStaticAdjacency();
+  }
+
+  /** Call for every collider that is added. */
+  hold(shape: Shape): void {
+    this.holds.hulls ||= shape.type === 'hull';
+    this.holds.cylinders ||= shape.type === 'cylinder';
   }
 
   uploadParams(): void {
