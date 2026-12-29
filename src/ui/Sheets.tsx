@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useUi } from './context.ts';
 import { IconButton, Modal } from './controls.tsx';
 import { coarsePointer, finePointer, narrow } from './media.ts';
+import { restartGuide } from './guide.ts';
 import { BlockSolve } from './params.tsx';
 import { SHORTCUTS, type ShortcutGroup } from './shortcuts.ts';
 
@@ -12,6 +13,7 @@ const POINTER: readonly [string, string][] = [
   ['Middle button, or Shift and right', 'Move the camera'],
   ['Wheel', 'Move closer or further away; pushes or pulls a body you hold'],
   ['Right button or Shift while holding', 'Turn the body you hold'],
+  ['Second click on a tool', 'Opens its options'],
   ['Bar above the tools', 'Drag it to see the past; let go to live it again'],
   ['Double click, or F', 'Look at the spot under the cursor'],
   ['Arrow keys', 'Fly; so do W A S D Q E with the right button held'],
@@ -57,7 +59,7 @@ export function HelpSheet(): JSX.Element {
             ))}
           </section>}
         </div>
-        <p class="sheet-foot"><button type="button" class="link" onClick={() => void (state.ui.overlay.value = 'about')}>What is this?</button> <a class="link" href="./how-it-works.html">How does it work?</a></p>
+        <p class="sheet-foot"><button type="button" class="link" onClick={() => void (state.ui.overlay.value = 'about')}>What is this?</button> <button type="button" class="link" onClick={() => { close(); restartGuide(state); }}>What could I try?</button> <a class="link" href="./how-it-works.html">How does it work?</a></p>
       </div>
     </Modal>
   );

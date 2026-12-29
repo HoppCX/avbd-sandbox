@@ -62,6 +62,10 @@ const shown = signal<Step | null>(null);
 function finish(...steps: readonly Step[]): void {
   if (steps.every((s) => done.peek().has(s))) return;
   done.value = new Set([...done.peek(), ...steps]);
+  save();
+}
+
+function save(): void {
   try {
     localStorage.setItem(KEY, [...done.peek()].join(' '));
   } catch {
@@ -87,6 +91,13 @@ export function presentLine(state: AppState): Suggestion | null {
 
 /** Nothing more, ever. */
 export const closeGuide = (): void => finish(...STEPS);
+
+/** From the beginning, for whoever asks. */
+export function restartGuide(state: AppState): void {
+  state.used.value = new Set();
+  done.value = new Set();
+  save();
+}
 
 /** Follows what the visitor does. */
 export function installGuide(state: AppState): () => void {

@@ -89,7 +89,7 @@ button.plate[aria-current] .thumb { outline: 2px solid var(--accent); outline-of
 .shortcuts > div { display: grid; grid-template-columns: 82px 1fr; align-items: baseline; padding: 1.5px 0; }
 .shortcuts kbd { font-family: var(--mono); font-size: var(--t-small); }
 .help-columns .aside { margin-top: 12px; }
-.sheet-foot { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--rule); }
+.sheet-foot { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--rule); }
 
 .is-keep { width: min(520px, 100vw); }
 .world-title { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 12px; margin-top: 10px; color: var(--ink-2); }
