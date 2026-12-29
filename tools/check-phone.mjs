@@ -37,7 +37,8 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
   await step('the caption steps back when a finger turns the view', async () => {
     await page.evaluate(() => void (window.__avbd.state.ui.captionOpen.value = true));
     const before = await camera();
-    await drag([40, 240], [160, 250]);
+    // Below the caption, whose links do what links do.
+    await drag([40, 500], [160, 510]);
     await until((yaw) => window.__avbd.app.camera.describe().yaw < yaw - 0.2, before.yaw);
     assert.equal(await page.evaluate(() => window.__avbd.state.ui.captionOpen.value), false);
   });
