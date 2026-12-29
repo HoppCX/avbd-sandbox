@@ -20,7 +20,7 @@ export const cards: SceneDef = {
   category: 'paper',
   figure: 'Fig. 6',
   caption: 'Thin, light cards stand only by friction, at 5 substeps of 5 iterations. A ball thrown in from the side knocks the tower down.',
-  hint: 'The ball is thrown after six seconds. Press Space to throw another.',
+  hint: 'The ball is thrown after three and a half seconds. Press Space to throw another.',
   keys: [' '],
   options: [LEVELS],
   build(options) {
@@ -72,7 +72,7 @@ export const cards: SceneDef = {
     };
     const manual = onAction(throwBall);
     b.script((rt) => {
-      if (rt.tick === 360) throwBall(rt);
+      if (rt.tick === 210) throwBall(rt);
       manual(rt);
     });
 

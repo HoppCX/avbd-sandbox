@@ -1,16 +1,14 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useSignal } from '@preact/signals';
-import type { SceneOption, SolverParams } from '../scene/types.ts';
+import type { SolverParams } from '../scene/types.ts';
 import { pinnedParams } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider } from './controls.tsx';
-import { formatCount, formatValue } from './format.ts';
+import { formatValue } from './format.ts';
 import { Tex } from './math.tsx';
-import { linearScale, logScale, type Scale } from './scales.ts';
+import { narrow } from './media.ts';
+import { PlateOptions } from './PlateOptions.tsx';
 import { METHOD_NOTES, PARAMS, ParamSymbol, SWITCHES, type ParamInfo } from './params.tsx';
-
-const optionScale = (o: SceneOption): Scale =>
-  o.scale === 'log' ? logScale(o.min, o.max, { integer: Number.isInteger(o.step) }) : linearScale(o.min, o.max, o.step);
 
 interface HoverHandlers {
   onPointerEnter(): void;
@@ -23,6 +21,8 @@ export function SolverTab(): JSX.Element {
   const params = state.params.value;
   const plate = state.plateParams.value;
   const options = state.scene.value?.options ?? [];
+  /** Large windows have them under the caption, as long as that is open. */
+  const beside = !narrow.value && state.ui.captionOpen.value;
   /** Id of the parameter the footnote explains. */
   const topic = useSignal<string>('method');
   const about = (id: string): HoverHandlers => {
@@ -41,23 +41,10 @@ export function SolverTab(): JSX.Element {
   return (
     <>
       <div class="scroll">
-        {options.length > 0 && (
+        {options.length > 0 && !beside && (
           <section class="section">
             <h3>This plate</h3>
-            {options.map((o) => {
-              const value = state.options.value[o.id] ?? o.value;
-              const scale = optionScale(o);
-              const format = Number.isInteger(o.step) ? formatCount : formatValue;
-              const set = (v: number) => actions.setOption(o.id, v);
-              return (
-                <div class="param is-option" key={o.id}>
-                  <span class="param-name">{o.label}</span>
-                  <NumberField label={o.label} value={value} scale={scale} format={format} onChange={set} />
-                  <Slider label={o.label} value={value} scale={scale} format={format} mark={o.value} onChange={set} />
-                  {state.sizedOption.value === o.id && <p class="aside">Chosen for this graphics card.</p>}
-                </div>
-              );
-            })}
+            <PlateOptions />
           </section>
         )}
 

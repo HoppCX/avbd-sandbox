@@ -2,7 +2,6 @@ import type { JSX } from 'preact';
 import { useRef } from 'preact/hooks';
 import { useUi } from './context.ts';
 import { IconButton } from './controls.tsx';
-import { endWelcome } from './Welcome.tsx';
 
 /** Seconds that the bar spans at least, so that it is not all thumb when a scene has just begun. */
 const SPAN = 10;
@@ -30,7 +29,6 @@ export function TimeBar(): JSX.Element | null {
   const onDown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
     e.preventDefault();
-    endWelcome(state.ui);
     hold.current = { span };
     bar.current!.setPointerCapture(e.pointerId);
     actions.scrub(at(e));
@@ -71,7 +69,6 @@ export function RewindButton(): JSX.Element {
   const { state, actions } = useUi();
   const press = (e: { preventDefault(): void }): void => {
     e.preventDefault();
-    endWelcome(state.ui);
     actions.rewind(true);
   };
   const letGo = (): void => actions.rewind(false);

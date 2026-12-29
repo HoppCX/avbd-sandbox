@@ -17,27 +17,34 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let bodyB = colliders[b].body;
   let boundA = colliders[a].half.w;
   let boundB = colliders[b].half.w;
-  let pair = makePair(a, b, bodyA, bodyB, colliders[a].friction, colliders[b].friction, min(boundA, boundB));
-  let centreA = qrot(poses[bodyA].q, colliders[a].lp.xyz);
-  let centreB = pair.toB + qrot(poses[bodyB].q, colliders[b].lp.xyz);
-  let d = centreB - centreA;
+  var pair = makePair(a, b, bodyA, bodyB, colliders[a].friction, colliders[b].friction, min(boundA, boundB));
   let reach = boundA + boundB + pair.margin;
-  if (dot(d, d) > reach * reach) { return; }
-  let qA = qmul(poses[bodyA].q, colliders[a].lq);
-  let qB = qmul(poses[bodyB].q, colliders[b].lq);
 
   var touch: Touch;
-  if (shapeA == SHAPE_BOX) {
-    touch = roundOnBox(b, qB, centreB, a, qA, centreA, pair.margin);
-  } else if (shapeB == SHAPE_BOX) {
-    touch = roundOnBox(a, qA, centreA, b, qB, centreB, pair.margin);
-    touch.normal = -touch.normal;
-  } else {
-    touch = touchSegments(
-      Segment(centreA, qrot(qA, vec3f(0.0, colliders[a].half.y, 0.0)), colliders[a].lp.w),
-      Segment(centreB, qrot(qB, vec3f(0.0, colliders[b].half.y, 0.0)), colliders[b].lp.w), pair.margin);
+  for (var look = 0u; look <= MEETING_PASSES; look++) {
+    let turnA = turnedAt(bodyA, pair.when);
+    let turnB = turnedAt(bodyB, pair.when);
+    let centreA = qrot(turnA, colliders[a].lp.xyz);
+    let centreB = pair.toB + qrot(turnB, colliders[b].lp.xyz);
+    let d = centreB - centreA;
+    if (dot(d, d) > reach * reach) { return; }
+    let qA = qmul(turnA, colliders[a].lq);
+    let qB = qmul(turnB, colliders[b].lq);
+    if (shapeA == SHAPE_BOX) {
+      touch = roundOnBox(b, qB, centreB, a, qA, centreA, pair.margin);
+    } else if (shapeB == SHAPE_BOX) {
+      touch = roundOnBox(a, qA, centreA, b, qB, centreB, pair.margin);
+      touch.normal = -touch.normal;
+    } else {
+      touch = touchSegments(
+        Segment(centreA, qrot(qA, vec3f(0.0, colliders[a].half.y, 0.0)), colliders[a].lp.w),
+        Segment(centreB, qrot(qB, vec3f(0.0, colliders[b].half.y, 0.0)), colliders[b].lp.w), pair.margin);
+    }
+    if (touch.count == 0u) { return; }
+    var gap = -points[0].w;
+    for (var i = 1u; i < touch.count; i++) { gap = min(gap, -points[i].w); }
+    if (look == MEETING_PASSES || !moveOn(&pair, gap, touch.normal)) { break; }
   }
-  if (touch.count == 0u) { return; }
   emitManifold(pair, touch.normal, touch.count, findPrevious(a, b));
 }
 

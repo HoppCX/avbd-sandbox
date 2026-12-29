@@ -63,6 +63,19 @@ export const NUMERICS = {
   deepPenetration: 0.01,
   /** m/s. Bounds what this adds to the speed of the repair, so that bodies which overlap by a lot still come apart gently. */
   repairSpeed: 0.15,
+  /**
+   * m/s. No more than this is added to the speed of bodies to repair an error of an earlier step, whatever alpha and the number of substeps.
+   * Reached only by things made inside each other, by links made between distant points, and with a small alpha.
+   */
+  contactRepairMax: 1,
+  linkRepairMax: 5,
+  /** rad. Spin beyond this per step is lost. The solver measures the turn of a step, and beyond 2 pi less 1 it cannot tell which turn it was. */
+  freeTurnMax: 5,
+  /**
+   * rad. How far constraints may turn a body away from its free turn within a step. Contacts are linear in the turn and know four points of a
+   * body: beyond that they say nothing about where it is.
+   */
+  turnMax: 1,
   /** Error (m, rad or volume strain) at which the ramp adds beta * S per iteration. */
   rampLength: 1,
   /** Upper limit of the warm-started stiffness, in natural units of the row. */

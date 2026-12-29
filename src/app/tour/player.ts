@@ -220,7 +220,7 @@ export class Tour {
     if (now.method && now.method !== this.method) this.methodDue = now.method;
     if (now.back !== undefined) host.wind(now.back);
     this.startTick = now.back ?? host.tick;
-    if (now.say !== undefined) this.set({ text: now.say.replace('{bodies}', host.bodies.toLocaleString('en')), figure: stop.figure ?? null });
+    if (now.say !== undefined) this.set({ text: now.say.replace('{blocks}', (host.bodies - 1).toLocaleString('en')), figure: stop.figure ?? null });
     if (now.view === undefined) this.lead = null;
     else {
       // Whoever wants less motion gets the end of the move at once.

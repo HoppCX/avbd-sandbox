@@ -25,6 +25,8 @@
 .bench-foot .button { flex: none; }
 @media (max-width: 720px) {
   .bench { left: 0; right: 0; bottom: 0; translate: none; width: auto; max-height: 80%; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-inline: 0; border-bottom: 0; }
+  .bench-head p { flex: 1 0 100%; order: 1; }
+  .bench-head a { margin-left: auto; }
   .bench-foot { flex-direction: column; align-items: stretch; gap: 10px; }
 }
 @media (max-width: 720px) {

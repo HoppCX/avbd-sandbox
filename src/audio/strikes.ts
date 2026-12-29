@@ -1,6 +1,7 @@
 // From what happened in the world to what is heard of it at the camera.
 import * as v3 from '../math/vec.ts';
 import type { Vec3 } from '../scene/types.ts';
+import type { Matter } from '../sim/matter.ts';
 import type { Impact, ImpactSide } from '../sim/types.ts';
 import type { Strike, Timbre } from './timbres.ts';
 
@@ -25,6 +26,9 @@ const ONE_JOULE = -15, PER_DECADE = 4.4;
 
 /** Noise and thumps carry more than modes of the same peak. */
 const LEVEL: Partial<Record<Timbre, number>> = { cloth: 0.3, rip: 0.4, thud: 0.75, card: 0.8, snap: 0.8, rubber: 1.3, brick: 1.15, stone: 1.1, wood: 1.15 };
+
+/** A thousand of these together still do not rumble. */
+const SOFT: ReadonlySet<Matter> = new Set(['cloth', 'jelly', 'card']);
 
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
 
@@ -61,7 +65,7 @@ export class Listener {
         if (played < MOST_PER_TICK && level > 0.004 && this.rested(i, level, now * tick, tick)) {
           strikes.push(...this.strikesOf(i, Math.min(1, level), pan, near, ear.rate));
           played++;
-        } else mass += Math.min(1, level) ** 2;
+        } else mass += (SOFT.has(i.a.matter) || SOFT.has(i.b.matter) ? 0.02 : 1) * Math.min(1, level) ** 2;
       }
       this.crowd += (heard.length - this.crowd) * 0.25;
       start = end;
@@ -91,7 +95,7 @@ export class Listener {
     const delay = seed() / 60;
     if (i.kind !== 'hit') {
       const side = a.matter === 'none' ? b : a;
-      const frail = side.matter === 'cloth' || side.matter === 'jelly' || side.matter === 'card';
+      const frail = SOFT.has(side.matter);
       return [i.kind === 'break' ? one('snap', side.size, 0.8, delay) : frail ? one('rip', i.reach, 1, delay) : one('twang', clamp(i.reach, 0.05, 3), 0.9, delay)];
     }
     const out: Strike[] = [];

@@ -84,7 +84,6 @@ export class Stage implements TourHost {
   async show(scene: string, options: Readonly<Record<string, number>>): Promise<boolean> {
     const { app } = this, request = this.requestFor(scene, options);
     this.own = request;
-    app.state.ui.welcome.value = false;
     app.state.ui.overlay.value = null;
     if (app.state.view.value.colorMode !== 'material') app.actions.setView('colorMode', 'material');
     // A visit that begins with the tour begins with its first scene, which is on its way already and has not moved yet.

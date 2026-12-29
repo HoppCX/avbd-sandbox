@@ -2,7 +2,7 @@
 // the top of their text. The height is all that changes; how a sheet looks is in styles/sheets.css.
 import type { JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { sheeted } from './media.ts';
+import { calm, sheeted } from './media.ts';
 
 /** CSS pixels a finger moves before it drags instead of tapping. */
 const SLOP = 6;
@@ -74,9 +74,8 @@ function makeSheet(sheet: HTMLElement, close: () => void): () => void {
   };
   const settle = (to: number, low: number): void => {
     const from = sheet.offsetHeight;
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     glide?.cancel();
-    glide = sheet.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: calm ? 1 : GLIDE, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)', fill: 'forwards' });
+    glide = sheet.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: calm.peek() ? 1 : GLIDE, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)', fill: 'forwards' });
     const mine = glide;
     mine.onfinish = () => {
       if (to === 0) return close();

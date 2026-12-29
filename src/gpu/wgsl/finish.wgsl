@@ -13,6 +13,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   // Kinematic bodies keep the velocity they were given.
   if (i >= params.bodyCount || (bodies[i].flags & (BF_DYNAMIC | BF_DEAD)) != BF_DYNAMIC) { return; }
   let lin = (poses[i].p.xyz - bodies[i].x0p.xyz) * params.invDt / (1.0 + params.linearDamping * params.dt);
-  let ang = qlog(poses[i].q, bodies[i].x0q) * params.invDt / (1.0 + params.angularDamping * params.dt);
+  let ang = turnSince(bodies[i].x0q, poses[i].q) * params.invDt / (1.0 + params.angularDamping * params.dt);
   velocities[i] = Velocity(vec4f(lin, 0.0), vec4f(ang, 0.0), velocities[i].lin);
 }

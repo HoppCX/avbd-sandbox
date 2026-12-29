@@ -14,6 +14,8 @@ export interface ViewSettings {
   ambientOcclusion: boolean;
   bloom: boolean;
   antialias: boolean;
+  /** Dust, chips and sparks where things strike each other. */
+  particles: boolean;
   /** 0.5 .. 2 times CSS resolution, on top of devicePixelRatio handling by the app. */
   renderScale: number;
   exposure: number;
@@ -23,7 +25,7 @@ export interface ViewSettings {
 }
 
 export const DEFAULT_VIEW: Readonly<ViewSettings> = {
-  theme: 'day', lighting: 'raster', colorMode: 'material', shadows: true, ambientOcclusion: true, bloom: true, antialias: true,
+  theme: 'day', lighting: 'raster', colorMode: 'material', shadows: true, ambientOcclusion: true, bloom: true, antialias: true, particles: true,
   renderScale: 1, exposure: 1, overlayContacts: false, overlayBvh: false, overlayJoints: false,
 };
 
@@ -73,6 +75,8 @@ export interface FrameInput {
   camera: CameraState;
   /** 0..1 between posesPrev and posesCurr. */
   alpha: number;
+  /** The moment on show in ticks since the world began, for what the renderer moves by itself. */
+  moment?: number;
   /** Seconds, for animated highlights only. */
   time: number;
   /** Nothing in the picture has changed since the previous frame. Traced lighting then finishes it sooner. */

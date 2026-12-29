@@ -2,6 +2,7 @@
 // and the geometric stiffness (Sec. 3.5) that the solver assembles. Poses are drawn from all of SO(3), not only near the solution.
 import { describe, expect, it } from 'vitest';
 import { CONTACT_STRIDE, KN, KT, LAMBDA, type Manifold, STICK } from '../../src/cpu/contacts.ts';
+import { changeTurn, leftJacobian } from '../../src/cpu/linalg.ts';
 import { CpuWorld } from '../../src/cpu/world.ts';
 import * as Q from '../../src/math/quat.ts';
 import { createRng } from '../../src/math/rng.ts';
@@ -12,6 +13,7 @@ import { addBody, addBox, addJoint, addSpring, addTet, emptyScene } from './avbd
 /** The parts of the solver, most of them private, that evaluate rows and add them to one body's system. */
 interface Solver {
   bodies: CpuWorld['bodies'];
+  dr: Float64Array;
   scene: SceneDesc;
   joints: { k: Float64Array; lambda: Float64Array; c0: Float64Array; offset: Float64Array }[];
   springs: { k: number; lambda: number }[];
@@ -57,12 +59,15 @@ function moved<T>(w: Solver, body: number, steps: readonly (readonly [dof: numbe
     else turn[dof - 3]! += e;
   }
   const at = old.slice(3) as Quat;
+  // Contacts are functions of the rotation vector of the step, which is zero here.
+  w.dr.set(turn, 3 * body);
   // Eq. 21: q + dw = normalize(q + 1/2 (0, dw) q)
   const spin = Q.mul([...turn, 0], at);
   q.set(Q.normalize(at.map((c, i) => c + 0.5 * spin[i]!) as Quat), 4 * body);
   const out = read();
   x.set(old.slice(0, 3), 3 * body);
   q.set(at, 4 * body);
+  w.dr.fill(0, 3 * body, 3 * body + 3);
   return out;
 }
 
@@ -239,6 +244,36 @@ function assembled(w: Solver, add: () => void): { f: number[]; diagonal: number[
   add();
   return { f: [...w.f], H: [...w.H], diagonal: [0, 7, 14, 21, 28, 35].map((i) => w.H[i]!) };
 }
+
+describe('rotation vector', () => {
+  it('leftJacobian is the turn of a body per change of its rotation vector', () => {
+    const J = new Float64Array(9);
+    for (let n = 0; n < 40; n++) {
+      const r = vec(n % 4 === 0 ? 1e-4 : 1.5);
+      leftJacobian(...r, J);
+      for (let c = 0; c < 3; c++) {
+        const at = (e: number): Quat => Q.fromRotationVector(r.map((v, k) => (k === c ? v + e : v)) as Vec3);
+        const turn = Q.toRotationVector(Q.mul(at(E), Q.conj(at(-E)))).map((v) => v / (2 * E));
+        expectClose([J[c]!, J[3 + c]!, J[6 + c]!], turn, 1e-6, `column ${c}`);
+      }
+    }
+  });
+
+  it('changeTurn substitutes J d for the turn', () => {
+    const J = Float64Array.from({ length: 9 }, () => rng.gauss());
+    const full = Array.from({ length: 36 }, () => rng.gauss());
+    const H = Float64Array.from(full, (_, i) => (Math.floor(i / 6) >= i % 6 ? full[i]! : 0));
+    const f = Float64Array.from({ length: 6 }, () => rng.gauss());
+    const at = (r: number, c: number): number => H[6 * Math.max(r, c) + Math.min(r, c)]!;
+    const T = (r: number, c: number): number => (r < 3 || c < 3 ? Number(r === c) : J[3 * (r - 3) + c - 3]!);
+    const all = [0, 1, 2, 3, 4, 5];
+    const expected = all.flatMap((r) => all.map((c) => (r < c ? 0 : all.reduce((s, i) => s + all.reduce((t, j) => t + T(i, r) * at(i, j) * T(j, c), 0), 0))));
+    const g = all.map((r) => all.reduce((s, i) => s + T(i, r) * f[i]!, 0));
+    changeTurn(H, f, J);
+    expectClose(H, expected, 1e-12, 'H');
+    expectClose(f, g, 1e-12, 'f');
+  });
+});
 
 describe('contacts', () => {
   it('rows [n, t, b] have the Jacobians [e, r x e] and [-e, -r x e]', () => {

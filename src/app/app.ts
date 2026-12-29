@@ -1,5 +1,5 @@
 // The application: owns the device, the running world, the renderer, the camera and the tools, and answers the interface.
-import { batch, effect } from '@preact/signals';
+import { batch, effect, signal } from '@preact/signals';
 import { rememberSound, Sound, soundRemembered } from '../audio/sound.ts';
 import type { Ear } from '../audio/strikes.ts';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
@@ -8,6 +8,7 @@ import type { LabWorld } from '../lab/index.ts';
 import { LAB_PANELS } from '../lab/plates.ts';
 import * as v3 from '../math/vec.ts';
 import type { Renderer } from '../render/index.ts';
+import type { Fit } from '../render/color.ts';
 import { REVEAL_SECONDS, extentOf } from '../render/reveal.ts';
 import { exercisesHere, fetchExercises, findExercise } from '../exercises/list.ts';
 import { defaultOptions } from '../scene/catalog.ts';
@@ -32,6 +33,7 @@ import { RewindHint, browserStore, hintText } from './hint.ts';
 import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
+import { Marks } from './marks.ts';
 import type { Progress } from './progress.ts';
 import { Recorder, fileName, handOver } from './recorder.ts';
 import { Sizer, sizeOption } from './sizing.ts';
@@ -41,7 +43,7 @@ import { Stage, TOUR_HASH } from './tour/stage.ts';
 import { Referee, permitted, rivalHash, rivalInHash } from './referee.ts';
 import { DEFAULT_TOOL_OPTIONS, effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel, type ToolOptions } from './state.ts';
 import { SideBySide } from './side-by-side.ts';
-import { Tools, fitted } from './tools.ts';
+import { Tools, fitted, type Deed } from './tools.ts';
 import { TwinWorld } from './twin.ts';
 import { Worlds, passOn, worldInHash } from './worlds.ts';
 
@@ -77,6 +79,8 @@ const REVEAL_STEP = 0.15;
 const LONGEST_REVEAL = 3000;
 /** Milliseconds that the pointer rests on a plate before its scene is built. */
 const HOVER = 90;
+/** Milliseconds without a new wish after which a hand that leafs through the plates or moves a slider has come to rest. */
+const REST = 180;
 /** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
 const PATIENCE = 400;
 /** Identical frames after which the governor's savings end and the picture is drawn at its best. */
@@ -110,11 +114,13 @@ export interface Request {
 
 export class App {
   readonly camera = new OrbitCamera();
+  private readonly marks = new Marks(() => reducedMotion.matches);
   readonly tools: Tools;
   readonly input: Input;
   readonly actions: AppActions;
   readonly governor = new Governor();
   readonly sound = new Sound();
+  private readonly shades = signal<Fit | null>(null);
   private readonly sizer = new Sizer();
   readonly sides: SideBySide;
   readonly loop: Loop;
@@ -207,6 +213,7 @@ export class App {
     this.tools = new Tools(state, this.camera, () => this.world, () => this.clock.settle(), () => this.built(), this.referee);
     // Before the input: while the tour leads, some keys are its own.
     this.stage = new Stage(this, canvas);
+    this.tools.onDeed = (deed) => this.answer(deed);
     this.input = new Input(canvas, state, this.camera, this.tools, (x, y) => void this.focusAt(x, y));
     this.worlds = new Worlds(state, {
       world: () => this.world,
@@ -244,13 +251,14 @@ export class App {
     state.sound.value = soundRemembered();
     effect(() => {
       this.sound.set(state.sound.value);
+      void state.view.value.particles;
       this.watchImpacts();
     });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.returnedAt = performance.now(); });
     this.worlds.listen(window);
     effect(() => {
       const { colorMode } = effectiveView(state);
-      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies, this.renderer?.span);
+      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies, this.shades.value);
     });
   }
 
@@ -620,8 +628,12 @@ export class App {
     }
     const ticket = ++this.loads;
     const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
-    state.loading.value = { label: `Setting up ${request.def.title.toLowerCase()}`, progress: null };
-    if (this.world) await nextPaint();
+    // In a quick series, of plates or of positions of a slider, only the last one is built.
+    const series = state.loading.value !== null && !this.preparing;
+    state.coming.value = request.def === this.request?.def ? null : request.def;
+    state.loading.value = { label: 'Setting up the scene', progress: null };
+    if (series) await new Promise((r) => setTimeout(r, REST));
+    else if (this.world) await nextPaint();
     if (stale()) return;
     let world: SimWorld;
     /** As the scene sets them. */
@@ -667,6 +679,7 @@ export class App {
       this.wanted = null;
       console.error(e);
       state.loading.value = null;
+      state.coming.value = null;
       state.notice.value = { text: e instanceof Error ? e.message : 'The scene could not be loaded.', tone: 'warning' };
       return;
     }
@@ -702,6 +715,7 @@ export class App {
     this.shown = '';
     old?.destroy();
     this.sound.clear();
+    this.marks.clear();
     this.watchImpacts();
     this.tickCount = 0;
     this.seenTick = 0;
@@ -809,6 +823,12 @@ export class App {
     this.canvas.after(copy);
   }
 
+  /** The legend has to say what the colours in the picture mean, also while the scene is paused. */
+  private followFit(fit: Fit | null): void {
+    const before = this.shades.peek();
+    if (fit?.mode !== before?.mode || fit?.span !== before?.span) this.shades.value = fit;
+  }
+
   private dissolve(): void {
     const { farewell } = this;
     if (!farewell) return;
@@ -897,7 +917,7 @@ export class App {
   private runtime(world: SimWorld, dt: number): SceneRuntime {
     const { grips, tickCount } = this;
     return {
-      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive, ...(world.watched && { watched: world.watched }),
+      time: this.tickCount * dt, tick: this.tickCount, input: this.input.drive, ...(this.request && { options: this.request.options }), ...(world.watched && { watched: world.watched }),
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
       setReelSpeed: (spring, speed) => world.setReelSpeed?.(spring, speed),
       grip: (hold, holder, spec) => grips?.grip(hold, holder, spec, tickCount), release: (hold) => grips?.release(hold),
@@ -905,8 +925,25 @@ export class App {
     };
   }
 
-  /** Impacts cost the graphics card a little, so the world only looks for them while somebody listens. */
-  private watchImpacts(): void { this.world?.watchImpacts?.({ picture: false, report: this.state.sound.peek() }); }
+  /** What a tool does is seen and heard at once, whatever the world makes of it. */
+  private answer(deed: Deed): void {
+    const { kind, at, radius } = deed;
+    this.marks.add(deed);
+    this.sound.tool(kind, this.ear(), kind === 'throw' ? undefined : at);
+    if (this.dusty && (kind === 'blast' || kind === 'remove')) this.renderer?.raise({ kind: kind === 'blast' ? 'blast' : 'puff', at, radius });
+  }
+
+  /** The figures of the Lab are diagrams, and nothing in a diagram raises dust. Nor between two worlds that somebody wants to compare. */
+  private get dusty(): boolean { return this.lab === null && !(this.world instanceof TwinWorld) && this.state.view.peek().particles; }
+
+  /** Impacts cost the graphics card a little, so the world only looks for them while somebody watches or listens. */
+  private watchImpacts(): void {
+    const { world } = this;
+    if (!world?.watchImpacts) return;
+    world.onTick = (enc) => { if (this.dusty) this.renderer?.tick(enc); };
+    if (this.dusty) this.renderer?.prepareParticles();
+    world.watchImpacts({ picture: this.dusty, report: this.state.sound.peek() });
+  }
 
   // -------------------------------------------------------------------------------------------------------------------- frame
 
@@ -930,7 +967,8 @@ export class App {
     this.camera.sways = state.playing.value && !this.lab && !this.director && !this.chase && !reducedMotion.matches;
     this.ride(dt);
     this.camera.update(dt);
-    this.tools.update(dt);
+    this.tools.update(dt, !this.clock.replaying);
+    this.marks.draw(this.tools.gizmos, dt, this.tools.accent);
     const drawing = this.sketch ?? this.fading;
     if (drawing) this.drawSketch(drawing);
     state.ready.value = this.running;
@@ -954,8 +992,11 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    this.frame = { camera, alpha, split, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal };
+    // Dust has no memory but its own clock.
+    const moment = at ?? (this.tickCount > 0 ? (world?.render.clock?.tick ?? 0) - 1 + alpha : 0);
+    this.frame = { camera, alpha, split, moment, time: performance.now() / 1000, view, quality: sharp ? FULL_QUALITY : this.governor.quality, highlight, lines, spheres, blade, still: this.repeats > 0, reveal: this.reveal };
     const drawn = renderer.render(this.frame);
+    this.followFit(renderer.fit);
     if (drawn) {
       this.dissolve();
       this.advanceReveal(dt);
@@ -1102,8 +1143,10 @@ export class App {
     // The browser's own count, unless it is of another density: beyond the limit above, or in the device emulation of developer tools.
     const exact = this.devicePixels;
     if (exact && Math.abs(exact.width - width) < 2 && Math.abs(exact.height - height) < 2) ({ width, height } = exact);
+    const { width: before, height: tall } = this.canvas;
     this.renderer?.resize(width, height);
     this.governor.relearn();
+    if (this.canvas.width !== before || this.canvas.height !== tall) this.recorder.resized();
   }
 
   private undo(): void {
@@ -1205,7 +1248,10 @@ export class App {
         // Shown at once, so that a slider being dragged does not jump back while the scene is built.
         const option = request.def.options?.find((o) => o.id === id);
         state.options.value = { ...state.options.value, [id]: option ? snap(option, value) : value };
-        void this.load({ ...request, options: { ...state.options.value }, size: id === sizeOption(request.def)?.id ? 'person' : request.size });
+        if (option?.live) {
+          request.options = { ...state.options.value };
+          this.remember();
+        } else void this.load({ ...request, options: { ...state.options.value }, size: id === sizeOption(request.def)?.id ? 'person' : request.size });
       },
       setParam: (key, value) => setParams({ [key]: value }),
       resetParams: () => setParams(permitted(this.request?.def ?? state.scene.value!, state.plateParams.value)),
@@ -1300,7 +1346,7 @@ export class App {
         const { request } = this;
         if (!request || this.lab) return;
         if (rival) {
-          if (!this.sides.on && !reducedMotion.matches) this.sides.enter();
+          if (!this.sides.on) this.sides.enter(reducedMotion.matches);
           this.sides.rename(rival);
           state.playing.value = true;
           // What somebody has built on a plate of their own must not be lost by starting again. The card has to do twice as much, so what was chosen to
@@ -1313,10 +1359,17 @@ export class App {
         }
         const world = this.sides.part();
         if (!world) return;
+        // Two worlds with another setting may be on their way.
+        if (this.wanted?.def === request.def) {
+          this.loads++;
+          this.wanted = null;
+          state.loading.value = null;
+        }
         this.world = world;
         this.request = { ...request, rival: null };
         this.renderer?.setWorld(world.render, extentOf(world.scene));
         this.shown = '';
+        this.watchImpacts();
         this.remember();
       },
       moveDivider: (at) => {
@@ -1341,7 +1394,7 @@ export class App {
     return encodeHash({
       scene: request.def.id, options, params: request.overrides,
       camera: withCamera && !this.referee.active ? this.camera.describe() : null, compare: request.rival && { rival: request.rival, at: this.sides.at },
-    }) + (beat === null ? '' : rivalHash(beat));
+    }, request.def.options?.filter((o) => o.kind === 'word').map((o) => o.id)) + (beat === null ? '' : rivalHash(beat));
   }
 
   /**

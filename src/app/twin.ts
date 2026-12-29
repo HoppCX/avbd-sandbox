@@ -100,7 +100,7 @@ export class TwinWorld implements SimWorld {
   setMotorSpeed(joint: number, speed: number): void { this.both((w) => w.setMotorSpeed(joint, speed)); }
   setReelSpeed(spring: number, speed: number): void { this.both((w) => w.setReelSpeed?.(spring, speed)); }
   setBodyVelocity(body: number, linVel: Vec3, angVel?: Vec3): void { this.both((w) => w.setBodyVelocity(body, linVel, angVel)); }
-  /** One hears the first world, and sees both. */
+  /** One hears the first world only. */
   watchImpacts(wanted: { picture: boolean; report: boolean }): void {
     this.first.watchImpacts?.(wanted);
     this.second.watchImpacts?.({ ...wanted, report: false });

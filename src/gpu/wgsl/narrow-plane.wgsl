@@ -32,19 +32,31 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (shape > SHAPE_CAPSULE) { return; }
   let body = colliders[collider].body;
   let bound = colliders[collider].half.w;
-  let q = poses[body].q;
-  let centre = qrot(q, colliders[collider].lp.xyz);
+  let axis = vec3f(0.0, 1.0, 0.0);
+  let centreNow = qrot(poses[body].q, colliders[collider].lp.xyz);
 
   for (var plane = 0u; plane < params.planeCount; plane++) {
     if (!collides(collider, plane)) { continue; }
     let other = planes[plane].body;
-    let pair = makePair(collider, PLANE_BIT | plane, body, other, colliders[collider].friction, planes[plane].friction, bound);
-    let up = qrot(qmul(poses[other].q, planes[plane].lq), vec3f(0.0, 1.0, 0.0));
-    let level = pair.toB + qrot(poses[other].q, planes[plane].lp.xyz);
-    let height = dot(centre - level, up);
-    if (height - bound > pair.margin || excluded(body, other)) { continue; }
+    var pair = makePair(collider, PLANE_BIT | plane, body, other, colliders[collider].friction, planes[plane].friction, bound);
+    let up = qrot(qmul(poses[other].q, planes[plane].lq), axis);
+    var level = pair.toB + qrot(poses[other].q, planes[plane].lp.xyz);
+    if (dot(centreNow - level, up) - bound > pair.margin || excluded(body, other)) { continue; }
 
-    let turn = qmul(q, colliders[collider].lq);
+    var centre: vec3f;
+    var turn: vec4f;
+    var height: f32;
+    for (var look = 0u; look <= MEETING_PASSES; look++) {
+      let q = turnedAt(body, pair.when);
+      centre = qrot(q, colliders[collider].lp.xyz);
+      turn = qmul(q, colliders[collider].lq);
+      height = dot(centre - level, up);
+      let down = up * qmat(turn);
+      let gap = height - dot(abs(down), colliders[collider].half.xyz) - colliders[collider].lp.w;
+      let toB = pair.toB;
+      if (look == MEETING_PASSES || !moveOn(&pair, gap, -up)) { break; }
+      level += pair.toB - toB;
+    }
     var count = 0u;
     if (shape == SHAPE_BOX) {
       count = boxPoints(centre, qmat(turn), colliders[collider].half.xyz, height, up, pair.margin);

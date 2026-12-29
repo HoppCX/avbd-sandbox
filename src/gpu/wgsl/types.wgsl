@@ -84,8 +84,10 @@ const BF_DEAD: u32 = 8u;           // recycled slot: no collision, not drawn
 struct Body {
   x0p: vec4f,              // x^t; w = mass (0 for static / kinematic)
   x0q: vec4f,
-  yp: vec4f,               // inertial target y (Eq. 2); w = gravity scale
-  yq: vec4f,
+  // The free motion of the step. During collision detection the way h v and the turn h w, from the init pass on the inertial target y (Eq. 2) and
+  // the turn that leads to it, a rotation vector.
+  yp: vec4f,               // w = gravity scale
+  yr: vec4f,
   inertia: vec4f,          // principal moments; w = characteristic radius (for rotational scaling)
   flags: u32,              // BF_*
   _p0: u32, _p1: u32, _p2: u32,

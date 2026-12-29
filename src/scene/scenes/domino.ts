@@ -19,21 +19,22 @@ const BALL = 0.12;
 export const domino: SceneDef = {
   id: 'domino',
   title: 'Domino spiral',
-  category: 'structures',
+  category: 'showpieces',
   caption: 'Dominoes on a spiral, set off from the outer end by a rolling ball.',
-  hint: 'The ball is released after two seconds. Press Space to push it again, or knock a domino over anywhere.',
+  hint: 'Take one domino out before the wave arrives, or knock one over in the middle and let two waves meet. Space pushes the ball again.',
   keys: [' '],
   options: [COUNT],
   build(options) {
     const count = read(options, COUNT);
     const b = new SceneBuilder();
     floor(b, [0.84, 0.79, 0.72], 0.8);
-    const sweep = [PIGMENT.prussian, PIGMENT.teal, PIGMENT.verdigris, PIGMENT.sage, PIGMENT.ochre, PIGMENT.vermilion, PIGMENT.rose, PIGMENT.plum];
+    // From where they start, outside, to the heart. The dark end is where they stand longest, and closest together.
+    const sweep = [PIGMENT.vermilion, PIGMENT.ochre, PIGMENT.sage, PIGMENT.verdigris, PIGMENT.teal, PIGMENT.prussian, PIGMENT.plum, PIGMENT.rose];
     const bands = 48;
     const mats = Array.from({ length: bands }, (_, i) => {
-      const t = (i / bands) * sweep.length;
+      const t = (i / bands) * (sweep.length - 1);
       const k = Math.floor(t);
-      return paint(b, v3.lerp([...sweep[k]!], [...sweep[(k + 1) % sweep.length]!], t - k), { roughness: 0.4 });
+      return paint(b, v3.lerp([...sweep[k]!], [...sweep[k + 1]!], t - k), { roughness: 0.4 });
     });
 
     // Walk the spiral r = START + TURN theta / 2 pi in equal arc steps, from the outside in.
@@ -74,7 +75,7 @@ export const domino: SceneDef = {
     const push = (rt: SceneRuntime): void => rt.setBodyVelocity(ball, velocity, rollingSpin(velocity, BALL));
     const manual = onAction(push);
     b.script((rt) => {
-      if (rt.tick === 120) push(rt);
+      if (rt.tick === 60) push(rt);
       manual(rt);
     });
 

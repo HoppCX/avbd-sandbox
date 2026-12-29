@@ -2,7 +2,7 @@
 // targets, everything limited to their part of it. So the second world costs time, but next to no memory: a second set of uniforms and bind groups.
 import { B, FRAGMENT, Source, VERTEX, drawing, group, groupLayout, type Drawing } from './gpu.ts';
 import { renderWgsl } from './modules.ts';
-import { drawTitles, type SplitTitles } from './split-titles.ts';
+import { HALO, drawTitles, type SplitTitles } from './split-titles.ts';
 import { THEMES } from './theme.ts';
 import type { ThemeName } from './types.ts';
 
@@ -76,7 +76,7 @@ export class SplitStage {
     const { ink, background } = THEMES[theme], [width, height] = canvas, { titles } = split;
     // Whole pixels of ink, the middle of which may lie between two.
     const stroke = Math.max(1, Math.round(1.5 * density)), centre = Math.round(split.at * width) + (stroke % 2) / 2;
-    this.device.queue.writeBuffer(this.uniform, 0, new Float32Array([width, height, centre, stroke / 2, ...rgb(ink), 2.5 * density, ...rgb(background), Math.round((titles?.top ?? 0) * density), (titles?.middle ?? 0) * density]));
+    this.device.queue.writeBuffer(this.uniform, 0, new Float32Array([width, height, centre, stroke / 2, ...rgb(ink), 2.5 * density, ...rgb(background), Math.round(((titles?.top ?? HALO) - HALO) * density), (titles?.middle ?? 0) * density]));
     pass.setBindGroup(0, this.lineGroup);
     pass.setPipeline(this.line.pipeline);
     pass.draw(4);

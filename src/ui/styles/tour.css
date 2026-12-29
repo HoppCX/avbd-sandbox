@@ -19,8 +19,6 @@
 .tour-place .is-past { background: var(--ink-2); }
 .tour-place .is-now { height: 4px; margin: -1px 0; background: var(--accent); }
 
-.tour-slip { pointer-events: auto; }
-.masthead-nav .tour-entry { margin: 0 auto 0 18px; color: inherit; white-space: nowrap; }
 
 /* The last picture of a scene, over the first ones of the next. */
 .farewell { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }

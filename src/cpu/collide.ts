@@ -31,6 +31,8 @@ export const MAX_CONTACTS = 4;
 
 export class ContactSet {
   count = 0;
+  /** Gap between the shapes along n, negative if they overlap. Known even if no contact point is left after clipping; Infinity beyond the margin. */
+  gap = Infinity;
   readonly n = new Float64Array(3);
   readonly pA = new Float64Array(3 * MAX_CONTACTS);
   readonly pB = new Float64Array(3 * MAX_CONTACTS);
@@ -74,6 +76,7 @@ export class ContactSet {
 /** Fills `out` with up to four contacts between a and b. Returns the number of contacts. */
 export function collide(a: Solid, b: Solid, margin: number, out: ContactSet): number {
   out.count = 0;
+  out.gap = Infinity;
   // Each routine below handles one order of the pair; the other order is the same contact with A and B exchanged.
   if (a.kind === SOLID_PLANE) {
     if (b.kind !== SOLID_PLANE) {
@@ -113,9 +116,24 @@ function solidPlane(a: Solid, plane: Solid, margin: number, out: ContactSet): vo
   const height = (x: number, y: number, z: number): number =>
     nx * (x - plane.p[0]) + ny * (y - plane.p[1]) + nz * (z - plane.p[2]);
   const { p, R, half } = a;
+  const reach = a.kind === SOLID_BOX
+    ? Math.abs(nx * R[0] + ny * R[3] + nz * R[6]) * half[0] + Math.abs(nx * R[1] + ny * R[4] + nz * R[7]) * half[1] + Math.abs(nx * R[2] + ny * R[5] + nz * R[8]) * half[2]
+    : Math.abs(nx * R[1] + ny * R[4] + nz * R[7]) * half[1] + a.radius;
+  const gap = height(p[0], p[1], p[2]) - reach;
+  if (gap > margin) return;
+  out.gap = gap;
   if (a.kind === SOLID_BOX) {
-    let count = 0;
+    // If more than four corners are near enough, those of the face that looks at the plane most directly: they include the deepest corner and are as
+    // far apart as the box allows. The far side would only take the place of a corner that can touch.
+    const slope = [0, 1, 2].map((k) => nx * R[k] + ny * R[k + 3] + nz * R[k + 6]);
+    let near = 0;
     for (let v = 0; v < 8; v++) {
+      const rise = [0, 1, 2].reduce((sum, k) => sum + (v & (1 << k) ? half[k] : -half[k]) * slope[k], 0);
+      if (gap + reach + rise <= margin) near++;
+    }
+    const steepest = slope.reduce((best, s, k) => (Math.abs(s) > Math.abs(slope[best]) ? k : best), 0);
+    for (let v = 0; v < 8; v++) {
+      if (near > 4 && (slope[steepest] > 0) === ((v & (1 << steepest)) !== 0)) continue;
       const sx = v & 1 ? half[0] : -half[0];
       const sy = v & 2 ? half[1] : -half[1];
       const sz = v & 4 ? half[2] : -half[2];
@@ -123,21 +141,7 @@ function solidPlane(a: Solid, plane: Solid, margin: number, out: ContactSet): vo
       const y = p[1] + R[3] * sx + R[4] * sy + R[5] * sz;
       const z = p[2] + R[6] * sx + R[7] * sy + R[8] * sz;
       const d = height(x, y, z);
-      if (d > margin) continue;
-      cand[3 * count] = x;
-      cand[3 * count + 1] = y;
-      cand[3 * count + 2] = z;
-      candDepth[count] = -d;
-      candFeature[count++] = v;
-    }
-    const kept = reduce(count, -nx, -ny, -nz);
-    for (let i = 0; i < kept; i++) {
-      const c = chosen[i];
-      const x = cand[3 * c];
-      const y = cand[3 * c + 1];
-      const z = cand[3 * c + 2];
-      const d = -candDepth[c];
-      out.add(x, y, z, x - d * nx, y - d * ny, z - d * nz, candFeature[c]);
+      if (d <= margin) out.add(x, y, z, x - d * nx, y - d * ny, z - d * nz, v);
     }
     return;
   }
@@ -260,6 +264,7 @@ function roundRound(a: Solid, b: Solid, margin: number, out: ContactSet): void {
   let nz = b.p[2] + t * ebz - a.p[2] - s * eaz;
   const dist = Math.sqrt(nx * nx + ny * ny + nz * nz);
   if (dist - a.radius - b.radius > margin) return;
+  out.gap = dist - a.radius - b.radius;
   if (dist > 1e-9) {
     nx /= dist;
     ny /= dist;
@@ -386,8 +391,12 @@ function roundBox(a: Solid, box: Solid, margin: number, out: ContactSet): void {
   let face = -1;
   if (dist > 1e-9) {
     for (let i = 0; i < 3; i++) localN[i] /= dist;
-    // A capsule that lies on a face touches it along a line. Everything else touches at the closest point.
-    for (let i = 0; i < 3; i++) if (len > 0 && Math.abs(localN[i]) > 0.995 && Math.abs(e[i]) < 0.1 * len) face = i;
+    // A capsule straight above a face has a contact at both ends, so that one that lands on its tip does not swing the other through the face. So has one that
+    // lies on it and reaches over the edge. Everything else touches at the closest point.
+    for (let i = 0; i < 3; i++) {
+      const along = Math.abs(localN[i]);
+      if (len > 0 && (along === 1 || (along > 0.995 && Math.abs(e[i]) < 0.1 * len))) face = i;
+    }
   } else {
     face = deepestAxis(c, e, h);
   }
@@ -426,6 +435,7 @@ function roundBox(a: Solid, box: Solid, margin: number, out: ContactSet): void {
     localN[0] = localN[1] = localN[2] = 0;
     localN[face] = sign;
   }
+  out.gap = (face >= 0 ? localN[face] * (c[face] + t * e[face]) - h[face] : dist > 1e-9 ? dist : edgeSeparation) - a.radius;
   // World normal from the round shape into the box.
   out.setNormal(
     -(B[0] * localN[0] + B[1] * localN[1] + B[2] * localN[2]),
@@ -597,10 +607,12 @@ function boxBox(a: Solid, b: Solid, margin: number, out: ContactSet): void {
       }
     }
   }
+  out.gap = best;
   if (axis >= 6) {
     if (edgeEdge(a, b, axis - 6, nx, ny, nz, margin, out)) return;
     // The nearest points lie beyond the ends of the edges, so the pair is separated by a face region after all.
     axis = faceAxis;
+    out.gap = bestFace;
   }
   if (axis < 3) faceClip(a, b, axis, 0, margin, out);
   else {

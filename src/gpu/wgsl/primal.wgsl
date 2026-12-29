@@ -1,5 +1,6 @@
 #import "types"
 #import "math"
+#import "turn"
 #import "contact_rows"
 #import "joint"
 #import "spring"
@@ -45,9 +46,9 @@ fn addPoint(r: vec3f, f: vec3f, k: mat3x3f) {
 
 /// The step that would take the body being solved to its inertial target.
 var<private> toTarget: Motion;
-/// Displacement since x^t of a body, in the form of Eq. 20.
+/// Displacement since x^t of a body.
 fn motionOf(i: u32, pose: Pose) -> Motion {
-  return Motion(pose.p.xyz - bodies[i].x0p.xyz, qlog(pose.q, bodies[i].x0q));
+  return Motion(pose.p.xyz - bodies[i].x0p.xyz, turnSince(bodies[i].x0q, pose.q));
 }
 
 fn addManifold(index: u32, otherIndex: u32, i: u32, own: Motion, alpha: f32) {
@@ -158,11 +159,12 @@ fn addGrab(i: u32, pose: Pose) {
   if (params.grabTurnX > 1.0) { return; }
   // The hand that turns it: a critically damped spring on the rotation, 3 Hz whatever the body weighs.
   let v = vec3f(params.grabTurnX, params.grabTurnY, params.grabTurnZ);
-  let wanted = vec4f(v, sqrt(max(1.0 - dot(v, v), 0.0)));
+  let aim = vec4f(v, sqrt(max(1.0 - dot(v, v), 0.0)));
+  let wanted = select(aim, -aim, dot(aim, pose.q) < 0.0);     // the short way round
   let moment = dot(bodies[i].inertia.xyz, vec3f(1.0 / 3.0));
   let stiff = moment * TURN_RATE * TURN_RATE;
   let brake = 2.0 * moment * TURN_RATE * params.invDt;
-  forceA -= stiff * qlog(pose.q, wanted) + brake * qlog(pose.q, bodies[i].x0q);
+  forceA -= stiff * turnSince(wanted, pose.q) + brake * turnSince(bodies[i].x0q, pose.q);
   hAA += diagonal(vec3f(stiff + brake));
 }
 const TURN_RATE: f32 = 18.85;   // rad/s
@@ -179,36 +181,55 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let alpha = select(linkAlpha(), 0.0, slot.stabilize != 0u);
   let alphaOfContacts = select(contactAlpha(), 0.0, slot.stabilize != 0u);
 
-  toTarget = Motion(body.yp.xyz - pose.p.xyz, vec3f(0.0));
-  forceL = inertial * toTarget.p;
-  hLL = diagonal(vec3f(inertial));
-  if (!particle) {
-    let axes = qmat(pose.q);
-    let moments = body.inertia.xyz * (params.invDt * params.invDt);
-    hAA = mat3x3f(axes[0] * moments.x, axes[1] * moments.y, axes[2] * moments.z) * transpose(axes);
-    toTarget.w = -qlog(pose.q, body.yq);
-    forceA = hAA * toTarget.w;
+  let own = motionOf(i, pose);
+  let free = select(body.yr.xyz - own.w, vec3f(0.0), particle);
+  toTarget = Motion(body.yp.xyz - pose.p.xyz, free);
+
+  // Links are functions of the pose. Their rows are gathered in terms of a small turn of the body where it is now, and then
+  // expressed through the rotation vector of the step.
+  var linkBegin = 0u;
+  var linkEnd = 0u;
+  if (LINKS) {
+    linkBegin = adjacency[params.adjStaticOffsets + i];
+    linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
+  }
+  if (linkBegin < linkEnd || params.grabBody == i) {
+    let turn = turnJacobian(own.w);
+    toTarget.w = turn * free;
+    if (LINKS) {
+      for (var e = linkBegin; e < linkEnd; e++) {
+        let entry = adjacency[params.adjStaticEntries + e];
+        let index = entry & ADJ_INDEX_MASK;
+        switch (entry >> ADJ_TAG_SHIFT) {
+          case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
+          case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
+          default: { addTet(index, i); }
+        }
+      }
+    }
+    if (params.grabBody == i) { addGrab(i, pose); }
+    let back = transpose(turn);
+    forceA = back * forceA;
+    hAL = back * hAL;
+    hAA = back * hAA * turn;
+    toTarget.w = free;
   }
 
-  let own = motionOf(i, pose);
+  forceL += inertial * toTarget.p;
+  hLL += diagonal(vec3f(inertial));
+  if (!particle) {
+    // At x^t. A turn leaves the inertia about its own axis alone, so 1/2 r I r / h^2 is exactly the kinetic energy of the step.
+    let axes = qmat(body.x0q);
+    let moments = body.inertia.xyz * (params.invDt * params.invDt);
+    let inertia = mat3x3f(axes[0] * moments.x, axes[1] * moments.y, axes[2] * moments.z) * transpose(axes);
+    hAA += inertia;
+    forceA += inertia * free;
+  }
   let contactEnd = adjacency[params.adjContactOffsets + i + 1u];
   for (var e = adjacency[params.adjContactOffsets + i]; e < contactEnd; e++) {
     let entry = params.adjContactEntries + 2u * e;
     addManifold(adjacency[entry], adjacency[entry + 1u], i, own, alphaOfContacts);
   }
-  if (LINKS) {
-    let linkEnd = adjacency[params.adjStaticOffsets + i + 1u];
-    for (var e = adjacency[params.adjStaticOffsets + i]; e < linkEnd; e++) {
-      let entry = adjacency[params.adjStaticEntries + e];
-      let index = entry & ADJ_INDEX_MASK;
-      switch (entry >> ADJ_TAG_SHIFT) {
-        case ADJ_JOINT: { addJoint(index, i, pose, alpha); }
-        case ADJ_SPRING: { addSpring(index, i, pose, alpha); }
-        default: { addTet(index, i); }
-      }
-    }
-  }
-  if (params.grabBody == i) { addGrab(i, pose); }
 
   var step: Step6;
   if (particle) {
@@ -219,7 +240,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   // A body whose system overflowed keeps its pose for this iteration, as VBD does for a block it cannot invert.
   if (!sane(step.linear) || !sane(step.angular) || dot(step.linear, step.linear) + dot(step.angular, step.angular) > 1e12) { step = Step6(); }
 
-  let next = Pose(vec4f(pose.p.xyz + step.linear, pose.p.w), select(qadd(pose.q, step.angular), pose.q, particle));
+  var next = Pose(vec4f(pose.p.xyz + step.linear, pose.p.w), pose.q);
+  if (!particle) {
+    let turned = own.w + step.angular;
+    let back = holdTurn(turned, body.yr.xyz);
+    next.p -= vec4f(step.follow * back, 0.0);
+    next.q = qexp(body.x0q, turned + back);
+  }
   // Jacobi bodies may touch each other, so they write to the scratch half until the whole bucket is done (lines 22-24).
   let scratch = arrayLength(&poses) / 2u;
   poses[select(i, scratch + i, slot.color == JACOBI_COLOR)] = next;

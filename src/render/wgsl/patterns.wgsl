@@ -85,12 +85,14 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
       let ring = (length(q.xz + centre) + wobble * 0.9) * 3.2;
       let ringPx = w * 3.2;
       let phase = fract(ring);
-      let late = smoothstep(0.25, 0.85, phase) * (1.0 - smoothstep(0.93, 1.0, phase));
+      let late = smoothstep(0.25, 0.85, phase) * (1.0 - smoothstep(1.0 - clamp(1.5 * ringPx, 0.07, 0.5), 1.0, phase));
       let rings = mix(late, 0.42, smoothstep(0.25, 0.7, ringPx));
       let fibre = noise(vec3f(q.x * 16.0, q.y * 0.7, q.z * 16.0) + shift, w * 16.0, 2);
       (*s).albedo *= mix(vec3f(1.1, 1.08, 1.05), vec3f(0.78, 0.7, 0.6), rings * 0.7) * (1.0 + fibre * 0.32);
       (*s).roughness = saturate((*s).roughness + (0.5 - rings) * 0.12);
-      return (fibre * 0.012 - rings * 0.006) * unit;
+      // A step in the relief from one pixel to the next would sparkle, so its grooves are wide and soon gone.
+      let groove = smoothstep(0.25, 0.65, phase) * (1.0 - smoothstep(0.65, 1.0, phase)) * (1.0 - smoothstep(0.06, 0.14, ringPx));
+      return (fibre * 0.012 - groove * 0.006) * unit;
     }
     case 2u: {
       // Fired clay: cloudy body, dark iron specks, a few pale grains.

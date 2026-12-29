@@ -34,7 +34,7 @@ export function paint(b: SceneBuilder, color: Pigment | Vec3, extra: Omit<Materi
   return b.material({ color: rgb, ...extra });
 }
 
-export const paints = (b: SceneBuilder, colors: readonly Pigment[], extra: Omit<MaterialDesc, 'color'> = {}): number[] =>
+export const paints = (b: SceneBuilder, colors: readonly (Pigment | Vec3)[], extra: Omit<MaterialDesc, 'color'> = {}): number[] =>
   colors.map((c) => paint(b, c, extra));
 
 /** The ground used by most scenes: a quiet checker that gives the eye a sense of scale. */
@@ -47,6 +47,9 @@ export function read(options: Record<string, number>, o: SceneOption): number {
   const x = options[o.id];
   return x === undefined || !Number.isFinite(x) ? o.value : Math.min(o.max, Math.max(o.min, x));
 }
+
+/** The present value of a `live` option while a scene runs that was built with `options`. */
+export const present = (rt: SceneRuntime, options: Record<string, number>, o: SceneOption): number => read(rt.options ?? options, o);
 
 /** A log-scale count slider. */
 /** `auto`: the most that the scene opens with by itself on a fast graphics card. */

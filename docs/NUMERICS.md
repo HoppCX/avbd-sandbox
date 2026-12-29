@@ -134,6 +134,56 @@ out too fast). Contacts per tick that are deeper than 30 mm, 10 iterations, befo
 0.05, wrecking ball 0.67 and 0.07. The deepest contact of all is as deep as before. The energy that 20 random drops gain is unchanged, whether
 with 1 substep of 10 iterations, 5 of 5 or 8 of 3.
 
+## Impacts
+
+A ball, cube, chip, rod or capsule of 5 to 20 cm flies, spinning, at a plate of 2 x 2 m that is 2 to 10 cm thick, tilted at random and fixed, heavy (0.4 to 2 t) or light (24 to 120 kg).
+Nothing may come out on the other side, and there is no more energy afterwards than before. 300 throws per number (before: 200), 1 substep of 10 iterations:
+
+| | 20 m/s | 40 | 60 | 100 |
+| --- | --- | --- | --- | --- |
+| through a fixed plate, before | 2.0% | 7.5% | 10.5% | 13.5% |
+| **now** | 0 | 0.3% | 0.7% | 0 |
+| through a heavy one, before | 2.0% | 8.0% | 11.5% | 15.5% |
+| **now** | 0 | 0.3% | 0.7% | 0 |
+| through a light one, before | 3.0% | 7.5% | 16.5% | 25.0% |
+| **now** | 1.0% | 3.3% | 8.0% | 10.0% |
+| more energy than at the start (heavy plate), before | | 6% of throws, up to 18 times | 7%, 88 times | 12%, 99 times |
+| **now** | none | none | none | none |
+
+Four changes did this; the formulas are in ARCHITECTURE.md, "Rotations" and "Contacts".
+
+- **The turn of a step is a rotation vector, with the inertia of x^t.** Measured by 2 sin(theta / 2), a turn has less energy the larger it is, and the
+  minimiser finds that out: the light body took on spin that nobody had paid for. Now the step minimises the true kinetic energy under
+  constraints that are linear in the unknown.
+- **A turn of at most 1 rad beside the free one.** The rows know four points of a body as they were; they are satisfied by turns that wrap it around the plate.
+  Without a bound a light hinged box between its anchor and a ball of 265 kg gained 143,000 times its energy. Bounds between 0.5 and 1.5 rad do about the same.
+  A resisting torque from 0.5 rad on in place of the bound was no better and is one more constant.
+- **Contacts where the bodies meet**, not where they are when the step begins. Without this one, all else equal, 5.7% pass a fixed plate at 100 m/s.
+- **Two contacts for a capsule over a face at any tilt.** With the nearest point alone it lands on its tip and swings the other end through.
+
+The light plates move and spin within the step of the hit, which the pair knows nothing of when its contacts are found. At 5 and 10 m/s 1 of 1,800 throws passes.
+
+A player of random scenes (`tests/unit/fuzz.ts`: stacks, chains, ropes, cloth, spawns inside other bodies, a grab, blasts, gravity from -30 to 5, all parameters
+to their ends) found three more causes:
+
+- **Eq. 14 for friction.** With `stiffnessRescaling` a contact that kept sliding had no stiffness at all, since the force at its bound does not change. Friction pushed
+  the body past rest and on, and its energy grew without limit, once 1e21 times. Friction now takes the secant stiffness in both modes.
+  Bounding it by lambda_n+ in this mode helps as well, and neither is enough: of 260 scenes with parameters at their ends, 74 of which rescale, the worst gains 6e16
+  times its energy with the bound alone, 750 times with the stiffness alone, 10 times with both.
+- **The speed of a repair.** A share of the error per step is a speed that grows with the number of substeps. With 8 of them a box spawned 0.6 m deep in the ground came
+  out at 2.9 m/s, now 1.2, and two bodies linked half a metre apart met at 8.4 m/s, now 5.
+- **Corners out of reach.** Of a thin box on the ground all eight corners can be within reach of the contacts, and the CPU solver, which chose four by distance from each
+  other, could leave out one it stood on and rocked for ever. It now takes those of the lowest face, as the GPU did.
+
+Tried and left out: contacts that start stiffer or softer (ac = 300 or 1,000 lets stacks sink in two and four times as far); stiffness that rises within a step with
+the load; dropping the multiplier of a contact that opens during the iterations, which cured small gains in piles but blew up one scene in 300.
+
+What feeds the gains that are left (see "Known limits") is the multiplier that an impact hands to the next step. If it may at most double per step, plus 3 g for the
+lighter body, all are gone: no drop of 16 mixed bodies at 8 substeps of 3 iterations gains more than 1%, and a ball at 100 m/s that pins a crate to the ground no longer
+leaves with 2.4 times the energy. But loads that do last arrive late, and the deepest contact of a drop goes from 60 to 90 mm (1 of 10) and from 8 to 28 (8 of 3).
+Forgetting it only for contacts that were open when the step began cures the same two and costs less, 58 to 67 mm and 9 to 14, but three more of 600 random scenes then jitter at rest. Since it is depth
+that a visitor sees, and no scene runs at 8 of 3, both are left out.
+
 ## Friction
 
 Three things were needed for accurate stopping distances. Worst error against the exact solution of the time-stepped problem, 5 m/s,
@@ -200,17 +250,20 @@ constraints are evaluated from x - x^t, never from world positions, and all stif
 - **5 iterations are few for 50 links.** Nothing is gained, but the ball lags the true swing by up to 40% of the length within 2 s, as in the
   paper's Fig. 7b, and with 5 or 10 iterations a hanging chain keeps bouncing by 3 to 6 cm. With 20 it comes to rest.
 - **Loads that arrive through contacts** open the joints below them for a moment, see "Loaded chains".
-- **Light bodies penetrate by 5 to 10 cm for a moment when they are hit hard.** More iterations do not help. Contacts are found once per step, at most four
-  per pair, and linearised, but a 1 kg block in a hopper is turned by 0.3 to 0.5 rad within the step of such an impact and arrives on a corner that was not
-  among the four. Substeps do help: in the hopper with 1,000 blocks 2 substeps of 5 iterations leave 0.05 contacts per tick deeper than 30 mm, 1 of 10
-  leaves 2.4, at the same cost for the solver. That scene therefore uses 2 of 5.
+- **Light bodies still go deep when they are thrown into others.** Contacts are found once per step. A light block that is hit hard moves farther than its own size
+  within that step, into neighbours it had no contact with. Substeps help, iterations hardly. Contacts deeper than 30 mm per tick,
+  measured on the true shapes: 48 blocks of 1 to 8 kg under a ball of 1.3 t at 20 m/s 5.5 with 1 substep of 10 iterations, 2.4 with 1 of 200, 2.2 with 2 of 5, 0.5 with
+  4 of 5. In the hopper with 500 blocks 0.8 (1.1 before "Impacts") and 0.17 (0.07 before, a handful of contacts either way); that scene uses 2 of 5. In a wall of 12 x 8 bricks none
+  (1.0 before).
 - **Fig. 10 stands when aligned.** Give each box an offset of 2% of the smallest half width and it topples within 20 s. The lowest box
   carries 4,000 or more times its weight there, and the equilibrium is barely stable.
-- **Many substeps with very few iterations can still feed energy into a collapse.** Of 20 drops of 16 mixed bodies, the energy rose by more than 5% in 3
-  with 8 substeps of 3 iterations, in 3 with 8 of 4 and in 1 with 5 of 5; at worst a pile had 44% more than at the start.
-  The load term of the contacts has part in this, for the same reason as that of the joints had. Of 160 drops at 8 substeps of 3, 5 rose by over
-  5% with ac = 100, 1 with 300 or 1,000. But without any load term it was 8 of 40, and with 300 loaded stacks sink in twice as far
+- **Many substeps with very few iterations can still feed energy into a collapse.** Of 60 drops of 16 mixed bodies 3 rose by more than 5% with 8 substeps of
+  3 iterations, by 19% at worst (4 before "Impacts", 90%), none with 1 of 10 or 5 of 5. What is left is a light body pinched between two that weigh tonnes: three
+  iterations do not settle who carries it. The load term of the contacts has part in this, for the same reason as that of the joints had. Of 160 drops at 8 substeps
+  of 3, 5 rose by over 5% with ac = 100, 1 with 300 or 1,000. But without any load term it was 8 of 40, and with 300 loaded stacks sink in twice as far
   (1 : 10,000 at 10 iterations 17 mm instead of 7), so it stays. The mass on a contact cannot be read from the scene like that on a link.
+- **kStart = 1,000 together with `stiffnessRescaling`** can blow up a pile: 3 of 200 random scenes with parameters at their ends. So can alpha = 0 for joints, as the paper
+  says. With beta = 0 and a small kStart a body sinks through the ground.
 - **A box that lands on a slope steeper than the dynamic friction angle** may start to slide although static friction would hold it: within the
   step of the impact its slip is that of a moving body.
 - **Nearly incompressible tets** (lambda / mu = 100) are about 10% too soft with 10 iterations. At lambda / mu up to 6 the error is 0.5%.

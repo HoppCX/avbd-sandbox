@@ -7,6 +7,7 @@
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef, SceneOption, SceneRuntime, Vec3 } from '../types.ts';
 import * as quat from '../../math/quat.ts';
+import * as v3 from '../../math/vec.ts';
 import { floor, onAction, paint, paints, read } from './common.ts';
 
 const RELEASE: SceneOption = { id: 'release', label: 'Release joint: weak to strong', min: 1, max: 3, step: 1, value: 2 };
@@ -19,7 +20,7 @@ const SHORT = 1.1;
 /** Depth of the counterweight's centre below its hinge. */
 const HANG = 0.55;
 const COUNTERWEIGHT = 200;
-const STONE = 0.15;
+const STONE = 0.2;
 const STONE_MASS = 6;
 
 export const trebuchet: SceneDef = {
@@ -36,14 +37,20 @@ export const trebuchet: SceneDef = {
     floor(b, [0.68, 0.7, 0.55], 0.6);
     const timber = paints(b, ['umber', 'sienna'], { roughness: 0.85, pattern: 1 });
     const iron = paint(b, 'iron', { roughness: 0.45, metalness: 0.7 });
-    const stone = paint(b, 'slate', { roughness: 0.9, pattern: 3 });
+    const stone = paint(b, 'vermilion', { roughness: 0.6, pattern: 5 });
     const rim = paint(b, 'bone', { roughness: 0.7 });
-    const crates = paints(b, ['vermilion', 'bone', 'ochre', 'verdigris'], { roughness: 0.7, pattern: 1 });
+    const crates = paints(b, ['teal', 'ochre', 'prussian', 'verdigris'], { roughness: 0.7, pattern: 1 });
 
     for (const side of [-1, 1]) {
       const z = side * 0.62;
       b.box([0.1, PIVOT / 2, 0.08], { at: [0, PIVOT / 2, z], motion: 'static', material: timber[0]! });
       b.box([1.6, 0.06, 0.08], { at: [0, 0.06, side * 0.82], motion: 'static', material: timber[1]! });
+      for (const end of [-1, 1]) {
+        const foot: Vec3 = [end * 1.4, 0.1, side * 0.74], head: Vec3 = [end * 0.06, PIVOT * 0.72, side * 0.66];
+        b.visual(b.anchorBody(), { type: 'box', half: [0.055, v3.distance(foot, head) / 2, 0.045] }, {
+          pos: v3.lerp(foot, head, 0.5), rot: quat.fromTo([0, 1, 0], v3.normalize(v3.sub(head, foot))), material: timber[1]!,
+        });
+      }
       b.visual(b.anchorBody(), { type: 'cylinder', radius: 0.09, halfLength: 0.12 }, {
         pos: [0, PIVOT, z], rot: quat.fromAxisAngle([1, 0, 0], Math.PI / 2), material: iron,
       });
@@ -72,11 +79,11 @@ export const trebuchet: SceneDef = {
     b.hinge(arm, weight, elbow, [0, 0, 1]);
 
     // The stone sits in a cup beside the tip, clear of the arm, so that once released nothing strikes it again.
-    const beside = 0.25;
+    const beside = 0.3;
     const ball = b.sphere(STONE, { at: [tip[0], tip[1], beside], mass: STONE_MASS, friction: 0.6, material: stone });
     b.ball(arm, ball, [tip[0], tip[1], beside], { breakForce: release });
-    b.visual(arm, { type: 'torus', radius: 0.12, tube: 0.022 }, { pos: [-half, -0.1, beside], material: rim });
-    b.visual(arm, { type: 'box', half: [0.04, 0.02, 0.09] }, { pos: [-half, -0.1, 0.13], material: rim });
+    b.visual(arm, { type: 'torus', radius: 0.15, tube: 0.022 }, { pos: [-half, -0.1, beside], material: rim });
+    b.visual(arm, { type: 'box', half: [0.04, 0.02, 0.1] }, { pos: [-half, -0.1, 0.13], material: rim });
 
     // The counterweight stands on a prop that is later knocked away. It starts sunk by the contact slop, so that the prop
     // takes the load from the first step and the arm does not move (and jolt the stone joint) before it is loosed.
@@ -108,7 +115,9 @@ export const trebuchet: SceneDef = {
     b.script((rt) => {
       if (rt.tick === 90) loose(rt);
       manual(rt);
-      if (stop.loosed >= 0 && rt.tick === stop.loosed + 30) rt.setBodyVelocity(prop, [0, 0, 0]);
+      // Once it is clear of the weight, the block drops into the ground, out of sight.
+      if (stop.loosed >= 0 && rt.tick === stop.loosed + 10) rt.setBodyVelocity(prop, [0, -6, 0]);
+      if (stop.loosed >= 0 && rt.tick === stop.loosed + 60) rt.setBodyVelocity(prop, [0, 0, 0]);
     });
 
     b.params({ substeps: 4, iterations: 10 });

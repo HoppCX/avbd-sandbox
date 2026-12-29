@@ -135,7 +135,6 @@ await withApp({ width, height, renderScale: show ? 1 : 0.15 }, async (open) => {
     const still = await page.evaluate((theme) => {
       const { state, actions } = window.__avbd;
       if (theme) actions.setView('theme', theme);
-      state.ui.welcome.value = false;
       state.playing.value = !state.scene.value.still;
       return Boolean(state.scene.value.still);
     }, /** @type {any} */ (process.env.THEME ?? null));

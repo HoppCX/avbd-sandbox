@@ -1,6 +1,7 @@
-// Every scene, in the order the gallery shows them: the paper's figures first, in figure order, then the rest.
+// Every scene, in the order in which one leafs through them: within each part the most striking first, and neighbours that differ.
 
 import type { SceneDef } from './types.ts';
+import { letters } from './scenes/letters.ts';
 import { pile } from './scenes/pile.ts';
 import { piles } from './scenes/piles.ts';
 import { springs } from './scenes/springs.ts';
@@ -26,6 +27,8 @@ import { trebuchet } from './scenes/trebuchet.ts';
 import { drum } from './scenes/drum.ts';
 import { tensegrity } from './scenes/tensegrity.ts';
 import { jelly } from './scenes/jelly.ts';
+import { suspension } from './scenes/suspension.ts';
+import { mangle } from './scenes/mangle.ts';
 import { trampoline } from './scenes/trampoline.ts';
 import { curtain } from './scenes/curtain.ts';
 import { ragdolls } from './scenes/ragdolls.ts';
@@ -34,10 +37,11 @@ import { stress } from './scenes/stress.ts';
 import { blank } from './scenes/blank.ts';
 
 export const SCENES: readonly SceneDef[] = [
-  pile, piles, springs, flag, cards, pendulum, chains, stack, friction, chainmail, wall, clothrain,
-  arch, bridge, jenga, demolition, siege, domino,
-  contraption, rover, walker, trebuchet, drum, tensegrity,
-  jelly, trampoline, curtain, ragdolls,
+  letters, contraption, siege, mangle, walker, suspension, domino,
+  wall, clothrain, cards, pile, chainmail, pendulum, piles, flag, stack, friction, chains, springs,
+  demolition, arch, jenga, bridge,
+  rover, trebuchet, ragdolls, drum, tensegrity,
+  curtain, jelly, trampoline,
   avalanche, stress,
   blank,
 ];

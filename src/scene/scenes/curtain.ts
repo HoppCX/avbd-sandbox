@@ -2,6 +2,7 @@
 
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef } from '../types.ts';
+import { DEFAULT_PARAMS } from '../../sim/defaults.ts';
 import { floor, integerOption, onAction, paint, paints, read, rollingSpin, PIGMENT } from './common.ts';
 
 const DETAIL = integerOption('columns', 'Vertices across', 20, 140, 72);
@@ -97,6 +98,13 @@ export const curtain: SceneDef = {
       }
     }
 
+    // A draught, to show what the thing is made of. After ten seconds it leaves the cloth to whoever cuts it.
+    const dt = DEFAULT_PARAMS.dt;
+    b.script((rt) => {
+      if (rt.time > 10) return;
+      const strength = 1.7 * Math.sin((rt.time / 10) * Math.PI);
+      rt.field({ kind: 'wind', center: [1.7 * Math.sin(1.1 * rt.time), 1.2, 0], radius: 2, strength: strength * dt, direction: [0.3, 0, Math.sin(2.1 * rt.time) + 0.4] });
+    });
     b.script(onAction((rt) => {
       const velocity: [number, number, number] = [0, 1.5, -9];
       rt.spawn({

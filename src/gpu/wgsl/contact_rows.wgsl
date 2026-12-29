@@ -9,13 +9,14 @@ struct ContactForce {
 }
 
 /// Friction is bounded by mu times `coneLoad`. The primal step passes the multiplier of the last dual update, because with lambda_n+
-/// the bound would jump about within a sweep; the dual step passes a negative value to use the normal force it has just found. Eq. 14 takes
-/// lambda_n+ always: it leaves a clamped row hardly any stiffness, and friction that outlives the pressure would shoot light bodies away.
+/// the bound would jump about within a sweep; the dual step passes a negative value to use the normal force it has just found. With Eq. 14
+/// it is lambda_n+ always: a normal row that has come loose is then hardly stiff, and friction that outlives the pressure would shoot light bodies away.
 fn contactForce(
-  c0: vec3f, delta: vec3f, lambda: vec3f, k: vec3f, friction: vec2f, sticking: bool, alpha: f32, coneLoad: f32, approach: f32,
+  c0: vec3f, delta: vec3f, lambda: vec3f, k: vec3f, friction: vec2f, sticking: bool, wanted: f32, coneLoad: f32, approach: f32,
 ) -> ContactForce {
   // Errors inside the slop band are regularised like penetration, a real gap is kept in full, and what is deeper than a contact at rest is
   // repaired as fast as the errors of other constraints, within reason (docs, "Regularisation").
+  let alpha = gentleAlpha(wanted, c0.x, CONTACT_REPAIR_MAX);
   let extra = min(REPAIR_SPEED * params.dt, (alpha - min(alpha, linkAlpha())) * max(c0.x - DEEP_PENETRATION, 0.0));
   let c = vec3f(c0.x - alpha * max(c0.x, -params.contactSlop) + extra, (1.0 - alpha) * c0.yz) + delta;
   let normal = min(k.x * c.x + lambda.x, LAMBDA_MAX);
@@ -41,10 +42,10 @@ fn contactForce(
     return out;
   }
   // The secant stiffness of the clamped force. With the full k_t a sliding block would need dozens of iterations to notice its
-  // friction. Eq. 14 divides the change of the force instead of the force itself.
+  // friction. Eq. 14 divides only the change of the force by C, which leaves a contact that keeps sliding without any
+  // stiffness, and its friction then overshoots and drives the body.
   let held = raw * (bound / size);
-  let change = select(bound, length(held - lambda.yz), rescale);
-  let secant = change / max(length(c.yz), 1e-20);
+  let secant = bound / max(length(c.yz), 1e-20);
   out.lambda = vec3f(out.lambda.x, held);
   out.k = vec3f(out.k.x, min(k.yz, vec2f(secant)));
   out.slip = true;

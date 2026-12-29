@@ -1,39 +1,15 @@
-import type { ComponentChildren, JSX } from 'preact';
+import type { JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { SPAWN_MATERIALS, type ConfigurableTool, SPEEDS, type SpawnMaterialId, type Speed, type ToolId, type ToolOptions, usableTools } from '../app/state.ts';
+import { SPAWN_MATERIALS, SPEEDS, type ConfigurableTool, type SpawnMaterialId, type Speed, type ToolOptions, usableTools } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { Check, Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
 import type { IconName } from './icons.tsx';
-import { coarsePointer, narrow } from './media.ts';
+import { useLinger } from './linger.ts';
+import { narrow } from './media.ts';
 import { SheetGrip, useSheet } from './sheet.tsx';
 import { RewindButton, TimeBar } from './TimeBar.tsx';
 import { linearScale, logScale, type Scale } from './scales.ts';
-
-interface ToolInfo {
-  id: ToolId;
-  name: string;
-  shortcut: string;
-  /** What to do with it. Also the instruction in the options slip. */
-  use: string;
-  /** The same for while time stands still, if that makes a difference. */
-  still?: string;
-}
-
-export const TOOLS: readonly ToolInfo[] = [
-  { id: 'grab', name: 'Grab', shortcut: 'G', use: 'Drag a body. The pull is a soft spring, so heavy things follow slowly. The wheel brings it closer, the right button turns it.', still: 'Drag a body to where it should be, with all that hangs on it. It snaps to what is there. Hold Shift to place it freely.' },
-  { id: 'throw', name: 'Throw', shortcut: 'T', use: 'Click to throw a ball at what is under the pointer. Hold to throw it harder.' },
-  { id: 'spawn', name: 'Spawn', shortcut: 'S', use: 'Click a surface to set a body on it. Hold to pour.', still: 'Click to set a piece, drag for a row or a tower. Pieces snap to each other. Hold Shift to place them freely, press D to copy one.' },
-  { id: 'blast', name: 'Blast', shortcut: 'B', use: 'Click to push, pull or stir everything inside the radius.' },
-  { id: 'cut', name: 'Cut', shortcut: 'X', use: 'Draw a line across cloth, ropes, springs and joints. Everything marked comes apart when you let go.' },
-  { id: 'link', name: 'Link', shortcut: 'L', use: 'Drag from one body to another, or to empty space to pin it there. A hinge turns about the face you begin on.' },
-  { id: 'remove', name: 'Remove', shortcut: 'Del', use: 'Click a body to take it out of the scene.' },
-];
-
-/** Fingers have no Shift key. */
-const instruction = ({ use, still = use }: ToolInfo, playing: boolean): string => {
-  const text = playing ? use : still;
-  return coarsePointer.value ? text.replace(/^Click/, 'Tap').replace(/ Hold Shift [^.]*\./, '') : text;
-};
+import { chooseTool, hasOptions, instruction, TOOLS } from './tools.ts';
 
 /** 1/8 as a proper case fraction: the fonts have no single glyph for it. */
 export function SpeedLabel({ speed }: { speed: Speed }): JSX.Element {
@@ -46,22 +22,12 @@ export function Transport(): JSX.Element {
   const { ui } = state;
   const playing = state.playing.value;
   const usable = usableTools(state);
+  /** A figure of the Lab has only the tools that work in it. What an exercise does without has sunk into the dock. */
+  const tools = state.lab.value ? TOOLS.filter((t) => usable?.includes(t.id) ?? true) : TOOLS;
   const tool = state.tool.value;
   const open = ui.toolOptionsOpen.value;
+  const [options, leaving] = useLinger(open && hasOptions(state, tool) ? tool : null);
   const dock = useRef<HTMLDivElement>(null);
-
-  const choose = (id: ToolId) => {
-    // On a small screen the options would cover what the tool is for. The first tap says how to use it, the second one opens them.
-    if (narrow.value && id !== tool) {
-      ui.toolOptionsOpen.value = false;
-      state.notice.value = { text: instruction(TOOLS.find((t) => t.id === id)!, playing), tone: 'info' };
-    } else {
-      ui.toolOptionsOpen.value = id === tool ? !open : true;
-      // The options begin with the same words.
-      if (narrow.value) state.notice.value = null;
-    }
-    actions.setTool(id);
-  };
 
   return (
     <div class="transport slip" ref={dock}>
@@ -69,23 +35,25 @@ export function Transport(): JSX.Element {
       <div class="transport-time" role="group" aria-label="Time">
         <RewindButton />
         <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} shortcut={state.sceneKeys.value.includes(' ') ? 'K' : 'Space'} class="is-primary" onClick={() => actions.togglePlay()} />
-        <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />
+        {/* A thumb asks for the way back rather than for a sixtieth of a second. */}
+        {!narrow.value && <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />}
         <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
         <SpeedControl />
         {!narrow.value && <SoundButton />}
       </div>
       {narrow.value && <PanelButtons />}
-      <div class="transport-tools" role="group" aria-label="Tools">
-        {TOOLS.map((t) => (
+      <div class="transport-tools" role="group" aria-label="Tools" style={{ '--count': tools.length, '--at': tools.findIndex((t) => t.id === tool) }}>
+        {tools.map((t) => (
           <IconButton
-            key={t.id} icon={t.id === 'blast' ? state.toolOptions.value.blast.kind : t.id} label={t.name} shortcut={t.shortcut}
-            class={usable !== null && !usable.includes(t.id) ? 'is-away' : ''} pressed={t.id === tool} expanded={t.id === tool && open} disabled={usable !== null && !usable.includes(t.id)} onClick={() => choose(t.id)}
+            key={t.id} icon={t.id === 'blast' ? state.toolOptions.value.blast.kind : t.id} label={t.name} shortcut={t.shortcut} hint={t.id === tool && hasOptions(state, t.id) ? `${t.name} options` : undefined}
+            class={usable?.includes(t.id) === false ? 'is-away' : ''} disabled={usable?.includes(t.id) === false}
+            pressed={t.id === tool} expanded={t.id === tool && hasOptions(state, t.id) ? open : undefined} onClick={() => chooseTool(state, actions, t.id)}
           >
             <span class="tool-name">{t.name}</span>
           </IconButton>
         ))}
       </div>
-      {open && <ToolSlip key={tool} info={TOOLS.find((t) => t.id === tool)!} dock={dock} />}
+      {options && <ToolSlip key={options} tool={options} leaving={leaving} dock={dock} />}
     </div>
   );
 }
@@ -130,9 +98,10 @@ function SpeedControl(): JSX.Element {
   );
 }
 
-function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElement | null } }): JSX.Element {
-  const { ui, playing, exercise } = useUi().state, inspecting = ui.inspector.value !== null;
-  const ref = useSheet<HTMLDivElement>(true, () => void (ui.toolOptionsOpen.value = false));
+function ToolSlip({ tool, leaving, dock }: { tool: ConfigurableTool; leaving: boolean; dock: { current: HTMLDivElement | null } }): JSX.Element {
+  const info = TOOLS.find((t) => t.id === tool)!;
+  const { state } = useUi(), inspecting = state.ui.inspector.value !== null;
+  const ref = useSheet<HTMLDivElement>(true, () => void (state.ui.toolOptionsOpen.value = false));
   // At the right edge, because what one works on is in the middle. Where a panel is open there, above the tool's own button.
   useLayoutEffect(() => {
     const place = (): void => {
@@ -147,11 +116,11 @@ function ToolSlip({ info, dock }: { info: ToolInfo; dock: { current: HTMLDivElem
     return () => window.removeEventListener('resize', place);
   }, [inspecting]);
   return (
-    <div class="tool-slip slip" ref={ref} role="group" aria-label={`${info.name} options`}>
+    <div class={`tool-slip slip${leaving ? ' is-leaving' : ''}`} ref={ref} role="group" aria-label={`${info.name} options`}>
       <SheetGrip />
       <h3 class="sheet-hold">{info.name}</h3>
-      <p>{instruction(info, playing.value)}</p>
-      {!exercise.value?.info.options?.[info.id as ConfigurableTool] && <ToolForm tool={info.id} />}
+      <p>{instruction(info, state.playing.value)}</p>
+      <ToolForm tool={tool} />
     </div>
   );
 }
@@ -185,7 +154,7 @@ const links: readonly Choice<ToolOptions['link']['kind']>[] = ([['ball', 'Ball']
   .map(([value, label]) => ({ value, label, icon: value satisfies IconName }));
 const materials = (Object.keys(SPAWN_MATERIALS) as SpawnMaterialId[]).map((value) => ({ value, label: SPAWN_MATERIALS[value].label }));
 
-function ToolForm({ tool }: { tool: ToolId }): ComponentChildren {
+function ToolForm({ tool }: { tool: ConfigurableTool }): JSX.Element {
   const { state, actions } = useUi();
   const all = state.toolOptions.value;
   switch (tool) {
@@ -220,9 +189,5 @@ function ToolForm({ tool }: { tool: ToolId }): ComponentChildren {
       );
     case 'link':
       return <Choices look="tiles" label="Kind of link" value={all.link.kind} choices={links} onChange={(kind) => actions.setToolOptions('link', { kind })} />;
-    case 'grab':
-    case 'cut':
-    case 'remove':
-      return null;
   }
 }

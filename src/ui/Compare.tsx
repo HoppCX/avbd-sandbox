@@ -5,7 +5,7 @@ import { OFFERS, PLAIN_VBD, readingLines, rivalOf, type Rival, type RivalKind, t
 import { useUi } from './context.ts';
 import { Choices, NumberField, Slider, type Choice } from './controls.tsx';
 import { Icon } from './icons.tsx';
-import { narrow } from './media.ts';
+import { narrow, sideways } from './media.ts';
 import { PARAMS } from './params.tsx';
 
 /** One press of an arrow key moves the divider by this share of the window, with Shift by the second. */
@@ -17,7 +17,7 @@ const KINDS: readonly Choice<RivalKind>[] = [
 ];
 
 /** What stands along the upper edge of the page. The titles go below it where they would meet. */
-const BLOCKS = '.masthead, .inspector:not(.is-open) .tabs';
+const BLOCKS = '.masthead, .caption-body:not(.is-folded), .inspector:not(.is-open) .tabs';
 /** Pixels between the titles and everything else, and between a title and the line. */
 const CLEAR = 10, GAP = 14;
 
@@ -27,7 +27,9 @@ function placeTitles(root: HTMLElement | null, at: number): void {
   if (!root || !titles) return;
   const [left, right] = [...titles.children].map((el) => (el as HTMLElement).offsetWidth + GAP + CLEAR) as [number, number];
   const end = (!narrow.value && document.querySelector('.inspector.is-open')?.getBoundingClientRect().left) || window.innerWidth;
-  const x = Math.max(left, Math.min(end - right, at * window.innerWidth));
+  // On its side a phone has no height to give away, but room next to the masthead.
+  const start = sideways.value ? document.querySelector('.masthead')?.getBoundingClientRect().right ?? 0 : 0;
+  const x = Math.max(start + left, Math.min(end - right, at * window.innerWidth));
   const met = [...document.querySelectorAll(BLOCKS)].map((el) => el.getBoundingClientRect()).filter((r) => r.right > x - left && r.left < x + right);
   root.style.setProperty('--middle', `${x}px`);
   titles.style.top = met.length > 0 ? `${Math.round(Math.max(...met.map((r) => r.bottom)) + CLEAR)}px` : '';
@@ -44,7 +46,7 @@ export function CompareOffer(): JSX.Element | null {
       <button type="button" class="link" aria-keyshortcuts="Y" onClick={() => actions.compare(on ? null : offer?.rival ?? PLAIN_VBD)}>
         <Icon name="compare" size={18} /> {on ? 'Stop comparing' : offer && offer.rival.by !== 'method' ? 'Compare two settings' : 'Compare with plain VBD'} <kbd>Y</kbd>
       </button>
-      {!on && offer && state.ui.captionOpen.value && <p class="aside">{offer.fate}</p>}
+      {!on && offer && <p class="aside">{offer.fate}</p>}
     </div>
   );
 }
@@ -76,7 +78,7 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
     for (const el of document.querySelectorAll('.masthead, .inspector, .compare-side')) observer.observe(el);
     observer.observe(document.documentElement);
     return () => observer.disconnect();
-  }, [state.ui.visible.value, state.ui.inspector.value]);
+  }, [state.ui.visible.value, state.ui.inspector.value, state.ui.captionOpen.value]);
 
   const drag = (e: PointerEvent): void => {
     if (e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return;
@@ -109,7 +111,7 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
 
   return (
     <div class={`compare${state.recording.value === null ? '' : ' is-filmed'}`} ref={root} role="group" aria-label="Comparison">
-      <div class="compare-line" onPointerDown={drag} onDblClick={() => actions.moveDivider(0.5)} onWheel={wheel} aria-hidden="true" />
+      <div class="compare-line" onPointerDown={drag} onDblClick={() => actions.moveDivider(null)} onWheel={wheel} aria-hidden="true" />
       <div class="compare-titles">
         <p class="compare-side"><Name name={left} /><Lines side={0} /></p>
         <div class="compare-side">
@@ -123,7 +125,7 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
       <div
         class="compare-knob" ref={knob} role="slider" tabIndex={0} aria-label={`Divider between ${left.method} on the left and ${right.method} on the right`}
         aria-valuemin={0} aria-valuemax={100} aria-orientation="horizontal"
-        onPointerDown={drag} onKeyDown={press} onDblClick={() => actions.moveDivider(0.5)}
+        onPointerDown={drag} onKeyDown={press} onDblClick={() => actions.moveDivider(null)}
       >
         <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="m14.5 14-6 6 6 6M25.5 14l6 6-6 6" /></svg>
       </div>

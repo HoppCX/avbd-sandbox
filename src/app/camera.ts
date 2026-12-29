@@ -395,6 +395,9 @@ export class OrbitCamera {
     return { x: (left + this.width - right) / 2, y: (top + this.height - bottom) / 2 };
   }
 
+  /** The same from left to right, as a share of the canvas. */
+  get middleShare(): number { return this.middle.x / this.width; }
+
   private above(p: Vec3): Vec3 { return this.floor !== null && p[1] < this.floor ? [p[0], this.floor, p[2]] : p; }
 
   private stepBack(): number {

@@ -93,15 +93,18 @@ async function walkThrough(open) {
   });
   await step('time runs backwards and goes on from there', async () => {
     const past = () => world(() => { const { first, last, at } = window.__avbd.app.world.past; return { first, last, at }; });
+    // What records it is compiled after the solver.
+    await page.waitForFunction(() => window.__avbd.app.world['recording'], undefined, { timeout: 60_000 });
+    await advance(page, 40);
     const before = await past();
-    assert.equal(before.first, 0);
+    assert.ok(before.last - before.first >= 40);
     await page.evaluate(() => window.__avbd.actions.scrub(0.5));
     await page.waitForFunction((t) => window.__avbd.app.world.past.at === t, before.last - 30, { timeout: 60_000 });
     await page.evaluate(() => window.__avbd.actions.scrub(null));
     await settled(page);
     assert.equal((await past()).last, before.last, 'a paused world forgot what is ahead');
     await press('.');
-    assert.deepEqual(await past(), { first: 0, last: before.last - 28, at: null });
+    assert.deepEqual(await past(), { first: before.first, last: before.last - 28, at: null });
   });
   await step('spawn, throw, link and remove', async () => {
     const { live } = await stats(page);
@@ -159,6 +162,36 @@ async function walkThrough(open) {
     await advance(page, 20);
     await page.evaluate(() => window.__avbd.actions.resetParams());
     assert.equal(await world(() => window.__avbd.app.world.params.method), 'avbd');
+  });
+  await step('a scene is solved twice, and the divider follows mouse and keys', async () => {
+    const both = () => world(() => { const { first, second } = /** @type {any} */ (window.__avbd.app.world); return [first, second].map((w) => ({ method: w.params.method, tick: w.tick, bodies: w.bodyCount })); });
+    const at = () => world(() => window.__avbd.state.divider.value);
+    await press('y');
+    await page.waitForFunction(() => window.__avbd.app.sides.on, undefined, { timeout: 120_000 });
+    await page.evaluate(() => { window.__avbd.state.playing.value = false; return window.__avbd.ready(); });
+    await page.waitForFunction(() => window.__avbd.app.sides.at === window.__avbd.state.divider.value, undefined, { timeout: 60_000 });
+    await advance(page, 12);
+    await page.evaluate(() => window.__avbd.app.world.spawn({ shape: { type: 'sphere', radius: 0.2 }, pos: [0, 4, 0] }));
+    await advance(page, 12);
+    const [left, right] = await both();
+    assert.deepEqual([left.method, right.method], ['avbd', 'vbd']);
+    assert.deepEqual([right.tick, right.bodies], [left.tick, left.bodies]);
+    const knob = await page.locator('.compare-knob').boundingBox(), before = await at();
+    await page.mouse.move(knob.x + 20, knob.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(knob.x + 20 - 0.2 * width, knob.y + 10, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(Math.abs((await at()) - before + 0.2) < 0.01, `the divider went from ${before} to ${await at()}`);
+    await press('ArrowRight');
+    assert.ok(Math.abs((await at()) - before + 0.18) < 0.01);
+    await page.waitForFunction(() => location.hash.includes(`vs=method&at=${window.__avbd.state.divider.value.toFixed(3)}`));
+    await settled(page);
+    await press('y');
+    assert.equal(await world(() => window.__avbd.app.sides.on), false);
+    await page.waitForFunction(() => !location.hash.includes('vs='));
+    // The world on the left goes on as if nothing had been.
+    await advance(page, 4);
+    assert.deepEqual(await world(() => { const w = /** @type {any} */ (window.__avbd.app.world); return [w.tick, w.bodyCount]; }), [left.tick + 4, left.bodies]);
   });
   await step('every view setting draws', async () => {
     for (const [key, values] of Object.entries({
@@ -257,6 +290,32 @@ async function walkThrough(open) {
     assert.match(page.problems.shift(), /device lost: simulated/);
     await advance(page, 5);
     assert.equal(await world(() => window.__avbd.state.status.value.kind), 'running');
+  });
+  await step('a large scene opens at a size that suits the graphics card, which is not put into the link', async () => {
+    await advance(page, 60); // after that a scene has proved that it runs
+    const [chosen, sized, note, link] = await page.evaluate(async () => {
+      const { actions, app, ready, state } = window.__avbd;
+      state.adaptive.value = true;
+      actions.loadScene('pile');
+      await new Promise((r) => setTimeout(r, 200));
+      await ready();
+      state.adaptive.value = false;
+      return [state.options.value.count, state.sizedOption.value, state.notice.value?.text, app['link'](false)];
+    });
+    assert.equal(sized, 'count');
+    assert.ok(chosen >= 2000 && chosen <= 40_000, `${chosen} blocks`);
+    assert.match(note ?? '', /chosen for this graphics card/);
+    assert.doesNotMatch(link, /count/);
+  });
+  await step('the benchmark fills its table and can be copied', async () => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(() => void window.__avbd.app.bench([{ scene: 'pendulum' }]));
+    await page.waitForFunction(() => window.__avbd.state.bench.value?.running === null, undefined, { timeout: 240_000 });
+    const [row] = await world(() => window.__avbd.state.bench.value.rows);
+    assert.ok(row.tick > 0 && row.tickIndirect > 0 && row.fps > 0, JSON.stringify(row));
+    await page.click('.bench button');
+    await page.waitForSelector('.bench button:text("Copied")');
+    assert.match(await world(() => navigator.clipboard.readText()), /^pendulum +51 /m);
   });
 }
 

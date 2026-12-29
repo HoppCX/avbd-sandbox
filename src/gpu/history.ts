@@ -84,9 +84,13 @@ function layoutsOf(device: GPUDevice) {
   };
 }
 
-/** How much graphics memory the past may take. Phones and small adapters share it with everything else. */
-export function historyBudget(device: GPUDevice): number {
-  return device.limits.maxBufferSize >= 1024 * MB ? 256 * MB : 96 * MB;
+/** Shorter side of the screen in CSS pixels below which it is that of a phone. */
+const PHONE = 600;
+
+/** How much graphics memory the past may take. Phones and small adapters share it with everything else, and a phone ends pages that want too much. */
+export function historyBudget(device: GPUDevice, screen: { width: number; height: number } | undefined = globalThis.screen): number {
+  const phone = screen !== undefined && Math.min(screen.width, screen.height) < PHONE;
+  return device.limits.maxBufferSize >= 1024 * MB && !phone ? 256 * MB : 96 * MB;
 }
 
 /**

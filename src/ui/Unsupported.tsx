@@ -4,6 +4,7 @@ import { findDef } from '../app/catalog.ts';
 import { playOnPaper } from '../app/paper.ts';
 import { useUi } from './context.ts';
 import { Icon } from './icons.tsx';
+import { calm } from './media.ts';
 import { Thumbnail } from './PlateIndex.tsx';
 
 const THROW = 'trebuchet';
@@ -56,7 +57,7 @@ function OnPaper(): JSX.Element {
   const { theme } = useUi().state.view.value;
   useEffect(() => {
     const def = findDef(THROW);
-    if (def) return playOnPaper(canvas.current!, def, theme, THROW_TIME, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (def) return playOnPaper(canvas.current!, def, theme, THROW_TIME, calm.peek());
   }, [theme]);
   return <canvas ref={canvas} class="on-paper" role="img" aria-label="Ink drawing of a trebuchet that throws a stone into stacks of crates" />;
 }

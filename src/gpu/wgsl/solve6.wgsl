@@ -29,7 +29,11 @@ fn diagonalOf(a: mat3x3f) -> vec3f { return vec3f(a[0][0], a[1][1], a[2][2]); }
 
 fn solve3(a: mat3x3f, b: vec3f) -> vec3f { return ldl3Solve(ldl3(a, PIVOT_FLOOR * diagonalOf(a)), b); }
 
-struct Step6 { linear: vec3f, angular: vec3f }
+struct Step6 {
+  linear: vec3f,
+  angular: vec3f,
+  follow: mat3x3f,         // if the turn has to change by d after all, the best translation changes by -follow * d
+}
 
 /// Solves [ll al^T; al aa] [linear; angular] = [fl; fa]. `al` maps a translation to a torque.
 fn solve6(ll: mat3x3f, al: mat3x3f, aa: mat3x3f, fl: vec3f, fa: vec3f) -> Step6 {
@@ -39,5 +43,5 @@ fn solve6(ll: mat3x3f, al: mat3x3f, aa: mat3x3f, fl: vec3f, fa: vec3f) -> Step6 
   let w = mat3x3f(ldl3Solve(top, la[0]), ldl3Solve(top, la[1]), ldl3Solve(top, la[2]));
   let s = aa - transpose(w) * la;
   let angular = ldl3Solve(ldl3(s, PIVOT_FLOOR * diagonalOf(aa)), fa - fl * w);
-  return Step6(ldl3Solve(top, fl) - w * angular, angular);
+  return Step6(ldl3Solve(top, fl) - w * angular, angular, w);
 }

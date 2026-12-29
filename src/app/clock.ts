@@ -40,6 +40,8 @@ export class Clock {
   pace = 1;
   private trip: Trip | null = null;
   private slow = false;
+  /** The world has been paused, which takes no glide in either direction: whoever pauses means this very moment. */
+  private paused = false;
   /** Part of the present tick that has been shown, see Loop. */
   private phase = 1;
 
@@ -50,6 +52,9 @@ export class Clock {
 
   /** Someone is winding time back with a key or a finger right now. */
   get winding(): boolean { return this.trip?.kind === 'rewind' || this.trip?.kind === 'undo' || this.trip?.kind === 'wind'; }
+
+  /** The last seconds are shown once more, for a film. */
+  get replaying(): boolean { return this.trip?.kind === 'replay'; }
 
   /** Seconds the visitor can go back, and how far back the picture is. Null in worlds without a past. */
   get reach(): { behind: number; ahead: number } | null {
@@ -176,6 +181,8 @@ export class Clock {
   }
 
   private glide(dt: number, wanted: number): void {
+    if (wanted === 0 || this.paused) this.pace = wanted;
+    this.paused = wanted === 0;
     this.pace += (wanted - this.pace) * (this.calm() ? 1 : 1 - Math.exp(-GLIDE * dt));
     // Arrives rather than creeps. A tick more or less a minute is nothing one sees, but a pace of exactly one keeps step with the display.
     if (Math.abs(this.pace - wanted) < 0.004 * Math.max(wanted, SLOW)) this.pace = wanted;

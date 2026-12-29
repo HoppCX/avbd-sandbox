@@ -145,9 +145,10 @@ fn touchBox(s: Segment, half: vec3f, margin: f32) -> Touch {
     let depth = s.radius - distance;
     let n = (p - q) / distance;
     if (depth < -margin) { return Touch(n, 0u); }
-    // Lying on a face: two contacts, so that it rests without rocking.
+    // Over a face: a contact at both ends, so that it rests without rocking, and one that lands on its tip does not swing the other through.
     let k = largestOf(abs(n));
-    if (abs(n[k]) > 0.98 && s.half[k] * s.half[k] < 0.01 * length2) {
+    let above = dot(vec3f(p != q), vec3f(1.0)) == 1.0;    // straight above, not beside an edge that would clip the nearest point away
+    if (above || (abs(n[k]) > 0.98 && s.half[k] * s.half[k] < 0.01 * length2)) {
       let range = overFace(s, half, k);
       if ((range.y - range.x) * sqrt(length2) > 0.1 * s.radius) { return touchFace(s, half, k, sign(n[k]), range, margin); }
     }

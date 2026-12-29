@@ -1,5 +1,6 @@
 #import "types"
 #import "math"
+#import "turn"
 // Algorithm 1, lines 3-4: inertial target and initial guess. poses holds x^t on entry and the guess on exit.
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -44,17 +45,19 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let h = params.dt;
   bodies[i].x0p = vec4f(pose.p.xyz, bodies[i].x0p.w);
   bodies[i].x0q = pose.q;
-  var y = Pose(vec4f(pose.p.xyz, bodies[i].yp.w), pose.q);
+  var y = pose.p.xyz;
+  var turn = vec3f(0.0);
   var guess = pose;
   if ((flags & (BF_DYNAMIC | BF_KINEMATIC)) != 0u && (flags & BF_DEAD) == 0u) {
     let v = velocities[i].lin.xyz;
     var w = velocities[i].ang.xyz;
     if ((flags & BF_PARTICLE) == 0u) {
       if ((flags & BF_DYNAMIC) != 0u) { w = gyroscopic(pose.q, bodies[i].inertia.xyz, w); }
-      y.q = qexp(pose.q, h * w);
+      turn = h * w;
+      turn *= min(1.0, FREE_TURN_MAX / max(length(turn), 1e-20));
     }
-    y.p += vec4f(h * v, 0.0);
-    guess = Pose(vec4f(y.p.xyz, pose.p.w), y.q);
+    y += h * v;
+    guess = Pose(vec4f(y, pose.p.w), qexp(pose.q, turn));
     if ((flags & BF_DYNAMIC) != 0u) {
       // Eq. 2, and the VBD paper's adaptive guess (its Eq. 17): include gravity only as far as last step's acceleration
       // followed it. A resting body then starts where it is instead of inside the floor. The smoothstep replaces the paper's
@@ -62,11 +65,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       let a = params.gravity * bodies[i].yp.w;
       let previous = (v - velocities[i].prevLin.xyz) * params.invDt;
       let share = smoothstep(0.0, 1.0, dot(previous, a) / max(dot(a, a), 1e-12));
-      y.p += vec4f(h * h * a, 0.0);
+      y += h * h * a;
       guess.p += vec4f(h * h * share * a, 0.0);
     }
   }
-  bodies[i].yp = y.p;
-  bodies[i].yq = y.q;
+  bodies[i].yp = vec4f(y, bodies[i].yp.w);
+  bodies[i].yr = vec4f(turn, 0.0);
   poses[i] = guess;
 }

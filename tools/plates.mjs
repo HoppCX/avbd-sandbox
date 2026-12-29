@@ -10,8 +10,8 @@ const DEFAULT_TICK = 90;
 const EXERCISE_TICK = 4;
 /** When to press the button, in ticks. */
 const MOMENTS = {
-  pile: 75, piles: 60, springs: 60, flag: 150, cards: 60, pendulum: 30, chains: 90, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 30,
-  bridge: 60, jenga: 20, demolition: 100, siege: 178, domino: 150, contraption: 1752, rover: 30, walker: 75, trebuchet: 185, drum: 150, tensegrity: 60, jelly: 80, trampoline: 70, curtain: 60,
+  letters: 95, mangle: 250, suspension: 455, pile: 70, piles: 60, springs: 230, flag: 150, cards: 60, pendulum: 30, chains: 60, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 105,
+  bridge: 60, jenga: 170, demolition: 100, siege: 178, domino: 150, contraption: 1752, rover: 325, walker: 75, trebuchet: 185, drum: 150, tensegrity: 74, jelly: 80, trampoline: 70, curtain: 190,
   ragdolls: 85, avalanche: 150, stress: 60, 'lab-fig7': 245, 'lab-fig8': 300,
 };
 /** A picture this small does not need the largest scenes, and a computer without a graphics card would take all night. */

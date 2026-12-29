@@ -57,7 +57,7 @@ fn cascadeCode(inst: Inst, c: u32) -> u32 {
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (i >= frame.visualCount + frame.springCount) { return; }
+  if (i >= frame.visualCount + frame.springCount + frame.chipCount) { return; }
   let inst = insts[i];
   var code = 0u;
   if (inst.bound >= 0.0) {
@@ -91,7 +91,7 @@ fn args() {
 @compute @workgroup_size(64)
 fn scatter(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (i >= frame.visualCount + frame.springCount) { return; }
+  if (i >= frame.visualCount + frame.springCount + frame.chipCount) { return; }
   let code = codes[i];
   for (var v = 0u; v < VIEWS; v++) {
     let bucket = (code >> (6u * v)) & 63u;

@@ -22,10 +22,12 @@ struct Pair {
   bodyB: u32,
   colliderA: u32,
   colliderB: u32,
-  toB: vec3f,              // centre of mass of B relative to A's
+  toB: vec3f,              // centre of mass of B relative to A's, at the time `when`
   margin: f32,             // gaps up to this produce contacts
   friction: vec2f,
   size: f32,               // smaller bounding radius of the two: the scale of the matching tolerances
+  when: f32,               // share of the step after which the contacts are taken
+  approach: vec3f,         // what A moves towards B in the whole step
 }
 
 /// Contact points of the pair at hand: xyz = midpoint of the two witness points, w = depth along the normal.
@@ -35,7 +37,28 @@ var<private> features: array<u32, 4>;
 fn makePair(a: u32, b: u32, bodyA: u32, bodyB: u32, frictionA: vec2f, frictionB: vec2f, size: f32) -> Pair {
   let pA = poses[bodyA].p;
   let pB = poses[bodyB].p;
-  return Pair(bodyA, bodyB, a, b, pB.xyz - pA.xyz, pA.w + pB.w, sqrt(frictionA * frictionB) * params.frictionScale, size);
+  return Pair(bodyA, bodyB, a, b, pB.xyz - pA.xyz, pA.w + pB.w, sqrt(frictionA * frictionB) * params.frictionScale, size,
+    0.0, bodies[bodyA].yp.xyz - bodies[bodyB].yp.xyz);
+}
+
+/// Contacts between bodies that close in fast are those of the moment they touch, not those of the start of the step: a corner that will hit is not
+/// always the nearest one, and the face it hits may be round the corner. Moves the pair on by the time it takes to close a
+/// gap along the normal n, from A to B, and says whether that happens within the step. A few passes clear one separating axis after the other.
+fn moveOn(pair: ptr<function, Pair>, gap: f32, n: vec3f) -> bool {
+  if (gap <= params.contactSlop) { return false; }
+  let closing = dot(n, (*pair).approach);
+  if (closing <= 0.0 || (*pair).when * closing + gap >= closing) { return false; }
+  let time = gap / closing;
+  (*pair).when += time;
+  (*pair).toB -= time * (*pair).approach;
+  return true;
+}
+const MEETING_PASSES: u32 = 4u;
+
+/// Rotation of a body after the share `when` of the step, if nothing stops it.
+fn turnedAt(body: u32, when: f32) -> vec4f {
+  if (when == 0.0) { return poses[body].q; }
+  return qexp(poses[body].q, when * bodies[body].yr.xyz);
 }
 
 /// Last step's manifold of the same collider pair, or NONE.
@@ -135,7 +158,9 @@ fn emitManifold(pair: Pair, n: vec3f, count: u32, old: u32) {
 
   let drift = STICK_TOLERANCE * pair.size;
   for (var i = 0u; i < count; i++) {
-    let depth = points[i].w;
+    // The solver counts from x^t, so what both have moved until they meet is taken back along the same linear law.
+    let came = pair.approach + cross(bodies[pair.bodyA].yr.xyz, armsA[i]) - cross(bodies[pair.bodyB].yr.xyz, armsB[i]);
+    let depth = points[i].w - pair.when * dot(n, came);
     var lambda = vec3f(0.0);
     var k = vec3f(0.0);
     var slip = vec2f(0.0);
@@ -156,7 +181,7 @@ fn emitManifold(pair: Pair, n: vec3f, count: u32, old: u32) {
 
       let loaded = previous[old].c[j].lambdaN > 0.0;
       if (loaded) { stick = previous[old].c[j].feature & CONTACT_STICK; }
-      if (loaded && stick != 0u && depth > -drift) {
+      if (loaded && stick != 0u && depth > -drift && pair.when == 0.0) {
         // Sec. 3.3: a sticking contact must not forget how far its two anchors have been pulled apart. The offset moves over to
         // the fresh witness points instead of keeping the old ones. For a contact that stays put both are the same, and a
         // sphere or capsule that rolls without slipping, which also sticks, gets the arms of where it touches now.

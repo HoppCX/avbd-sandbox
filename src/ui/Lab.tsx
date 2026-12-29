@@ -91,7 +91,7 @@ function LabPlotCanvas({ height, cursor, at }: { height: number; cursor: Signal<
       width, height, yScale: plot.yScale, ...(plot.yRange ? { yRange: plot.yRange } : {}), yFactor: 1, xRange: plot.xRange ?? [0, Math.max(end, 1)], xUnit: '', xLabels: true, cursor: cursor.value,
       series: plot.series.map((s) => ({ x: s.x, y: s.y, count: s.count, color: variants[s.variant]?.color ?? 'gray' })),
     }, PLOT_INKS[state.view.value.theme]);
-  }, [state.lab, state.labVersion, state.view, cursor]);
+  }, state.labVersion, [state.lab, state.view, cursor]);
   const plot = state.lab.value?.plot;
   if (!plot) return null;
   return (

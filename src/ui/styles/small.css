@@ -30,6 +30,7 @@
   .caption-text, .caption-hint { display: block; }
   .caption-text { margin-top: 0; font-size: 1.0625rem; }
   .loading { position: static; margin-top: 2px; }
+  .loading span { margin: 0 0 5px; text-align: left; }
 
   /* --------------------------------------------------------------- sheets */
 
@@ -38,11 +39,14 @@
     display: flex; flex-direction: column; overflow: hidden; border-left: 0; border-right: 0; border-bottom: 0; animation: raise 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
   @keyframes raise { from { translate: 0 100%; } }
+  .inspector.is-leaving, .instruments.is-leaving, .tool-slip.is-leaving { animation: lower 0.16s ease-in forwards; }
+  .inspector.is-leaving .inspector-panel { animation: none; }
+  @keyframes lower { to { translate: 0 100%; } }
   .tool-slip { bottom: 100%; }
   /* Whatever rises or sinks does so behind the dock. */
   .transport { z-index: 2; }
   .transport::before { content: ''; position: absolute; z-index: 1; inset: 0; background: var(--slip); pointer-events: none; }
-  .transport > :not(.tool-slip) { position: relative; z-index: 2; }
+  .transport > :not(.tool-slip, .time-bar) { position: relative; z-index: 2; }
 
   /* Where a sheet is held. Its short rule is the one that sets off footnotes. */
   .sheet-hold { touch-action: none; }
@@ -88,8 +92,10 @@
 
   /* ----------------------------------------------------------------- dock */
 
+  .footer { display: contents; }
+  .plate > .footer > * { pointer-events: auto; }
   .transport {
-    left: 0; right: 0; bottom: 0; height: var(--dock); translate: none; display: grid; grid-template: var(--row) var(--row) / 5fr 3fr; padding: 0 max(3px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(3px, env(safe-area-inset-left));
+    position: absolute; left: 0; right: 0; bottom: 0; justify-self: auto; height: var(--dock); translate: none; display: grid; grid-template: var(--row) var(--row) / 5fr 3fr; padding: 0 max(3px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(3px, env(safe-area-inset-left));
     border-left: 0; border-right: 0; border-bottom: 0;
   }
   .transport-tools { grid-area: 1 / 1 / 2 / 3; border-left: 0; border-bottom: 1px solid var(--rule); }
@@ -99,13 +105,13 @@
   .transport .icon-button { flex: 1 1 0; min-width: 44px; }
   .transport-tools .icon-button, .transport-panels .icon-button { flex-direction: column; gap: 1px; }
   .tool-name { display: block; font-size: 0.75rem; line-height: 1.1; }
-  .transport-tools .icon-button::after { bottom: 0; }
+  .transport-tools::after { left: 0; bottom: 0; width: calc(100% / var(--count)); }
   .transport-panels [aria-expanded='true'] { color: var(--accent); }
 
   /* ------------------------------------------------------------ over the scene */
 
   .colophon { display: none; }
-  .notice { bottom: calc(var(--dock) + 12px); }
+  .notice { left: 0; bottom: calc(var(--dock) + 12px); }
   .notice p { font-size: 1rem; }
   /* What is said while a sheet is open is said above it. */
   .plate:has(.inspector.is-open, .instruments.is-open, .tool-slip) + .notice { top: calc(100px + env(safe-area-inset-top)); bottom: auto; }
@@ -121,7 +127,7 @@
 @media (max-width: 429px), (max-height: 520px) {
   .running-bodies { display: none; }
 }
-@media (max-height: 520px) and (min-width: 640px) and (max-width: 780px) {
+@media (max-height: 520px) and (min-width: 640px) and (max-width: 800px) {
   .running-head { display: none; }
 }
 
@@ -151,6 +157,7 @@
   .page { padding: 0 max(20px, env(safe-area-inset-right)) 32px max(20px, env(safe-area-inset-left)); }
   .index-head { padding-block: 4px; }
   .index-section { grid-template-columns: 1fr; padding-top: 14px; }
+  .index-section-head { position: static; padding-bottom: 0; }
   .index-section ul { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); padding-top: 12px; }
   .help-columns:has(> :only-child) { grid-template-columns: 1fr; }
 }
@@ -165,6 +172,7 @@
   .filter { order: 1; flex: 1 0 100%; margin: 0; }
   .filter input { height: 44px; }
   .index-section { grid-template-columns: 1fr; padding: 16px 0 4px; }
+  .index-section-head { position: static; padding-bottom: 0; }
   .index-section ul { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; padding: 12px 0 14px; }
   .help-columns { grid-template-columns: 1fr; }
   .notice-page .columns { grid-template-columns: 1fr; }
@@ -173,6 +181,7 @@
 @media (max-width: 720px) and (min-height: 521px), (max-width: 639px) {
   /* Sheets as well, high enough for a page and low enough to show what is behind. */
   .modal, .modal.sheet { display: flex; flex-direction: column; width: 100vw; height: calc(100dvh - 44px - env(safe-area-inset-top)); max-height: none; margin: auto 0 0; overflow: hidden; border-top: 2px solid var(--ink); animation: raise 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .is-leaving > .modal, .is-leaving > .modal.sheet { animation: lower 0.16s ease-in forwards; }
   .modal-body { display: block; padding-bottom: env(safe-area-inset-bottom); overflow-x: hidden; }
   .modal.sheet { height: auto; max-height: calc(100dvh - 44px - env(safe-area-inset-top)); }
   .modal .page, .sheet .page { padding: 0 var(--edge) 32px; }

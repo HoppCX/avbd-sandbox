@@ -269,6 +269,8 @@ export interface SceneRuntime {
   readonly watched?: ReadonlyMap<number, Vec3>;
   /** -1..1 values from W A S D, the left stick of a gamepad or the pad on the screen; `right` from the arrow keys, the right stick or the second pad. */
   readonly input: { x: number; y: number; action: boolean; right?: { readonly x: number; readonly y: number } };
+  /** Present values of the scene's options, for those that are `live`. Without it, they are as the scene was built. */
+  readonly options?: Readonly<Record<string, number>>;
 }
 
 export interface SpawnSpec {
@@ -326,10 +328,14 @@ export interface SceneOption {
    * and this. It should still look and load well with that many.
    */
   auto?: number;
+  /** The value stands for a word (src/scene/glyphs.ts) and is typed as one. */
+  kind?: 'word';
+  /** The scene's script follows it through SceneRuntime.options, so changing it does not build the scene anew. */
+  live?: boolean;
 }
 
 /** 'own': what visitors build themselves. 'exercises': src/exercises. */
-export type SceneCategory = 'own' | 'exercises' | 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
+export type SceneCategory = 'showpieces' | 'own' | 'exercises' | 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
 
 export interface SceneDef {
   id: string;

@@ -1,3 +1,6 @@
+import { OrbitCamera } from '../../src/app/camera.ts';
+import { SideBySide } from '../../src/app/side-by-side.ts';
+import { createState } from '../../src/app/state.ts';
 import { describe, expect, it, vi } from 'vitest';
 import {
   MOST_BODIES, OFFERS, PLAIN_VBD, Peak, clampDivider, errorKind, lengthText, readingLines, rivalOf, rivalParams, sideNames, smallerOptions, RIVAL_KINDS,
@@ -186,4 +189,18 @@ describe('two worlds as one', () => {
     expect(b.destroy).toHaveBeenCalledOnce();
     expect(a.destroy).not.toHaveBeenCalled();
   });
+});
+
+it('the divider of a new comparison goes to the middle of the scene, not of the window', () => {
+  const state = createState(), camera = new OrbitCamera();
+  camera.resize(900, 560);
+  camera.setInsets({ left: 250 });
+  camera.settle();
+  const sides = new SideBySide(state, camera);
+  sides.enter();
+  expect(sides.at).toBeCloseTo((250 + 900) / 2 / 900, 6);
+  sides.enter(true);
+  expect(state.divider.value).toBeCloseTo((250 + 900) / 2 / 900, 6);
+  sides.moveTo(0.3);
+  expect(sides.at).toBeCloseTo(0.3, 6);
 });

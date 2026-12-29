@@ -127,7 +127,19 @@ export interface ToolRules {
   undone(mark: Mark): void;
 }
 
+/** What a tool has done, for the mark and the sound that answer it. */
+export interface Deed {
+  kind: 'grab' | 'release' | 'throw' | 'spawn' | 'remove' | 'blast' | 'cut' | 'link';
+  at: Vec3;
+  /** Of the surface there. */
+  normal?: Vec3;
+  /** Of what it was done to, or as far as it reaches; metres. */
+  radius: number;
+}
+
 export class Tools {
+  /** Told of everything the tools do. */
+  onDeed: ((deed: Deed) => void) | null = null;
   /** Drawn by the renderer on top of the scene. */
   readonly gizmos = new Gizmos();
   blade: NonNullable<FrameInput['blade']> | null = null;
@@ -228,15 +240,13 @@ export class Tools {
         const depth = v3.dot(v3.sub(hit.point, ray.origin), this.camera.basis().forward);
         this.grabbed = { body: hit.body, local: hit.local, depth, target: hit.point, turn: null };
         world.grab(hit.body, hit.local, hit.point);
+        this.did('grab', hit.point);
         this.follow(world);
         break;
       }
       case 'spawn': this.spawn(world, hit); break;
       case 'blast': if (this.state.toolOptions.value.blast.kind === 'blast') this.blast(world, hit.point); break;
-      case 'remove':
-        world.remove(hit.body);
-        this.built();
-        break;
+      case 'remove': this.remove(world, hit); break;
       default: break;
     }
     return true;
@@ -339,8 +349,8 @@ export class Tools {
   /** There is another drawing, on which nobody has clicked yet. */
   forgetEarly(): void { this.early = []; }
 
-  /** Once per frame, in real time. Also rebuilds the gizmos. */
-  update(dt: number): void {
+  /** Once per frame, in real time. Also rebuilds the gizmos, unless they are to stay out of the picture. */
+  update(dt: number, visible = true): void {
     const world = this.world();
     if (world) {
       for (const { x, y } of this.early.splice(0)) {
@@ -360,7 +370,7 @@ export class Tools {
     }
     if (world && !stroke && this.hover && this.state.tool.value !== 'cut' && !this.hoverBusy) this.wonder(world, this.hover, dt);
     if (world && this.severed) this.countSevered(world, this.severed, dt);
-    this.draw(dt);
+    this.draw(dt, visible);
   }
 
   // ------------------------------------------------------------------------------------------------------------------- actions
@@ -373,7 +383,10 @@ export class Tools {
     if (count > 0) this.state.notice.value = { text: count === 1 ? 'One link cut.' : `${count.toLocaleString('en')} links cut.`, tone: 'info' };
   }
 
+  /** Called whenever a tool takes effect. */
   private remember(world: SimWorld): void {
+    const { used, tool } = this.state;
+    if (!used.peek().has(tool.peek())) used.value = new Set([...used.peek(), tool.peek()]);
     if (!world.past) return;
     const mark = world.past.mark();
     this.marks.push(mark);
@@ -404,6 +417,11 @@ export class Tools {
     return others.reduce<PickHit | null>((best, h) => (h?.dynamic && (!best || h.distance < best.distance) ? h : best), null) ?? middle ?? null;
   }
 
+  /** A length that looks the same in every scene: about a dozen pixels. */
+  private get speck(): number { return 0.014 * this.camera.focusDistance; }
+
+  private did(kind: Deed['kind'], at: Vec3, normal?: Vec3, radius = this.speck): void { this.onDeed?.({ kind, at, normal, radius }); }
+
   private follow(world: SimWorld): void {
     const { grabbed, stroke } = this;
     if (!grabbed || !stroke) return;
@@ -417,7 +435,10 @@ export class Tools {
   }
 
   private drop(): void {
-    if (this.grabbed) this.world()?.releaseGrab();
+    if (this.grabbed) {
+      this.world()?.releaseGrab();
+      this.did('release', this.grabbed.target);
+    }
     this.grabbed = null;
     this.carried = null;
   }
@@ -440,8 +461,10 @@ export class Tools {
   }
 
   private throwBall(world: SimWorld, stroke: Stroke): void {
-    const { from, velocity, radius } = this.launch(world, stroke.ray, stroke.hit, this.power(stroke.held));
+    const { from, velocity, target, radius } = this.launch(world, stroke.ray, stroke.hit, this.power(stroke.held));
     world.spawn({ shape: { type: 'sphere', radius }, pos: from, linVel: velocity, density: BALL_DENSITY, friction: 0.5, material: { color: RED, roughness: 0.3, pattern: 5 } });
+    if (stroke.hit) this.did('throw', target, this.slide(stroke.hit, stroke.ray).normal, Math.max(1.5 * radius, this.speck));
+    else this.did('throw', from);
   }
 
   /** Time stands still, and nothing else than building goes on. */
@@ -493,6 +516,7 @@ export class Tools {
 
   private spawn(world: SimWorld, hit: PickHit): void {
     world.spawn({ ...this.piece, ...this.place(world, hit) });
+    this.did('spawn', hit.point, hit.normal, 0.8 * extentOfSolid(this.piece.shape));
     this.lay = this.throwDice();
     this.built();
   }
@@ -508,6 +532,8 @@ export class Tools {
     this.remember(world);
     for (const place of this.row(world, stroke)) world.spawn({ ...this.piece, ...place });
     this.built();
+    const { point, normal } = stroke.start!;
+    this.did('spawn', point, normal, 0.8 * extentOfSolid(this.piece.shape));
   }
 
   /** Turns the next piece about the vertical, or tips it over onto its next side. */
@@ -532,6 +558,12 @@ export class Tools {
     return true;
   }
 
+  private remove(world: SimWorld, hit: PickHit): void {
+    world.remove(hit.body);
+    this.built();
+    this.did('remove', hit.point, hit.normal, 2 * this.speck);
+  }
+
   /** A little aside and out of true, so that a poured heap does not grow into a pillar. */
   private throwDice(): { turn: number; aside: [number, number] } {
     const jitter = (): number => (Math.random() - 0.5) * 0.15;
@@ -542,6 +574,7 @@ export class Tools {
     const { radius, strength } = this.state.toolOptions.value.blast;
     // From just below the surface, so that things standing on it are thrown up rather than aside.
     world.field({ kind: 'blast', center: v3.add(at, [0, -0.15 * radius, 0]), radius, strength });
+    this.did('blast', at, [0, 1, 0], radius);
   }
 
   /** The triangle from the eye through both ends of the stroke, or null while that is hardly more than a point. */
@@ -564,6 +597,8 @@ export class Tools {
     this.severed = { before: world.stats.brokenJoints, left: CUT_ANSWER };
     world.cut(blade.a, blade.b, blade.c);
     this.trace.push({ ...this.edge(stroke), age: 0 });
+    const { a, b } = this.edge(stroke);
+    this.did('cut', v3.lerp(a, b, 0.5));
   }
 
   private async link(world: SimWorld, stroke: Stroke, a: PickHit): Promise<void> {
@@ -579,8 +614,10 @@ export class Tools {
       return;
     }
     this.remember(world);
-    if (world.link(a, end, kind) >= 0) this.built();
-    else {
+    if (world.link(a, end, kind) >= 0) {
+      this.built();
+      this.did('link', end.point, end.normal);
+    } else {
       const mark = this.marks.pop();
       if (mark) this.rules?.undone(mark);
       const text = hit?.body === a.body ? 'A link needs two different bodies.' : !a.dynamic && !end.dynamic ? 'At least one end has to be able to move.' : 'No room for more links.';
@@ -618,10 +655,7 @@ export class Tools {
       stroke.hit = hit;
       stroke.hitRay = ray;
     }
-    if (stroke.tool === 'remove' && hit?.dynamic) {
-      world.remove(hit.body);
-      this.built();
-    }
+    if (stroke.tool === 'remove' && hit?.dynamic) this.remove(world, hit);
   }
 
   /** Asks what is under the pointer whenever the answer may have changed. A paused scene with a mouse resting on it leaves the graphics card alone. */
@@ -643,7 +677,7 @@ export class Tools {
 
   // -------------------------------------------------------------------------------------------------------------------- gizmos
 
-  private draw(dt: number): void {
+  private draw(dt: number, visible: boolean): void {
     const { gizmos, stroke, accent, state } = this, world = this.world(), tool = stroke?.tool ?? state.tool.value;
     gizmos.clear();
     this.blade = null;
@@ -651,7 +685,7 @@ export class Tools {
     let tag = '';
     const ray = stroke?.ray ?? (this.hover && this.camera.ray(this.hover.x, this.hover.y));
     const hit = stroke ? stroke.hit : this.seen?.hit ?? null;
-    if (world && ray) {
+    if (world && ray && visible) {
       if (tool === 'grab') tag = this.drawGrab(world, hit);
       if (tool === 'remove' && hit && this.isPiece(world, hit)) this.highlight = hit.body;
       if (tool === 'throw' && (stroke || hit)) tag = this.drawThrow(world, ray, hit, stroke);

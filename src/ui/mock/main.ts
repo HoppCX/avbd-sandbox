@@ -5,11 +5,12 @@ import { DESIGN_ASPECT } from '../../app/camera.ts';
 import { sideNames } from '../../app/compare.ts';
 import { measureInsets } from '../../app/clearance.ts';
 import { createState, presentScene, stateActions } from '../../app/state.ts';
+import type { SceneDef } from '../../scene/types.ts';
 import type { SimStats } from '../../sim/types.ts';
 import { DEFAULT_PARAMS } from '../../sim/defaults.ts';
 import { mountUi } from '../App.tsx';
 import { PLOT_INKS, SERIES_COLORS } from '../palette.ts';
-import { MOCK_CATALOG } from './catalog.ts';
+import { CATALOG, FIRST_SCENE } from '../../app/catalog.ts';
 
 declare global {
   interface Window {
@@ -21,9 +22,15 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
   const state = createState(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
   let time = 0;
 
+  let timer = 0;
   const load = (id: string) => {
     const def = state.catalog.value.find((d) => d.id === id);
     if (!def) return;
+    clearTimeout(timer);
+    if (state.scene.value && def !== state.scene.value) state.coming.value = def;
+    timer = window.setTimeout(() => show(def), state.scene.value ? 300 : 0);
+  };
+  const show = (def: SceneDef) => {
     time = 0;
     presentScene(state, def, Object.fromEntries((def.options ?? []).map((o) => [o.id, o.value])), DEFAULT_PARAMS, DEFAULT_PARAMS);
   };
@@ -88,7 +95,7 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
   const lab = mockLab();
   const showLab = (on: boolean) => void (state.lab.value = on ? lab : null);
 
-  let last = performance.now();
+  let last = performance.now(), drawn = '';
   const frame = (now: number) => {
     requestAnimationFrame(frame);
     state.fps.value = state.fps.value * 0.95 + (1000 / Math.max(1, now - last)) * 0.05;
@@ -96,7 +103,9 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     if (state.playing.value) tick();
     if (state.recording.value !== null) state.recording.value += 1 / 60;
     const { theme } = state.view.value;
-    drawPlate(canvas, PLOT_INKS[theme], theme === 'day' ? '#f4f1ea' : '#10172a');
+    const look = `${theme} ${window.innerWidth} ${window.innerHeight}`;
+    if (look !== drawn) drawPlate(canvas, PLOT_INKS[theme], theme === 'day' ? '#f4f1ea' : '#10172a');
+    drawn = look;
     state.pixelsPerMetre.value = window.innerHeight / 9;
     if (state.lab.value) {
       const w = window.innerWidth;
@@ -104,9 +113,11 @@ export function startMock(canvas: HTMLCanvasElement, root: HTMLElement): void {
     }
   };
 
-  state.catalog.value = MOCK_CATALOG;
-  load('card-tower');
+  state.catalog.value = CATALOG;
+  load(FIRST_SCENE);
   state.status.value = { kind: 'running' };
+  state.ready.value = true;
+  state.past.value = { behind: 8, ahead: 0 };
   if (window.innerWidth >= 1500) state.ui.inspector.value = 'solver';
   mountUi(root, state, actions);
   window.ui = { state, showLab };

@@ -6,10 +6,10 @@
 // struts of neighbouring storeys share their end points through ball sockets.
 
 import { SceneBuilder } from '../builder.ts';
-import type { SceneDef, Vec3 } from '../types.ts';
+import type { SceneDef, SceneRuntime, Vec3 } from '../types.ts';
 import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
-import { floor, integerOption, paint, paints, read } from './common.ts';
+import { floor, integerOption, onAction, paint, paints, read } from './common.ts';
 
 const STOREYS = integerOption('storeys', 'Storeys', 1, 8, 4);
 const RADIUS = 0.75;
@@ -22,7 +22,8 @@ export const tensegrity: SceneDef = {
   title: 'Tensegrity tower',
   category: 'machines',
   caption: 'Struts and ropes: nothing is bolted rigid, yet the tower stands and springs back when pushed.',
-  hint: 'Push the top over, or cut a single rope and watch the storey give way.',
+  hint: 'Space blows at it once more. Pull the top aside and let go, or cut a single rope and watch its storey give way.',
+  keys: [' '],
   options: [STOREYS],
   build(options) {
     const storeys = read(options, STOREYS);
@@ -76,6 +77,15 @@ export const tensegrity: SceneDef = {
       const towards = v3.normalize(v3.sub(corner, centre));
       b.rope(owner(storeys, i), corner, weight, v3.addScaled(centre, towards, 0.15), { radius: 0.01, material: cord });
     }
+
+    // A gust at the top. With half as much again the tower falls over.
+    const push = (rt: SceneRuntime): void =>
+      rt.field({ kind: 'wind', center: [0, top, 0], radius: 1.8, strength: 2, direction: [1, 0, 0.35] });
+    const manual = onAction(push);
+    b.script((rt) => {
+      if (rt.tick === 60) push(rt);
+      manual(rt);
+    });
 
     b.params({ iterations: 20 });
     b.camera({ target: [0, top * 0.5, 0], distance: 3 + top * 1.5, yaw: 0.4, pitch: 0.14 });

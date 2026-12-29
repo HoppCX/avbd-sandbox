@@ -108,6 +108,27 @@ describe('saved worlds', () => {
   });
 });
 
+describe('a link that somebody sent long ago', () => {
+  // Written by version 1. If this fails, the format needs a new version and has to go on reading this one.
+  const GATE = 'QVZCRAF4nGNxTyxJZWRkYgADCQcI3WAPoRUcZ82UtDc23mwH4TOfObL1NZjFkpbWMPM_mHmmwXgmRJqFk5EZpIGBkxFkiB3EoAY7kBgjDwODmAtIlf3ZMz4gbAsSZuJhOPDZlfHsGR-IKhYGJiaQY5gYGGZtZpu5mY2hoYGDoaGBhYGBYcszlgYBBgZG9ULbLqiDGBhE1rHvZ0ADn1lM7UEYnc_IwMTEyImuGuJSBoa0tGX7gW7Yz8jAxAL2BQMDAyNrUk5iXjYjYx5UqUMUEwhwRlcrJSpZGdbGAgAEFTvz';
+
+  it('still opens', async () => {
+    const { title, scene, origin, still } = await decodeWorld(fromLinkText(GATE));
+    expect({ title, still }).toEqual({ title: 'Gate', still: true });
+    expect(origin).toMatchObject({ scene: 'blank', options: { n: 2 }, tick: 90, memory: '[{"a":1}]' });
+    expect(scene.bodies.map((b) => b.motion)).toEqual(['static', 'static', 'dynamic', 'dynamic']);
+    const [, post, leaf, ball] = scene.bodies;
+    expect(difference([0, 1, 0], post!.pos)).toBeLessThan(1e-4);
+    expect(leaf!.mass).toBeCloseTo(600 * 1 * 1.6 * 0.1, 3);
+    expect(difference([1, 0, 0], ball!.linVel)).toBeLessThan(1e-3);
+    expect(scene.colliders.map((c) => c.shape.type)).toEqual(['plane', 'box', 'box', 'sphere']);
+    expect(scene.joints).toMatchObject([{ bodyA: 1, bodyB: 2, angular: { type: 'hinge' } }]);
+    expect(scene.springs).toMatchObject([{ bodyA: 1, bodyB: 3, mode: 'rope' }]);
+    expect(scene.springs[0]!.rest).toBeCloseTo(0.6, 5);
+    expect(scene.params.iterations).toBe(6);
+  });
+});
+
 describe('a file from a stranger', () => {
   let file: Uint8Array<ArrayBuffer>;
   beforeAll(async () => { file = await encodeWorld(wrap(build('rover'))); });

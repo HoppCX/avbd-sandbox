@@ -56,6 +56,16 @@ describe('the pace of time', () => {
     expect(run(1)).toBe(1);
   });
 
+  it('stops at once and goes on at once', () => {
+    const { state, clock, run } = setup();
+    run(1);
+    state.playing.value = false;
+    expect(run(1 / 60)).toBe(0);
+    state.playing.value = true;
+    expect(run(1 / 60)).toBe(1);
+    expect(clock.pace).toBe(1);
+  });
+
   it('runs backwards from the picture on the screen for as long as the key is held, and goes on from there', () => {
     const { past, clock, returned, run } = setup();
     run(0.1);
@@ -130,12 +140,14 @@ describe('the pace of time', () => {
     const done = vi.fn();
     expect(clock.replay(2, done)).toBe(true);
     expect(past.at).toBe(480);
+    expect(clock.replaying).toBe(true);
     run(1);
     expect(past.at).toBeCloseTo(540);
     expect(done).not.toHaveBeenCalled();
     run(1.1);
     expect(done).toHaveBeenCalledTimes(1);
     expect(returned).toHaveBeenCalledWith(600, 1);
+    expect(clock.replaying).toBe(false);
   });
 });
 
