@@ -57,8 +57,7 @@ describe('the past', () => {
 
   const cases: [string, () => SceneDesc, number, { p95: number }][] = [
     ['a stack of blocks at rest', () => build('jenga'), 61, { p95: 2e-4 }],
-    // Two runs of it from the start are several centimetres apart by then.
-    ['a wall while it breaks', () => build('wall'), 45, { p95: 0.035 }],
+    ['a wall while it breaks', () => build('wall'), 45, { p95: 0.02 }],
     ['a heavy pendulum', () => build('pendulum'), 53, { p95: 0.005 }],
     ['ragdolls', () => build('ragdolls'), 61, { p95: 0.05 }],
     ['a flag', () => build('flag'), 53, { p95: 0.03 }],

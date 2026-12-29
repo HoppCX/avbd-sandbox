@@ -18,6 +18,9 @@ export function testGpu(): Promise<GpuContext> {
 }
 
 /** The world is destroyed after the test. */
+// The window of the tests is as small as that of a phone, where the past gets less memory and is resumed a little less closely.
+Object.defineProperty(globalThis, 'screen', { configurable: true, value: { width: 1920, height: 1080 } });
+
 export async function makeWorld(scene: SceneDesc, params: Partial<SolverParams> = {}): Promise<GpuWorld> {
   const world = await GpuWorld.create(await testGpu(), scene, params);
   live.push(world);
