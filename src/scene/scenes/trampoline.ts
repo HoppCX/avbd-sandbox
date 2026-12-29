@@ -81,12 +81,12 @@ export const trampoline: SceneDef = {
       else b.capsule(0.13, 0.17, options);
     }
 
-    let thrown = 0;
+    const balls = b.memory({ thrown: 0 });
     b.script(onAction((rt) => {
-      thrown++;
+      const angle = ++balls.thrown * 2.4;
       rt.spawn({
         shape: { type: 'sphere', radius: 0.4 },
-        pos: [Math.sin(thrown * 2.4) * 1.2, HEIGHT + 3.5, Math.cos(thrown * 2.4) * 1.2],
+        pos: [Math.sin(angle) * 1.2, HEIGHT + 3.5, Math.cos(angle) * 1.2],
         density: 300,
         material: { color: [...PIGMENT.chalk], roughness: 0.3, pattern: 5 },
       });

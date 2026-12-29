@@ -98,18 +98,17 @@ export const trebuchet: SceneDef = {
       }
     }
 
-    let loosed = -1;
+    const stop = b.memory({ loosed: -1 });
     const loose = (rt: SceneRuntime): void => {
-      if (loosed >= 0) return;
-      loosed = rt.tick;
+      if (stop.loosed >= 0) return;
+      stop.loosed = rt.tick;
       rt.setBodyVelocity(prop, [0, 0, 6]);
     };
     const manual = onAction(loose);
     b.script((rt) => {
-      if (rt.tick <= loosed) loosed = -1;   // time was turned back
       if (rt.tick === 90) loose(rt);
       manual(rt);
-      if (loosed >= 0 && rt.tick === loosed + 30) rt.setBodyVelocity(prop, [0, 0, 0]);
+      if (stop.loosed >= 0 && rt.tick === stop.loosed + 30) rt.setBodyVelocity(prop, [0, 0, 0]);
     });
 
     b.params({ substeps: 4, iterations: 10 });

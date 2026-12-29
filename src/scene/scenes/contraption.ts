@@ -35,14 +35,14 @@ export const contraption: SceneDef = {
     const { post } = tower(b, p, read(options, BALLS));
 
     const velocity: Vec3 = [1.2, 0, 0];
-    let pushed = false;
+    const start = b.memory({ pushed: false });
     const push = (rt: SceneRuntime): void => {
-      if (!pushed) rt.setBodyVelocity(marble, velocity);
-      pushed = true;
+      if (!start.pushed) rt.setBodyVelocity(marble, velocity);
+      start.pushed = true;
     };
     const manual = onAction(push);
     b.script((rt) => {
-      if (rt.tick === 0) pushed = false;
+      if (rt.tick === 0) start.pushed = false;
       if (rt.tick === PUSH) push(rt);
       manual(rt);
     });

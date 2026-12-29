@@ -37,6 +37,8 @@ export interface Moment {
   /** What was done to the world between the tick before and this one. */
   readonly edits: readonly Edit[];
   readonly roster: RosterState;
+  /** A copy of SceneDesc.memory. */
+  readonly memory: object[] | undefined;
   /** What was measured at its end, once that is known, and where the bodies were that the camera watches. */
   stats: SimStats | null;
   watched: ReadonlyMap<number, Vec3> | null;

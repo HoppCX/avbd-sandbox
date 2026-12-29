@@ -317,50 +317,47 @@ function engine(b: SceneBuilder, iron: number): (rt: SceneRuntime) => void {
   b.sphere(SHOT, { at: cup(0, 0), density: SHOT_DENSITY, friction: 0.5, material: b.material(shotDesc) });
 
   // What the script has ordered. It cannot see where the engine is, but the motor is strong enough to be believed.
-  let turn = 0;
-  let angle = 0;
-  let strength = 1;
-  let phase: 'ready' | 'throw' | 'wind' = 'ready';
-  /** Tick before which the present phase does not end. */
-  let until = 90;
-  let shots = 0;
-  let manned = false;
-  let ordered = false;
-  const order = onAction(() => { ordered = true; });
+  const m = b.memory({
+    turn: 0, angle: 0, strength: 1, phase: 'ready' as 'ready' | 'throw' | 'wind',
+    /** Tick before which the present phase does not end. */
+    until: 90,
+    shots: 0, manned: false, ordered: false,
+  });
+  const order = onAction(() => { m.ordered = true; });
   const { dt } = DEFAULT_PARAMS;
   const toward = (from: number, to: number, most: number): number => from + Math.max(-most, Math.min(most, to - from));
   return (rt) => {
     const { x, y } = rt.input;
     order(rt);
-    manned ||= x !== 0 || y !== 0 || ordered;
-    const [aimTurn, aimStrength] = AIMS[shots % AIMS.length]!;
-    const before = turn;
-    if (phase !== 'throw') {
-      turn = manned ? Math.max(-SWEEP, Math.min(SWEEP, turn - TURN * dt * x)) : toward(turn, aimTurn, TURN * dt);
-      strength = manned ? Math.max(0, Math.min(1, strength + 0.6 * dt * y)) : toward(strength, aimStrength, 0.8 * dt);
+    m.manned ||= x !== 0 || y !== 0 || m.ordered;
+    const [aimTurn, aimStrength] = AIMS[m.shots % AIMS.length]!;
+    const before = m.turn;
+    if (m.phase !== 'throw') {
+      m.turn = m.manned ? Math.max(-SWEEP, Math.min(SWEEP, m.turn - TURN * dt * x)) : toward(m.turn, aimTurn, TURN * dt);
+      m.strength = m.manned ? Math.max(0, Math.min(1, m.strength + 0.6 * dt * y)) : toward(m.strength, aimStrength, 0.8 * dt);
       // The arm shows the strength: wound down all the way for the farthest throw.
-      const rest = (1 - strength) * (COCKED.near - COCKED.far);
-      const lift = toward(angle, rest, WIND * dt);
-      rt.setMotorSpeed(motor, (lift - angle) / dt);
-      const wound = lift === rest && angle === rest;
-      angle = lift;
-      if (phase === 'wind' && wound) {
-        rt.spawn({ shape: { type: 'sphere', radius: SHOT }, pos: cup(turn, angle, 0.06), density: SHOT_DENSITY, friction: 0.5, material: shotDesc });
-        phase = 'ready';
-        until = rt.tick + 40;
-      } else if (phase === 'ready' && wound && rt.tick >= until && (ordered || (!manned && shots < AIMS.length && turn === aimTurn && strength === aimStrength))) {
-        const speed = (SPEED.near + strength * (SPEED.far - SPEED.near)) / ARM;
+      const rest = (1 - m.strength) * (COCKED.near - COCKED.far);
+      const lift = toward(m.angle, rest, WIND * dt);
+      rt.setMotorSpeed(motor, (lift - m.angle) / dt);
+      const wound = lift === rest && m.angle === rest;
+      m.angle = lift;
+      if (m.phase === 'wind' && wound) {
+        rt.spawn({ shape: { type: 'sphere', radius: SHOT }, pos: cup(m.turn, m.angle, 0.06), density: SHOT_DENSITY, friction: 0.5, material: shotDesc });
+        m.phase = 'ready';
+        m.until = rt.tick + 40;
+      } else if (m.phase === 'ready' && wound && rt.tick >= m.until && (m.ordered || (!m.manned && m.shots < AIMS.length && m.turn === aimTurn && m.strength === aimStrength))) {
+        const speed = (SPEED.near + m.strength * (SPEED.far - SPEED.near)) / ARM;
         rt.setMotorSpeed(motor, speed);
-        phase = 'throw';
-        until = rt.tick + Math.ceil(((span - angle) / speed + 0.9) / dt);
-        shots++;
-        ordered = false;
+        m.phase = 'throw';
+        m.until = rt.tick + Math.ceil(((span - m.angle) / speed + 0.9) / dt);
+        m.shots++;
+        m.ordered = false;
       }
-    } else if (rt.tick >= until) {
-      angle = span;
-      phase = 'wind';
+    } else if (rt.tick >= m.until) {
+      m.angle = span;
+      m.phase = 'wind';
     }
-    rt.setBodyVelocity(base, [0, 0, 0], [0, (turn - before) / dt, 0]);
+    rt.setBodyVelocity(base, [0, 0, 0], [0, (m.turn - before) / dt, 0]);
   };
 }
 

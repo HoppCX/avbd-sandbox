@@ -292,7 +292,7 @@ export class GpuWorld implements SimWorld {
   }
 
   private moment(): Moment {
-    return { tick: this.tick, words: this.engine.buffers.paramWords.u.slice(), params: this.solverParams, edits: this.edits, roster: this.roster.snapshot(), stats: null, watched: null };
+    return { tick: this.tick, words: this.engine.buffers.paramWords.u.slice(), params: this.solverParams, edits: this.edits, roster: this.roster.snapshot(), memory: structuredClone(this.scene.memory), stats: null, watched: null };
   }
 
   private get poseBytes(): number { return this.engine.buffers.paramWords.u[PARAMS.bodyCount]! * POSE_WORDS * 4; }
@@ -506,6 +506,7 @@ export class GpuWorld implements SimWorld {
     engine.impacts = impacts;
     linkUp();
 
+    end.memory?.forEach((kept, i) => Object.assign(this.scene.memory![i]!, structuredClone(kept)));
     history.truncate(tick);
     this.tick = tick;
     this.edits = [];

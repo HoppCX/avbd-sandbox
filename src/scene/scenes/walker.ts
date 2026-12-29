@@ -210,13 +210,12 @@ export const walker: SceneDef = {
     flotsam(b, createRng(1990));
 
     /** Speeds of the two cranks of the first animal. */
-    const speeds = [0, 0];
-    let steered = false;
+    const drive = b.memory({ speeds: [0, 0], steered: false }), { speeds } = drive;
     b.script((rt) => {
       const { x, y } = rt.input;
-      steered ||= x !== 0 || y !== 0;
+      drive.steered ||= x !== 0 || y !== 0;
       const pace = WALK * (y > 0 ? 1 + 0.6 * y : 1 + 1.7 * y);
-      const turn = steered ? x : STROLL;
+      const turn = drive.steered ? x : STROLL;
       const step = RAMP * DEFAULT_PARAMS.dt;
       for (const half of [0, 1]) {
         // An animal that walks toward -Z turns its cranks negatively about +X. Steering right speeds up the left half.

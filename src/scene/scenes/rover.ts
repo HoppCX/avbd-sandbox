@@ -50,7 +50,7 @@ export const rover: SceneDef = {
     b.visual(chassis, { type: 'cylinder', radius: 0.012, halfLength: 0.3 }, { pos: [0.28, 0.4, 0.66], material: tyre });
     b.visual(chassis, { type: 'sphere', radius: 0.04 }, { pos: [0.28, 0.72, 0.66], material: hub });
 
-    const wheels: { joint: number; side: number; speed: number }[] = [];
+    const wheels = b.memory<{ joint: number; side: number; speed: number }[]>([]);
     // The rover faces -Z, so +X is its right-hand side.
     for (const side of [-1, 1]) {
       for (const end of [-1, 1]) {

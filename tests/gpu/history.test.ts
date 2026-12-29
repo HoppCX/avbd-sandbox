@@ -188,6 +188,25 @@ describe('the past', () => {
     expect(world.bodyCount).toBe(1);
   });
 
+  it('takes the memory of the script along', async () => {
+    const b = new SceneBuilder();
+    b.ground();
+    const counter = b.memory({ ticks: 0, seen: [] as number[] });
+    b.script((rt) => {
+      counter.ticks++;
+      if (rt.tick % 5 === 0) counter.seen.push(rt.tick);
+    });
+    const world = await makeWorld(b.build());
+    await run(world, 20);
+    expect(counter).toEqual({ ticks: 20, seen: [0, 5, 10, 15] });
+    world.past.show(11.5);
+    expect(world.past.resume()).toBe(12);
+    expect(counter).toEqual({ ticks: 12, seen: [0, 5, 10] });
+    wentBack(world, 12);
+    await run(world, 4);
+    expect(counter).toEqual({ ticks: 16, seen: [0, 5, 10, 15] });
+  });
+
   it('is as long as the memory allows', async () => {
     const world = await makeWorld(build('jenga'));
     await run(world, 100);

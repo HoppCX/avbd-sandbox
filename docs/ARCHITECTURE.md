@@ -304,7 +304,8 @@ slots freed by removals are not used again while the history reaches back to the
 `past`, the figures of the Lab, run forwards only. `tests/gpu/history.test.ts` compares runs resumed from the past with the original.
 
 `src/app/clock.ts` is what the visitor feels of it: glides between speeds, slow motion, winding back, the bar, undo (`Past.mark` before every stroke of a tool), and the
-replay that is filmed. `src/app/hint.ts` tells about it once, when a lot has just been broken. A scene script sees `SceneRuntime.tick` jump back.
+replay that is filmed. `src/app/hint.ts` tells about it once, when a lot has just been broken. A scene script sees `SceneRuntime.tick` jump back; what it
+keeps in `SceneBuilder.memory` goes back too.
 
 ## Broadphase tree
 

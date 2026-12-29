@@ -255,6 +255,8 @@ export interface SceneDesc {
   params: Partial<SolverParams>;
   /** Runs once per tick, before the step. */
   update?: (rt: SceneRuntime) => void;
+  /** What `update` keeps from one tick to the next: plain data, which a world that is taken back to an earlier moment takes back too. */
+  memory?: object[];
   /** Spare body slots for things the user throws in. Default 2048. */
   spawnHeadroom?: number;
 }
