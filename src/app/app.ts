@@ -192,7 +192,7 @@ export class App {
     this.worlds.listen(window);
     effect(() => {
       const { colorMode } = effectiveView(state);
-      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies);
+      state.legend.value = legendFor(colorMode, state.stats.value.colors, state.stats.value.jacobiBodies, this.renderer?.span);
     });
   }
 

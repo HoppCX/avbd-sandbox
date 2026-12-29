@@ -70,8 +70,27 @@ export const RAMP_STOPS = 6;
 
 // The normalisations below are repeated in wgsl/palette.wgsl (rampPosition).
 const speedAt = (v: number): number => 1 - Math.exp(-v / 5);
-const loadAt = (w: number): number => Math.log2(1 + w) / 7;
-const errorAt = (m: number): number => Math.min(1, Math.max(0, (Math.log10(m) + 5) / 4));
+
+/** Loads and errors differ by powers of ten from scene to scene, so their ramps cover the span that a scene has (scale.ts), in these units. */
+export type Fitted = 'load' | 'error';
+export type Span = readonly [number, number];
+export const MEASURE: Readonly<Record<Fitted, (value: number) => number>> = { load: (w) => Math.log2(1 + w), error: (m) => Math.log10(Math.max(m, 1e-9)) };
+/** What a ramp covers before anything is known about the scene. */
+export const FULL_SPAN: Readonly<Record<Fitted, Span>> = { load: [0, 7], error: [-5, -1] };
+
+const metres = (m: number): string => (m >= 0.9995 ? `${+m.toPrecision(3)} m` : m >= 0.000995 ? `${+(m * 1000).toPrecision(3)} mm` : `${+(m * 1e6).toPrecision(3)} µm`);
+
+/** Round numbers along the ramp, few enough to read. */
+export function ticksFor(mode: Fitted, [from, to]: Span): Ramp['ticks'] {
+  const at = (value: number): number => (MEASURE[mode](value) - from) / (to - from);
+  const series = (steps: readonly number[]): Ramp['ticks'] => Array.from({ length: 16 }, (_, i) => i - 8)
+    .flatMap((power) => steps.map((s) => +(s * 10 ** power).toPrecision(3)))
+    .filter((v) => (mode === 'error' || v >= 1) && at(v) > -1e-6 && at(v) < 1 + 1e-6)
+    .map((v) => ({ at: Math.min(1, Math.max(0, at(v))), label: mode === 'error' ? metres(v) : v.toLocaleString('en') }));
+  const tens = (to - from) / (mode === 'error' ? 1 : Math.log2(10)); // powers of ten covered
+  const ticks = series(tens > 2.2 ? [1] : tens > 1.2 ? [1, 3] : tens > 0.8 ? [1, 2, 5] : [1, 1.5, 2, 3, 5, 7]);
+  return mode === 'load' && from === 0 ? [{ at: 0, label: '0' }, ...ticks] : ticks;
+}
 
 export const RAMPS: Readonly<Record<'speed' | 'load' | 'error', Ramp>> = {
   speed: {
@@ -82,12 +101,12 @@ export const RAMPS: Readonly<Record<'speed' | 'load' | 'error', Ramp>> = {
   load: {
     label: 'Load (multiples of own weight)',
     stops: ['#f0e6cf', '#eec48a', '#e2925b', '#c75c46', '#94323f', '#521a38'],
-    ticks: [0, 1, 3, 10, 30, 100].map((v) => ({ at: loadAt(v), label: String(v) })),
+    ticks: ticksFor('load', FULL_SPAN.load),
   },
   error: {
     label: 'Constraint error',
     stops: ['#e6ece4', '#b9d3d2', '#8fb0c9', '#7d84bd', '#7e4f9d', '#6b1a5e'],
-    ticks: [1e-5, 1e-4, 1e-3, 1e-2, 1e-1].map((v) => ({ at: errorAt(v), label: v >= 0.001 ? `${v * 1000} mm` : `${v * 1e6} µm` })),
+    ticks: ticksFor('error', FULL_SPAN.error),
   },
 };
 

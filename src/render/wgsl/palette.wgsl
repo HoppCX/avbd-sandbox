@@ -6,8 +6,8 @@ const RAMP_STOPS: u32 = 6u;
 fn rampPosition(mode: u32, info: vec4f) -> f32 {
   switch mode {
     case 2u: { return 1.0 - exp(-info.x / 5.0); }
-    case 3u: { return clamp(log2(1.0 + max(info.y, 0.0)) / 7.0, 0.0, 1.0); }
-    default: { return clamp((log2(max(info.w, 1e-9)) * 0.30103 + 5.0) / 4.0, 0.0, 1.0); }
+    case 3u: { return saturate((log2(1.0 + max(info.y, 0.0)) - frame.span.x) * frame.span.y); }
+    default: { return saturate((log2(max(info.w, 1e-9)) * 0.30103 - frame.span.x) * frame.span.y); }
   }
 }
 

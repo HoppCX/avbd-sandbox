@@ -53,6 +53,8 @@ export function createFrameStruct() {
     heart: 'vec4f',
     pool: 'vec4f', // inner, outer radius; haze start, haze end
     ink: 'vec4f', // w = grid strength
+    /** Where the ramp for load or error begins, and 1 / its length. See scale.ts. */
+    span: 'vec4f',
     accent: 'vec4f', // w = share of the previous scene's picture that is still to be seen
     /** Samples per pixel: blocker search and filter of the shadows, directions of the occlusion; w = gloss of the ground. See Quality. */
     effort: 'vec4f',
@@ -84,6 +86,8 @@ export interface FrameState {
   springCount: number;
   groundY: number | null;
   bvhLeaves: number;
+  /** See ColorScale.update(). */
+  span?: readonly [number, number];
   /** The picture of the previous scene is there to fade out. */
   held?: boolean;
   /** How far the scene reaches, for its arrival. */
@@ -140,6 +144,7 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('heart', [...light.heart, 0]);
   out.set('pool', [light.pool[0] * stage, light.pool[1] * stage, cam.focus * 2, Math.max(60, cam.focus * 14)]);
   out.set('ink', [...hexToLinear(theme.ink), light.grid]);
+  out.set('span', [...(s.span ?? [0, 1]), 0, 0]);
   out.set('accent', [...hexToLinear(theme.accent), s.held ? remainder(input.reveal) : 0]);
   const { shadows, occlusion } = input.quality ?? FULL_QUALITY;
   out.set('effort', [20 * shadows, 16 * shadows, 2 * occlusion, occlusion === 1 ? light.gloss : 0]);

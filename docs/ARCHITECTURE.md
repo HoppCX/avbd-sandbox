@@ -384,6 +384,12 @@ from the ground up, while the grid is drawn and the light comes up. `wgsl/reveal
 for the frame, so shadows, occlusion and rays follow by themselves, no pass is added, and the bodies themselves never move. `Renderer.setWorld` takes the
 extent of the scene, which sets the order of arrival. The picture of the previous scene fades over the first pieces of the next.
 
+### Colours for load and error
+
+Loads and errors differ by powers of ten from scene to scene, so the ramps for them are fitted to the scene (`scale.ts`): 0.4 s apart, up to 4096 values of
+`bodyInfo` (64 KB) are read back, and the ramp glides to the span between their 5th and 95th percentile. A span that still fits stays, so that the legend is
+quiet. `Renderer.span` gives it to the legend. Nothing is read in the other colour modes.
+
 ### Light between neighbours, and the glossy sheet
 
 `wgsl/ao.wgsl` finds the horizons that hide the sky, at half resolution. Every sample that raises a horizon takes a slice of the arc, and what the

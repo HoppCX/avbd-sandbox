@@ -12,7 +12,7 @@
 import { areCompiled, compiled, compileNow, type Pending } from '../gpu/compile.ts';
 import type { GpuContext } from '../gpu/device.ts';
 import type { RenderWorld } from '../sim/types.ts';
-import { packPalette } from './color.ts';
+import { packPalette, type Span } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
 import { allocate, B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { InstanceStage } from './instances.ts';
@@ -28,6 +28,7 @@ import { THEMES } from './theme.ts';
 import { FrameTimer } from './timer.ts';
 import type { TracedLighting } from './traced.ts';
 import { remainder, type Extent } from './reveal.ts';
+import { ColorScale } from './scale.ts';
 import { FULL_QUALITY, type FrameInput, type ViewSettings } from './types.ts';
 import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
@@ -110,6 +111,7 @@ export class Renderer {
   /** Compiling the traced lighting has failed. */
   private untraceable = false;
   private destroyed = false;
+  private readonly scale: ColorScale;
 
   private constructor(
     private readonly gpu: GpuContext, private readonly canvas: HTMLCanvasElement,
@@ -121,6 +123,7 @@ export class Renderer {
     if (!context) throw new Error('The canvas has no WebGPU context.');
     this.context = context;
     context.configure({ device: gpu.device, format, alphaMode: 'opaque' });
+    this.scale = new ColorScale(gpu.device);
     this.timer = gpu.timestamps ? new FrameTimer(gpu.device) : null;
   }
 
@@ -167,6 +170,9 @@ export class Renderer {
     ]);
   }
 
+  /** What the colours for load or error cover, for the legend. Null as long as it is not known. */
+  get span(): Span | null { return this.scale.span; }
+
   /** Smoothed GPU time of a frame, or null when the device cannot measure it. */
   get gpuMs(): number | null { return this.timer?.milliseconds ?? null; }
 
@@ -181,7 +187,7 @@ export class Renderer {
    */
   get settleFrames(): number {
     if (this.traced?.active) return this.traced.settleFrames;
-    return this.awaitsTracing ? Infinity : BOUNCES;
+    return this.awaitsTracing || !this.scale.settled ? Infinity : BOUNCES;
   }
 
   /** Pipelines still being compiled that the latest frame did without. With each that arrives the picture may change. */
@@ -202,6 +208,7 @@ export class Renderer {
     this.extent = extent;
     this.before = null;
     this.leaving = true;
+    this.scale.reset();
     this.bound = null;
     if (!world) for (const stage of [this.stages.instances, this.stages.surfaces, this.stages.overlay]) stage.setWorld(null);
   }
@@ -241,7 +248,7 @@ export class Renderer {
     writeFrame(this.frame, input, {
       camera, cascades, size: [targets.width, targets.height], canvas: [this.canvas.width, this.canvas.height], samples: targets.samples,
       shadowRes, visualCount, springCount, groundY, bvhLeaves: this.world?.bvh?.leafCount ?? 1, traced: traced !== null, extent: this.extent,
-      held: targets.held !== null, before: gathers && this.before?.look === look ? this.before.camera : null,
+      span: this.scale.update(view.colorMode, input.time), held: targets.held !== null, before: gathers && this.before?.look === look ? this.before.camera : null,
     });
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
@@ -251,6 +258,7 @@ export class Renderer {
     this.keepShadows(shadows && !traced ? shadowRes : 0);
 
     overlay.prepare(enc, input);
+    if (this.world) this.scale.measure(enc, this.world.bodyInfo);
     instances.encodeCulling(enc, visualCount, springCount, this.timer?.begin());
     this.withSurfaces = plan.surfaces;
     if (plan.surfaces) surfaces.encodeSkin(enc);
@@ -274,6 +282,7 @@ export class Renderer {
     device.queue.submit([enc.finish()]);
     this.timer?.collect();
     traced?.collect();
+    this.scale.collect();
     // Colours that stand for data must not tint each other.
     this.before = view.colorMode === 'material' ? { camera, look } : null;
     return true;
@@ -307,6 +316,7 @@ export class Renderer {
     this.releaseTargets();
     this.keepShadows(0);
     this.timer?.destroy();
+    this.scale.destroy();
     this.noMask.destroy();
     this.frameBuffer.destroy();
     this.palette.destroy();
