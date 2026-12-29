@@ -207,6 +207,32 @@ describe('the past', () => {
     expect(counter).toEqual({ ticks: 16, seen: [0, 5, 10, 15] });
   });
 
+  it('loses its oldest seconds and not all of them when the graphics card is late to confirm a buffer', async () => {
+    const world = await makeWorld(build('stack')), { past } = world, { device } = await testGpu();
+    await run(world, 40);
+    expect(past.first).toBe(0);
+    let confirm = (): void => {};
+    const late = new Promise<void>((resolve) => { confirm = resolve; }), pop = device.popErrorScope;
+    device.popErrorScope = async () => {
+      const error = await pop.call(device);
+      await late;
+      return error;
+    };
+    try {
+      await run(world, 40);
+    } finally {
+      device.popErrorScope = pop;
+    }
+    expect(past.last).toBe(80);
+    expect(past.last - past.first).toBeGreaterThanOrEqual(32);
+    confirm();
+    await run(world, 40);
+    expect(past.last).toBe(120);
+    expect(past.last - past.first).toBeGreaterThanOrEqual(72);
+    past.show(90.5);
+    expect(past.resume()).toBe(91);
+  });
+
   it('is as long as the memory allows', async () => {
     const world = await makeWorld(build('jenga'));
     await run(world, 100);
