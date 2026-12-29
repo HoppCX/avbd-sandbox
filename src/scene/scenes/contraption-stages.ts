@@ -441,7 +441,7 @@ const TOWER = { x: -2.5, z: BACK - 0.1, storeys: 3, storey: 1.15, half: [0.66, 0
 const CRATE = { levels: 6, slat: 0.05, pitch: 0.15 };
 
 /** A crate full of balls on legs so slender that a good blow topples them. Its slats are welded to the corner posts just firmly enough to hold the balls in. */
-export function tower(b: SceneBuilder, p: Palette, count: number): { post: number; balls: number[] } {
+export function tower(b: SceneBuilder, p: Palette, count: number): { post: number } {
   const { x, z, storeys, storey, half: [hx, hz] } = TOWER;
   const skin = 0.0005;
   let y = PLINTH;
@@ -490,13 +490,12 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { post: numbe
   const inner = [hx - 0.032, hz - 0.032] as const; // clear of the corner posts
   const nx = Math.floor((2 * inner[0]) / cell), nz = Math.floor((2 * inner[1]) / cell);
   const sweep = paints(b, ['cerulean', 'verdigris', 'sage', 'ochre', 'vermilion', 'rose', 'plum'], { roughness: 0.3 });
-  const balls: number[] = [];
   for (let n = 0; n < count; n++) {
     const i = n % nx, k = Math.floor(n / nx) % nz, j = Math.floor(n / (nx * nz));
-    balls.push(b.sphere(radius, {
+    b.sphere(radius, {
       at: [x + (i - (nx - 1) / 2) * cell, bottom + 0.002 + radius + j * cell, z + (k - (nz - 1) / 2) * cell],
       density: 220, friction: 0.3, material: sweep[(5 * n + 3 * j) % sweep.length]!,
-    }));
+    });
   }
-  return { post: posts[1]!, balls };
+  return { post: posts[1]! };
 }

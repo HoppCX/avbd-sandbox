@@ -5,13 +5,17 @@ import { CpuWorld } from '../../src/cpu/world.ts';
 import * as v3 from '../../src/math/vec.ts';
 import { contraption } from '../../src/scene/scenes/contraption.ts';
 
+const BALLS = 60;
+
 it('every stage sets off the next, and the stone breaks the crate', () => {
-  const scene = contraption.build({ count: 60 });
+  const scene = contraption.build({ count: BALLS });
   const world = new CpuWorld(scene);
   const cues = scene.shots!.map((s) => s.cue);
   const times: number[] = [];
   const latest = 45;
-  while (times.length < cues.length && world.time < latest) {
+  /** The balls are the last bodies of the scene. */
+  const fallen = (): number => Array.from({ length: BALLS }, (_, i) => world.bodies.position(scene.bodies.length - 1 - i)).filter((p) => p[1] < 2).length;
+  while ((times.length < cues.length || fallen() < BALLS / 2) && world.time < latest) {
     scene.update!({
       tick: world.tick, time: world.time, input: { x: 0, y: 0, action: false }, field: () => {}, spawn: () => {},
       setBodyVelocity: (body, lin, ang) => world.setBodyVelocity(body, lin, ang), setMotorSpeed: (joint, speed) => world.setMotorSpeed(joint, speed),
@@ -25,6 +29,5 @@ it('every stage sets off the next, and the stone breaks the crate', () => {
   expect(times).toEqual([...times].sort((a, b) => a - b));
   // Half a minute from the push to the finale: long enough to follow, short enough to wait for.
   expect(times.at(-1)! - times[0]!).toBeGreaterThan(20);
-  const broken = scene.joints.filter((_, i) => world.isJointBroken(i)).length;
-  expect(broken).toBeGreaterThan(25);
+  expect(fallen()).toBeGreaterThanOrEqual(BALLS / 2);
 }, 600_000);

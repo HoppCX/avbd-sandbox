@@ -32,7 +32,7 @@ export const contraption: SceneDef = {
     bigWheel(b, p);
     const { gate } = jellyGate(b, p);
     const { stone } = trebuchet(b, p);
-    const { post, balls } = tower(b, p, read(options, BALLS));
+    const { post } = tower(b, p, read(options, BALLS));
 
     const velocity: Vec3 = [1.2, 0, 0];
     let pushed = false;
@@ -55,8 +55,7 @@ export const contraption: SceneDef = {
     b.shot({ cue: { body: passenger, moved: 2.2 }, camera: { target: [0.6, -0.1, 0], distance: 5, yaw: 0.2, pitch: 0.12 }, follow: passenger });
     b.shot({ cue: { body: gate, moved: 0.03 }, camera: { target: [7, 1.4, -0.2], distance: 5, yaw: 0.5, pitch: 0.16 } });
     b.shot({ cue: { body: stone, moved: 0.3 }, camera: { target: [-2, -0.9, 1], distance: 13, yaw: 0.1, pitch: 0.14 }, follow: stone });
-    b.shot({ cue: { body: post, moved: 0.1 }, camera: { target: [-2.2, 3.5, -0.6], distance: 8, yaw: 0.35, pitch: 0.2 } });
-    b.shot({ cue: { body: balls[0]!, moved: 3.5 }, camera: { target: [-1, 2.4, 0], distance: 13.5, yaw: 0.2, pitch: 0.26 } });
+    b.shot({ cue: { body: post, moved: 0.1 }, camera: { target: [-2, 2.7, -0.4], distance: 10, yaw: 0.25, pitch: 0.2 } });
     return b.build();
   },
 };
