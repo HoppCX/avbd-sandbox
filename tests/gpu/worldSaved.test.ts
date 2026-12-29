@@ -116,6 +116,29 @@ describe('building', () => {
     expect(Math.abs(quat.rotate(joint.frameA, [1, 0, 0])[2])).toBeCloseTo(1, 4);
   });
 
+  it('puts a body elsewhere with all that hangs on it, and takes that back', async () => {
+    const world = await makeWorld(scene((b) => { b.box([0.2, 0.2, 0.2], { at: [0, 0.2, 0] }); }));
+    const friend = world.spawn({ shape: box([0.2, 0.2, 0.2]), pos: [0.4, 0.2, 0] }), other = world.spawn({ shape: box([0.2, 0.2, 0.2]), pos: [-1, 0.2, 0], linVel: [0, 3, 0] });
+    world.link(await above(world, 0), await above(world, 0.4), 'weld');
+    await run(world, 5);
+    const before = await snapshot(world), mark = world.past.mark();
+    await world.move(1, [3, 1, 0], quat.fromAxisAngle([0, 1, 0], Math.PI / 2));
+    const after = await snapshot(world);
+    expect(v3.distance(after.pos(1), [3, 1, 0])).toBeLessThan(1e-5);
+    // A quarter turn about the vertical takes what was at the side to the front.
+    expect(v3.distance(after.pos(friend), [3, 1, -0.4])).toBeLessThan(2e-3);
+    expect(v3.length(after.vel(friend))).toBe(0);
+    expect(after.pos(other)).toEqual(before.pos(other));
+    expect((await above(world, 3)).body).toBe(1);
+    expect(world.past.revert(mark)).toBe(true);
+    expect((await snapshot(world)).pos(1)).toEqual(before.pos(1));
+    await world.move(1, [3, 1, 0], [0, 0, 0, 1]);
+    await run(world, 60);
+    const later = await snapshot(world);
+    expect(v3.distance(later.pos(1), [3, 0.2, 0])).toBeLessThan(0.02);
+    expect(v3.distance(later.pos(friend), later.pos(1))).toBeCloseTo(0.4, 2);
+  });
+
   it('knows what a part is made of, so that it can be made again', async () => {
     const world = await makeWorld(scene((b) => { b.box([0.3, 0.2, 0.1], { at: [0, 0.2, 0], density: 700, material: b.material({ color: [0.2, 0.4, 0.6] }) }); }));
     const made = world.spawn({ shape: { type: 'sphere', radius: 0.3 }, pos: [2, 0.3, 0], density: 50, motion: 'static', material: { color: [1, 0, 0] } });

@@ -80,6 +80,7 @@ async function walkThrough(open) {
     assert.ok(at, 'no body in view');
     const height = () => page.evaluate(async (b) => (await window.__avbd.app.world.readState()).poses[8 * b + 1], at.body);
     const before = await height();
+    await press('k'); // while time stands still, this tool puts bodies elsewhere
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
     await page.waitForFunction(() => window.__avbd.app.tools.holding, undefined, { timeout: 60_000 });
@@ -87,6 +88,8 @@ async function walkThrough(open) {
     await advance(page, 60);
     assert.ok((await height()) > before + 0.2, 'the body did not follow the mouse');
     await page.mouse.up();
+    await press('k');
+    await settled(page);
   });
   await step('time runs backwards and goes on from there', async () => {
     const past = () => world(() => { const { first, last, at } = window.__avbd.app.world.past; return { first, last, at }; });
