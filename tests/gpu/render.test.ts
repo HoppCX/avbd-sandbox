@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { BF, NONE, SF, SPRING } from '../../src/gpu/layout.ts';
 import type { GpuContext } from '../../src/gpu/device.ts';
+import { compiled } from '../../src/gpu/compile.ts';
 import { packPalette } from '../../src/render/color.ts';
 import { VIEWS, createFrameStruct, writeFrame } from '../../src/render/frame.ts';
 import { BUCKETS, FIRST_BUCKET } from '../../src/render/geometry.ts';
@@ -37,7 +38,8 @@ async function cull(source: SyntheticWorld, frameInput: FrameInput) {
     camera, cascades, size: [1600, 1000], canvas: [1600, 1000], samples: 4, shadowRes: 2048,
     visualCount: world.visualCount, springCount: world.springCount, groundY: world.groundY, bvhLeaves: 1, extent: { origin: [0, 0, 0], length: 1 },
   });
-  const stage = await InstanceStage.create(device, uniform(frame.f), uniform(packPalette()));
+  const stage = InstanceStage.create(device, uniform(frame.f), uniform(packPalette()));
+  await compiled(device);
   stage.setWorld(world);
   const enc = device.createCommandEncoder();
   stage.encodeCulling(enc, world.visualCount, world.springCount);

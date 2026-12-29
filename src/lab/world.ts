@@ -28,6 +28,9 @@ export class LabWorld implements SimWorld {
   readonly render: RenderWorld;
   /** Curves, sub-captions, camera and quoted numbers. */
   readonly lab: LabController;
+  /** The solvers run by the time create() returns. */
+  readonly ready = Promise.resolve();
+  readonly progress = 1;
   /** Pull on the same body in every variant at once. */
   linked = true;
 

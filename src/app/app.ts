@@ -2,18 +2,21 @@
 import { effect } from '@preact/signals';
 import { Sound, rememberSound, soundRemembered } from '../audio/sound.ts';
 import type { Ear } from '../audio/strikes.ts';
+import { compileQueue } from '../gpu/compile.ts';
 import { acquireDevice, WebGpuUnavailableError, type GpuContext } from '../gpu/device.ts';
+import { groundHeight } from '../gpu/render-data.ts';
 import { GpuWorld } from '../gpu/world.ts';
-import { FIGURES } from '../lab/figures.ts';
-import { LAB_PANELS, LabWorld, labScene } from '../lab/index.ts';
+import type { LabWorld } from '../lab/index.ts';
+import { LAB_PANELS } from '../lab/plates.ts';
 import * as v3 from '../math/vec.ts';
-import { Renderer, extentOf } from '../render/index.ts';
-import { SCENES, defaultOptions } from '../scene/catalog.ts';
+import { REVEAL_SECONDS, Renderer, extentOf } from '../render/index.ts';
+import { defaultOptions } from '../scene/catalog.ts';
 import type { CameraState } from '../render/types.ts';
 import type { CameraDesc, SceneDef, SceneDesc, SceneRuntime, SolverParams, Vec3 } from '../scene/types.ts';
 import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { SimWorld } from '../sim/types.ts';
 import { DESIGN_ASPECT, OrbitCamera, type Insets } from './camera.ts';
+import { CATALOG, FIRST_SCENE, findDef, isFigure } from './catalog.ts';
 import { measureInsets } from './clearance.ts';
 import { Director } from './director.ts';
 import { trim } from './framing.ts';
@@ -23,15 +26,10 @@ import { Input } from './input.ts';
 import { legendFor } from './legend.ts';
 import { Loop } from './loop.ts';
 import { Recorder, fileName, handOver } from './recorder.ts';
-import { effectiveView, presentScene, stateActions, type AppActions, type AppState } from './state.ts';
+import { Sketch } from './sketch.ts';
+import { effectiveView, presentScene, stateActions, type AppActions, type AppState, type LabModel } from './state.ts';
 import { Tools } from './tools.ts';
 
-const FIRST_SCENE = 'wall';
-/** The paper's comparisons come right after its scenes. */
-const CATALOG: readonly SceneDef[] = [
-  ...SCENES.filter((s) => s.category === 'paper'), ...FIGURES.map(labScene), ...SCENES.filter((s) => s.category !== 'paper'),
-];
-const findDef = (id: string): SceneDef | undefined => CATALOG.find((d) => d.id === id);
 /** Seconds between updates of the readouts. */
 const READOUT_PERIOD = 0.125;
 /** Seconds of missing contacts before a warning. */
@@ -46,6 +44,16 @@ const AFTER_RETURN = 5000;
 const MAX_PIXEL_RATIO = 2;
 /** Identical frames drawn before the renderer rests: edits made while paused take a frame or two to show. */
 const REPEATS = 2;
+/** How much faster a scene arrives that replaces another. */
+const NEXT_PACE = 1.6;
+/** Seconds of the arrival that one slow frame may skip. */
+const REVEAL_STEP = 0.15;
+/** Milliseconds after which a computer that cannot show the arrival gets the scene as it is. */
+const LONGEST_REVEAL = 3000;
+/** Milliseconds that the pointer rests on a plate before its scene is built. */
+const HOVER = 90;
+/** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
+const PATIENCE = 400;
 
 /** What it takes to build a scene again. */
 interface Request {
@@ -66,6 +74,24 @@ export class App {
   /** Uncaptured WebGPU errors since the start, for the debug handle and the automated checks. */
   readonly errors: string[] = [];
   world: SimWorld | null = null;
+  /** The latest figure of the Lab. */
+  private figure: LabWorld | null = null;
+
+  /** The solver of the present world is compiled. */
+  private solvable = false;
+  /** Seconds since the present world was first shown, see FrameInput.reveal. */
+  private reveal = Infinity;
+  private revealPace = 1;
+  /** To be called when the arrival is over. */
+  private revealed = (): void => {};
+  /** When the arrival began, and later when time could have started but for the solver. */
+  private waitingSince = 0;
+  /** A scene that has been built because somebody is about to open it. */
+  private prepared: { key: string; scene: SceneDesc } | null = null;
+  /** What is on the page before the first scene can be drawn in full. */
+  private sketch: { drawing: Sketch; canvas: HTMLCanvasElement; view: string } | null = null;
+  /** `state.loading` tells about the solver. */
+  private preparing = false;
 
   private gpu: GpuContext | null = null;
   private renderer: Renderer | null = null;
@@ -97,6 +123,7 @@ export class App {
   private density = 0;
   private labInsets: Partial<Insets> = {};
   private shareTimer = 0;
+  private hint = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, readonly state: AppState) {
     this.tools = new Tools(state, this.camera, () => this.world);
@@ -104,7 +131,7 @@ export class App {
     this.actions = this.makeActions();
     this.loop = new Loop({
       tickLength: () => state.params.value.dt,
-      rate: () => (state.playing.value && this.world ? Math.min(state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0),
+      rate: () => (state.playing.value && this.running ? Math.min(state.speed.value, this.lab?.maxSpeed ?? Infinity) : 0),
       tick: () => this.tick(),
       draw: (alpha, dt) => this.draw(alpha, dt),
       idle: () => this.idle(),
@@ -132,18 +159,43 @@ export class App {
 
   /** Brings up the GPU and the first scene. Never throws; problems end up in `state.status`. */
   async start(): Promise<void> {
+    if (!navigator.gpu) {
+      this.giveUp(new WebGpuUnavailableError('no-api', 'This browser does not expose WebGPU.'));
+      return;
+    }
+    const link = decodeHash(location.hash), def = link.scene === null ? undefined : findDef(link.scene);
+    const request = def ? this.requestFor(def, link.options, link.params) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
+    if (!def) link.camera = null;
+    // The first thing the interface shows is the caption of the scene to come.
+    this.announce(request);
+    const connecting = this.connect();
+    connecting.catch(() => {}); // heard below
+    // The processor builds the scene while the graphics card gets ready.
+    await nextPaint();
+    this.outline(request, link.camera);
+    this.loop.start();
     try {
-      await this.connect();
+      await connecting;
     } catch (e) {
       this.giveUp(e);
       return;
     }
-    const link = decodeHash(location.hash);
-    const def = (link.scene !== null && findDef(link.scene)) || findDef(FIRST_SCENE)!;
     this.state.status.value = { kind: 'running' };
-    this.loop.start();
-    await this.load(this.requestFor(def, link.options, link.params), def.id === link.scene ? link.camera : null);
-    if (link.scene !== null && def.id !== link.scene) this.missing(link.scene);
+    // Somebody may have chosen another scene in the meantime.
+    await this.load(this.wanted ?? request, this.wanted ? null : link.camera);
+    if (link.scene !== null && request.def.id !== link.scene) this.missing(link.scene);
+  }
+
+  /** The scene is all there and its solver is compiled: time may pass. */
+  get running(): boolean { return this.world !== null && this.solvable && this.reveal >= REVEAL_SECONDS; }
+
+  /** Ends the arrival of the scene. For those who cannot wait for it as well. */
+  finishReveal(): void {
+    if (this.reveal === Infinity) return;
+    this.reveal = Infinity;
+    this.waitingSince = performance.now();
+    this.loop.rebase();
+    this.revealed();
   }
 
   /** True when the picture is up to date and nothing in it moves. */
@@ -164,8 +216,12 @@ export class App {
   /** Resolves when the GPU has finished everything submitted so far. */
   idle(): Promise<unknown> { return this.gpu?.device.queue.onSubmittedWorkDone() ?? Promise.resolve(); }
 
-  /** The present view as a PNG. */
-  capture(): Promise<Blob> { return this.renderer?.capture() ?? Promise.reject(new Error('There is nothing to take a picture of.')); }
+  /** The present view as a PNG. Asked for too early, it is that of the first scene. */
+  async capture(): Promise<Blob> {
+    while (!this.world && ['starting', 'running'].includes(this.state.status.value.kind)) await new Promise((r) => setTimeout(r, 50));
+    if (!this.renderer) throw new Error('There is nothing to take a picture of.');
+    return this.renderer.capture();
+  }
 
   // ------------------------------------------------------------------------------------------------------------------- device
 
@@ -177,7 +233,9 @@ export class App {
       console.error(`WebGPU: ${e.error.message}`);
     });
     void gpu.device.lost.then((info) => { if (this.gpu === gpu && info.reason !== 'destroyed') void this.recover(info.message); });
-    this.renderer = await Renderer.create(gpu, this.canvas);
+    this.renderer = Renderer.open(gpu, this.canvas);
+    // Every scene needs these. The solver has to queue behind them.
+    void this.renderer.prepare(this.state.view.value, { springs: false, surfaces: false }).catch(() => {});
     this.renderer.onShortage = () => { this.state.notice.value = { text: 'Not enough graphics memory for this resolution. The picture has fewer pixels now.', tone: 'warning' }; };
     this.resize();
   }
@@ -220,13 +278,15 @@ export class App {
     if (!this.gpu) return;
     this.loop.start();
     const request = this.wanted ?? this.request;
-    if (request) await this.load(request, request === this.request ? this.camera.describe() : null);
+    if (request) await this.load(request, request === this.request ? this.camera.describe() : null, false);
     this.state.notice.value = away
       ? { text: 'The scene has been started again: the graphics card was needed elsewhere in the meantime.', tone: 'info' }
       : { text: 'The graphics device was lost. The scene has been started again.', tone: 'warning' };
   }
 
   private giveUp(e: unknown): void {
+    this.sketch?.canvas.remove();
+    this.sketch = null;
     this.state.loading.value = null;
     if (e instanceof WebGpuUnavailableError) this.state.status.value = { kind: 'unsupported', reason: e.message };
     else {
@@ -243,31 +303,101 @@ export class App {
     return { def, options: values, overrides };
   }
 
-  /** Builds a scene and swaps it in when it is ready; the old one keeps running until then. */
-  private async load(request: Request, camera: CameraDesc | null = null): Promise<void> {
-    const { gpu, state } = this;
+  private announce({ def, options, overrides }: Request): void {
+    const params = { ...DEFAULT_PARAMS, ...overrides };
+    presentScene(this.state, def, options, params, DEFAULT_PARAMS);
+    this.state.sceneKeys.value = def.keys ?? [];
+  }
+
+  /** Builds the description of a scene ahead of time. It serves for one start: scripts keep their state in it. */
+  private prepare({ def, options }: Request): void {
+    const key = JSON.stringify([def.id, options]);
+    if (this.prepared?.key === key || isFigure(def)) return;
+    this.prepared = { key, scene: def.build(options) };
+  }
+
+  /** Draws the scene with the processor, seen as it will be seen, until the renderer takes over. */
+  private outline(request: Request, camera: CameraDesc | null): void {
+    this.sketch?.canvas.remove();
+    this.sketch = null;
+    this.tools.forgetEarly();
+    if (isFigure(request.def)) return;
+    this.prepare(request);
+    const { scene } = this.prepared!;
+    this.camera.floor = groundHeight(scene);
+    this.resize();
+    this.camera.setInsets(this.insets());
+    this.camera.frame(this.opening(scene, camera));
+    if (camera) this.camera.jump(camera);
+    const canvas = document.createElement('canvas');
+    canvas.className = 'sketch';
+    this.canvas.after(canvas);
+    const drawing = Sketch.of(scene, canvas);
+    if (drawing) this.sketch = { drawing, canvas, view: '' };
+    else canvas.remove();
+  }
+
+  /** The real thing is there. Its lines stay for a moment, as a plan for the pieces that arrive. */
+  private fadeSketch(): void {
+    const { sketch } = this;
+    if (!sketch) return;
+    this.sketch = null;
+    sketch.canvas.classList.add('is-done');
+    setTimeout(() => sketch.canvas.remove(), 1500);
+  }
+
+  /** The view that a scene opens with in this window. `camera`: the one of a link, which will follow. */
+  private opening(scene: SceneDesc, camera: CameraDesc | null): CameraDesc {
+    // A view that somebody shares was chosen in a wide window, more likely than not, and a scene that shows itself has its own way of doing it.
+    const upright = !camera && !this.figure && !scene.shots && this.canvas.clientWidth < this.canvas.clientHeight;
+    const { view, aspect } = upright ? trim(scene) : { view: scene.camera, aspect: DESIGN_ASPECT };
+    this.camera.aspect = aspect;
+    return view;
+  }
+
+  private describe(request: Request): SceneDesc {
+    this.prepare(request);
+    const { scene } = this.prepared!;
+    this.prepared = null;
+    return scene;
+  }
+
+  /** Builds a scene and swaps it in as soon as it can be drawn; the old one keeps running until then. */
+  private async load(request: Request, camera: CameraDesc | null = null, arrive = true): Promise<void> {
+    const { gpu, renderer, state } = this;
     this.wanted = request;
-    if (!gpu) return; // recover() will ask for it again
+    if (!gpu || !renderer) {
+      // start() or recover() will ask for it again.
+      this.announce(request);
+      this.outline(request, camera);
+      return;
+    }
     const ticket = ++this.loads;
     const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
     state.loading.value = { label: `Setting up ${request.def.title.toLowerCase()}`, progress: null };
-    await nextPaint();
+    if (this.world) await nextPaint();
     if (stale()) return;
     let world: SimWorld;
     /** As the scene sets them. */
     let plate: Readonly<SolverParams>;
-    const figure = FIGURES.find((f) => f.id === request.def.id);
+    let lab: LabWorld | null = null, model: LabModel | null = null;
     try {
-      if (figure) {
-        world = await LabWorld.create(gpu.device, figure);
+      if (isFigure(request.def)) {
+        const { FIGURES, LabWorld } = await import('../lab/index.ts');
+        const figure = FIGURES.find((f) => f.id === request.def.id)!;
+        world = lab = await LabWorld.create(gpu.device, figure);
+        model = { ...lab.lab.model, methods: figure.variants.map((v) => v.method) };
+        await renderer.prepare(effectiveView(state), { springs: world.render.springCount > 0, surfaces: false });
         plate = world.params;
         world.setParams(request.overrides);
       } else {
-        const scene = request.def.build(request.options);
+        const scene = this.describe(request);
         plate = { ...DEFAULT_PARAMS, ...scene.params };
-        state.loading.value = { label: `Placing ${scene.bodies.length.toLocaleString('en')} bodies`, progress: null };
-        await nextPaint();
+        // Asked for first, compiled first: the picture does not wait for the solver.
+        const drawable = renderer.prepare(state.view.value, { springs: scene.springs.length > 0, surfaces: scene.surfaces.length > 0 });
+        drawable.catch(() => {}); // heard below
         world = await this.createWorld(gpu, scene, { ...plate, ...request.overrides });
+        await drawable;
       }
     } catch (e) {
       if (stale()) return;
@@ -287,6 +417,17 @@ export class App {
     this.tools.clear();
     const old = this.world;
     this.world = world;
+    this.figure = lab;
+    this.solvable = false;
+    // The same scene again is simply there, and so is every scene for those who want less motion.
+    const calm = sameScene || !arrive || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.revealed();
+    this.reveal = calm ? Infinity : 0;
+    if (!calm) void compileQueue(gpu.device).keepClear(new Promise<void>((resolve) => { this.revealed = resolve; }));
+    this.preparing = false;
+    this.revealPace = old ? NEXT_PACE : 1;
+    this.waitingSince = performance.now();
+    void this.awaitSolver(world);
     this.renderer?.setWorld(world.render, extentOf(world.scene));
     // The same moment from the same angle, but of another world.
     this.shown = '';
@@ -301,22 +442,22 @@ export class App {
     this.loop.rebase();
     this.camera.floor = world.render.groundY;
     this.camera.setInsets(this.insets());
-    // A view that somebody shares was chosen in a wide window, more likely than not, and a scene that shows itself has its own way of doing it.
-    const upright = !camera && !figure && !world.scene.shots && this.canvas.clientWidth < this.canvas.clientHeight;
-    const { view, aspect } = upright ? trim(world.scene) : { view: world.scene.camera, aspect: DESIGN_ASPECT };
-    this.camera.aspect = aspect;
-    if (!sameScene) this.camera.frame(view);
-    else if (!figure) this.camera.reframe(view);
-    if (camera) this.camera.jump(camera);
+    // Whoever has turned the drawing around wants to see the scene from there.
+    const framed = this.sketch !== null;
+    if (!framed) {
+      const view = this.opening(world.scene, camera);
+      if (!sameScene) this.camera.frame(view);
+      else if (!lab) this.camera.reframe(view);
+      if (camera) this.camera.jump(camera);
+    }
     state.sceneKeys.value = request.def.keys ?? [];
     presentScene(state, request.def, request.options, world.params, plate);
-    const model = this.lab && figure ? { ...this.lab.lab.model, methods: figure.variants.map((v) => v.method) } : null;
     if (model?.tools && !model.tools.includes(state.tool.value)) state.tool.value = model.tools[0] ?? 'grab';
     state.lab.value = model;
     state.labAnchors.value = [];
     // The caption is on the page by then, and takes its room.
     requestAnimationFrame(() => {
-      if (sameScene) return;
+      if (sameScene || framed) return;
       if (!camera) this.frameLab();
       this.camera.setInsets(this.insets());
       this.camera.settle();
@@ -325,9 +466,26 @@ export class App {
     this.remember();
   }
 
+  /** Lets time start when the solver is compiled, and says so if that takes a while. */
+  private async awaitSolver(world: SimWorld): Promise<void> {
+    try {
+      await world.ready;
+    } catch (e) {
+      // If the device is gone, recover() has the word.
+      await new Promise((r) => setTimeout(r, 500));
+      if (this.world === world) this.giveUp(e);
+      return;
+    }
+    if (this.world !== world) return;
+    this.solvable = true;
+    if (this.preparing) this.state.loading.value = null;
+    this.preparing = false;
+    this.loop.rebase();
+  }
+
   private async createWorld(gpu: GpuContext, scene: SceneDesc, params: SolverParams): Promise<GpuWorld> {
     try {
-      return await GpuWorld.create(gpu, scene, params);
+      return await GpuWorld.open(gpu, scene, params);
     } catch (e) {
       // Two large scenes may not fit side by side.
       if (!this.world) throw e;
@@ -335,12 +493,12 @@ export class App {
       this.renderer?.setWorld(null);
       this.world.destroy();
       this.world = null;
-      return GpuWorld.create(gpu, scene, params);
+      return GpuWorld.open(gpu, scene, params);
     }
   }
 
   /** The running figure of the Lab, or null while an ordinary scene is up. */
-  private get lab(): LabWorld | null { return this.world instanceof LabWorld ? this.world : null; }
+  private get lab(): LabWorld | null { return this.world === this.figure ? this.figure : null; }
 
   /** Shows all variants of a figure at once, clear of the panels. */
   private frameLab(): void {
@@ -388,14 +546,15 @@ export class App {
     this.camera.setInsets(this.insets());
     this.camera.update(dt);
     this.tools.update(dt);
-    if (!renderer) return false;
+    if (this.sketch) this.drawSketch(this.sketch);
+    if (!renderer || !world) return false;
     this.report(dt);
     const view = effectiveView(state);
     const { highlight, lines, spheres } = this.tools;
     const { quality } = this.governor;
     const camera = this.camera.state();
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
-    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, quality, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
+    const picture = JSON.stringify([camera, alpha, this.lab?.lab.version, highlight, lines, spheres, view, quality, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height]);
     this.repeats = picture === this.shown && !this.tools.busy ? this.repeats + 1 : 0;
     this.shown = picture;
     if (this.resting) {
@@ -405,8 +564,36 @@ export class App {
     }
     if (view.lighting === 'traced' || view.overlayBvh) world?.refreshTree?.();
     this.showLab(camera);
-    renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, still: this.repeats > 0, reveal: Infinity });
-    return true;
+    const drawn = renderer.render({ camera, alpha, time: performance.now() / 1000, view, quality, highlight, lines, spheres, still: this.repeats > 0, reveal: this.reveal });
+    if (drawn) {
+      this.fadeSketch();
+      this.advanceReveal(dt);
+    }
+    return drawn;
+  }
+
+  private drawSketch(sketch: NonNullable<App['sketch']>): void {
+    const camera = this.camera.state(), { theme } = this.state.view.value;
+    const view = JSON.stringify([camera, theme, sketch.canvas.clientWidth, sketch.canvas.clientHeight]);
+    if (view !== sketch.view) sketch.drawing.draw(camera, theme);
+    sketch.view = view;
+  }
+
+  /** The clock of the arrival counts what has been shown: a computer busy with compiling loses frames, not the beginning. */
+  private advanceReveal(dt: number): void {
+    if (this.reveal === Infinity) return;
+    if (this.reveal === 0) this.waitingSince = performance.now();
+    this.reveal += Math.min(REVEAL_STEP, dt * this.revealPace);
+    if (this.reveal >= REVEAL_SECONDS || performance.now() - this.waitingSince > LONGEST_REVEAL) this.finishReveal();
+  }
+
+  /** The scene stands there and does not move: that needs an explanation, unless it is over in a moment. */
+  private reportSolver(): void {
+    const { world, state } = this;
+    if (!world || this.solvable || this.reveal < Infinity || (state.loading.value && !this.preparing)) return;
+    if (performance.now() - this.waitingSince < PATIENCE) return;
+    this.preparing = true;
+    state.loading.value = { label: 'Compiling the solver for this graphics card', progress: world.progress };
   }
 
   private showLab(camera: CameraState): void {
@@ -443,6 +630,7 @@ export class App {
     this.readoutAge += dt;
     if (this.readoutAge < READOUT_PERIOD) return;
     this.readoutAge = 0;
+    this.reportSolver();
     if (world) state.stats.value = world.stats;
     state.fps.value = 1 / Math.max(1e-3, this.frameTime);
     state.pixelsPerMetre.value = this.camera.pixelsPerMetre();
@@ -513,6 +701,16 @@ export class App {
         state.playing.value = true;
         void this.load(this.requestFor(def, {}, {}));
       },
+      prepareScene: (id) => {
+        clearTimeout(this.hint);
+        const def = findDef(id);
+        if (!def || !this.world) return;
+        // A pointer on its way across the index is not a choice.
+        this.hint = window.setTimeout(() => {
+          if (isFigure(def)) void import('../lab/index.ts').catch(() => {});
+          else if (!state.loading.value) this.prepare(this.requestFor(def, {}, {}));
+        }, HOVER);
+      },
       setOption: (id, value) => {
         const { request } = this;
         if (!request) return;
@@ -529,7 +727,10 @@ export class App {
       },
       step: () => {
         state.playing.value = false;
-        this.tick();
+        const { world } = this;
+        this.finishReveal();
+        if (this.solvable) this.tick();
+        else void world?.ready.then(() => { if (this.world === world) this.tick(); }, () => {});
       },
       reset: () => {
         if (this.lab) {

@@ -135,7 +135,12 @@ export interface SimWorld {
   /** Operations this world does not offer; calling one throws. Absent when it offers all of them. */
   readonly unsupported?: ReadonlySet<SimOperation>;
   readonly scene: SceneDesc;
+  /** Can be drawn as soon as the world exists, with the bodies where the scene puts them. */
   readonly render: RenderWorld;
+  /** Resolves when time may run: the solver is compiled. Rejects if that fails. step() does nothing before. */
+  readonly ready: Promise<void>;
+  /** How far the way there is, 0..1. */
+  readonly progress: number;
   readonly params: Readonly<SolverParams>;
   /** Live dynamic bodies. */
   readonly bodyCount: number;

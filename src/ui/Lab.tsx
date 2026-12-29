@@ -96,7 +96,7 @@ function LabPlotCanvas({ height, cursor, at }: { height: number; cursor: Signal<
   return (
     <figure class="strip">
       <figcaption><b>{plot.title}.</b> {plot.yLabel}</figcaption>
-      <canvas ref={canvas} style={{ height }} role="img" aria-label={`${plot.title}: ${plot.yLabel} against ${plot.xLabel}`} onPointerMove={(e) => void (cursor.value = e.offsetX)} onPointerLeave={() => void (cursor.value = null)} />
+      <canvas ref={canvas} style={{ height: `${height}px` }} role="img" aria-label={`${plot.title}: ${plot.yLabel} against ${plot.xLabel}`} onPointerMove={(e) => void (cursor.value = e.offsetX)} onPointerLeave={() => void (cursor.value = null)} />
       <span class="x-label">{plot.xLabel}</span>
     </figure>
   );

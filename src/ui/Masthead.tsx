@@ -8,7 +8,7 @@ import { IconButton } from './controls.tsx';
 import { Icon } from './icons.tsx';
 import { figureLabel, formatCount } from './format.ts';
 import { narrow, sideways } from './media.ts';
-import { loadNeighbour } from './shortcuts.ts';
+import { loadNeighbour, neighbour } from './shortcuts.ts';
 
 /** Captions end with a full stop, whether or not the author of the scene typed one. */
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
@@ -21,6 +21,10 @@ export function Masthead(): JSX.Element {
   const small = narrow.value;
   const open = ui.captionOpen.value;
   const toggleCaption = () => void (ui.captionOpen.value = !open);
+  const prepare = (offset: 1 | -1) => {
+    const next = neighbour(state, offset);
+    if (next) actions.prepareScene(next.id);
+  };
 
   return (
     <header class="masthead">
@@ -56,8 +60,8 @@ export function Masthead(): JSX.Element {
               <Icon name="plates" size={18} /> Index of plates <kbd>P</kbd>
             </button>
             <span class="pair">
-              <IconButton icon="prev" label="Previous plate" shortcut="[" tip="below" onClick={() => loadNeighbour(state, actions, -1)} />
-              <IconButton icon="next" label="Next plate" shortcut="]" tip="below" onClick={() => loadNeighbour(state, actions, 1)} />
+              <IconButton icon="prev" label="Previous plate" shortcut="[" tip="below" onHover={() => prepare(-1)} onClick={() => loadNeighbour(state, actions, -1)} />
+              <IconButton icon="next" label="Next plate" shortcut="]" tip="below" onHover={() => prepare(1)} onClick={() => loadNeighbour(state, actions, 1)} />
             </span>
           </nav>
         )}

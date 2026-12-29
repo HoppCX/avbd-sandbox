@@ -288,6 +288,8 @@ export interface AppState {
 /** Everything the interface can ask for. Implemented by the app. */
 export interface AppActions {
   loadScene(id: string): void;
+  /** Somebody is about to open this scene: what can be done ahead of time is done. */
+  prepareScene(id: string): void;
   /** Changes a scene option and rebuilds the scene. */
   setOption(id: string, value: number): void;
   setParam<K extends keyof SolverParams>(key: K, value: SolverParams[K]): void;

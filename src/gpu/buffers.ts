@@ -62,7 +62,8 @@ export function planCapacities(scene: SceneDesc, maxBinding: number, hints: Capa
   return {
     bodies: scene.bodies.length + spare,
     colliders,
-    planes: Math.max(1, scene.colliders.length - solid),
+    // The number is part of the code of a kernel. One number for all ordinary scenes is one kernel to compile.
+    planes: Math.max(8, scene.colliders.length - solid),
     joints, springs, tets,
     pairs: fit(Math.max(4096, Math.ceil(colliders * (hints.pairsPerCollider ?? 16))), 2),
     manifolds,

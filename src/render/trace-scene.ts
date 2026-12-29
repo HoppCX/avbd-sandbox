@@ -9,6 +9,7 @@
 // of a BVH, the sort, comes for free.
 
 import { bvhNodeCount, nextPow2, nextPow4 } from '../gpu/buffers.ts';
+import { compileNow } from '../gpu/compile.ts';
 import { bind, computeLayout, createKernel } from '../gpu/kernel.ts';
 import { AABB_WORDS, PARAMS, PARAMS_WORDS, SPRING_WORDS } from '../gpu/layout.ts';
 import { RadixSort, type SortJob } from '../gpu/passes/sort.ts';
@@ -41,7 +42,7 @@ async function createKernels(device: GPUDevice) {
   };
   const kernel = (code: string, label: string, entryPoint: string, ...groups: GPUBindGroupLayout[]): Promise<GPUComputePipeline> =>
     createKernel(device, { label: `${label} ${entryPoint}`, code, entryPoint, layouts: groups });
-  const [place, clear, placeSurface, insert, find, fixed, loose, fromLeaves, fromNodes, sorter] = await Promise.all([
+  const [place, clear, placeSurface, insert, find, fixed, loose, fromLeaves, fromNodes] = await Promise.all([
     kernel(renderWgsl('trace_place'), 'trace place', 'main', layouts.place),
     kernel(renderWgsl('trace_place'), 'trace place', 'clear', layouts.place),
     kernel(renderWgsl('trace_place_surface'), 'trace place surface', 'main', layouts.placeSurface, layouts.sheet),
@@ -51,8 +52,9 @@ async function createKernels(device: GPUDevice) {
     kernel(renderWgsl('trace_extras'), 'trace extras', 'loose', layouts.extras),
     kernel(wgsl('bvh_build'), 'trace build', 'fromLeaves', layouts.build),
     kernel(wgsl('bvh_build'), 'trace build', 'fromNodes', layouts.build),
-    RadixSort.create(device),
   ]);
+  const sorter = RadixSort.create(device);
+  await compileNow(sorter.needs());
   return { layouts, place, clear, placeSurface, insert, find, fixed, loose, fromLeaves, fromNodes, sorter };
 }
 

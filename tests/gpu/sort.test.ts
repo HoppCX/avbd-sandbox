@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { compiled } from '../../src/gpu/compile.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { RadixSort } from '../../src/gpu/passes/sort.ts';
 import { deviceErrors, storage, testDevice } from './helpers.ts';
@@ -6,7 +7,7 @@ import { random } from './rng.ts';
 
 let device: GPUDevice;
 let sorter: RadixSort;
-beforeAll(async () => { device = await testDevice(); sorter = await RadixSort.create(device); });
+beforeAll(async () => { device = await testDevice(); sorter = RadixSort.create(device); await compiled(device); });
 afterAll(() => { expect(deviceErrors).toEqual([]); });
 
 /** Sorts on the GPU with the original index as payload, which exposes any loss of stability. */

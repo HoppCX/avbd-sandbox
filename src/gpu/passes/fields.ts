@@ -1,7 +1,7 @@
 import type { Vec3 } from '../../scene/types.ts';
 import type { FieldEvent, FieldKind } from '../../sim/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { PARAMS, Words } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 
@@ -22,23 +22,28 @@ export class FieldPass {
 
   private constructor(
     private readonly device: GPUDevice, private readonly buffers: WorldBuffers,
-    private readonly layout: GPUBindGroupLayout, private readonly pipeline: GPUComputePipeline,
+    private readonly layout: GPUBindGroupLayout, private readonly kernel: Kernel,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<FieldPass> {
+  static create(device: GPUDevice, buffers: WorldBuffers): FieldPass {
     const layout = computeLayout(device, 'fields', ['uniform', 'read', 'read', 'read', 'rw']);
-    return new FieldPass(device, buffers, layout, await createKernel(device, { label: 'fields', code: wgsl('fields'), layouts: [layout] }));
+    return new FieldPass(device, buffers, layout, kernel(device, { label: 'fields', code: wgsl('fields'), layouts: [layout] }));
   }
 
   add(event: FieldEvent): void {
-    if (event.radius > 0 && event.strength !== 0) this.queue.push(event);
+    if (!(event.radius > 0) || event.strength === 0) return;
+    void this.kernel.now().catch(() => {});
+    this.queue.push(event);
   }
+
+  needs(): Kernel[] { return [this.kernel]; }
 
   /** Takes over events that have not been applied yet. */
   adopt(from: FieldPass): void { this.queue.push(...from.queue.splice(0)); }
 
-  /** Records the events collected since the last call. At most one call per submit. */
+  /** Records the events collected since the last call, or keeps them until the kernel is compiled. At most one call per submit. */
   encode(pass: GPUComputePassEncoder): void {
+    if (!this.kernel.compiled) return;
     const bodies = this.buffers.paramWords.u[PARAMS.bodyCount]!;
     for (let batch = 0; this.queue.length > 0; batch++) {
       const words = new Words(BATCH * FIELD_WORDS); // unused entries have radius 0 and reach nothing
@@ -49,7 +54,7 @@ export class FieldPass {
       });
       const { buffer, group } = (this.batches[batch] ??= this.makeBatch());
       this.device.queue.writeBuffer(buffer, 0, words.f);
-      pass.setPipeline(this.pipeline);
+      pass.setPipeline(this.kernel.pipeline);
       pass.setBindGroup(0, group);
       pass.dispatchWorkgroups(Math.ceil(bodies / 64));
     }

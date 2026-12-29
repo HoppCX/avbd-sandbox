@@ -1,4 +1,4 @@
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { wgsl } from '../shader.ts';
 import { Scan, type ScanJob } from './scan.ts';
 
@@ -35,17 +35,22 @@ export class RadixSort {
     private readonly kernels: SortKernels,
   ) {}
 
-  static async create(device: GPUDevice, scan?: Scan): Promise<RadixSort> {
+  static create(device: GPUDevice, scan = Scan.create(device)): RadixSort {
     const smallLayout = computeLayout(device, 'sort.small', ['uniform', 'rw', 'rw']);
     const histogramLayout = computeLayout(device, 'sort.histogram', ['uniform', 'read', 'rw']);
     const scatterLayout = computeLayout(device, 'sort.scatter', ['uniform', 'read', 'read', 'rw', 'rw', 'read']);
-    const [sharedScan, small, histogram, scatter] = await Promise.all([
-      scan ?? Scan.create(device),
-      createKernel(device, { label: 'sort.small', code: wgsl('sort_small'), layouts: [smallLayout] }),
-      createKernel(device, { label: 'sort.histogram', code: wgsl('sort_histogram'), layouts: [histogramLayout] }),
-      createKernel(device, { label: 'sort.scatter', code: wgsl('sort_scatter'), layouts: [scatterLayout] }),
-    ]);
-    return new RadixSort(device, sharedScan, { small, histogram, scatter, smallLayout, histogramLayout, scatterLayout });
+    return new RadixSort(device, scan, {
+      small: kernel(device, { label: 'sort.small', code: wgsl('sort_small'), layouts: [smallLayout] }),
+      histogram: kernel(device, { label: 'sort.histogram', code: wgsl('sort_histogram'), layouts: [histogramLayout] }),
+      scatter: kernel(device, { label: 'sort.scatter', code: wgsl('sort_scatter'), layouts: [scatterLayout] }),
+      smallLayout, histogramLayout, scatterLayout,
+    });
+  }
+
+  /** For any number of elements. SortJob.needs has less. */
+  needs(): Kernel[] {
+    const { small, histogram, scatter } = this.kernels;
+    return [small, histogram, scatter, ...this.scan.needs()];
   }
 
   /** Binds one set of buffers. `capacity` is the largest count that will be sorted. */
@@ -55,9 +60,9 @@ export class RadixSort {
 }
 
 interface SortKernels {
-  small: GPUComputePipeline;
-  histogram: GPUComputePipeline;
-  scatter: GPUComputePipeline;
+  small: Kernel;
+  histogram: Kernel;
+  scatter: Kernel;
   smallLayout: GPUBindGroupLayout;
   histogramLayout: GPUBindGroupLayout;
   scatterLayout: GPUBindGroupLayout;
@@ -75,7 +80,7 @@ export class SortJob {
 
   constructor(
     private readonly device: GPUDevice,
-    scan: Scan,
+    private readonly scan: Scan,
     private readonly kernels: SortKernels,
     b: SortBuffers,
     private readonly capacity: number,
@@ -93,6 +98,12 @@ export class SortJob {
     }
   }
 
+  /** What sorting `count` elements takes. */
+  needs(count: number): Kernel[] {
+    const { small, histogram, scatter } = this.kernels;
+    return count <= 1 ? [] : count <= BLOCK ? [small] : [histogram, scatter, ...this.scan.needs()];
+  }
+
   /** Records the sort of the first `count` elements. As with Scan, all encodes in one submit must use the same count. */
   encode(pass: GPUComputePassEncoder, count: number): void {
     if (count > this.capacity) throw new RangeError(`sort of ${count} elements exceeds the job's capacity of ${this.capacity}`);
@@ -105,17 +116,17 @@ export class SortJob {
       this.uploadedCount = count;
     }
     if (blocks === 1) {
-      pass.setPipeline(this.kernels.small);
+      pass.setPipeline(this.kernels.small.pipeline);
       pass.setBindGroup(0, this.smallGroup);
       pass.dispatchWorkgroups(1);
       return;
     }
     for (let p = 0; p < PASSES; p++) {
-      pass.setPipeline(this.kernels.histogram);
+      pass.setPipeline(this.kernels.histogram.pipeline);
       pass.setBindGroup(0, this.histogramGroups[p]!);
       pass.dispatchWorkgroups(blocks);
       this.tableScan.encode(pass, blocks * DIGITS);
-      pass.setPipeline(this.kernels.scatter);
+      pass.setPipeline(this.kernels.scatter.pipeline);
       pass.setBindGroup(0, this.scatterGroups[p]!);
       pass.dispatchWorkgroups(blocks);
     }

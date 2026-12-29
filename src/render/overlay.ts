@@ -2,7 +2,7 @@
 
 import { CNT } from '../gpu/layout.ts';
 import type { RenderWorld } from '../sim/types.ts';
-import { B, FRAGMENT, VERTEX, group, groupLayout, shader } from './gpu.ts';
+import { B, FRAGMENT, Source, VERTEX, drawing, group, groupLayout, type Drawing } from './gpu.ts';
 import { renderWgsl } from './modules.ts';
 import type { FrameInput, GizmoLine, GizmoSphere } from './types.ts';
 
@@ -38,20 +38,20 @@ export class OverlayStage {
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
     private readonly layouts: { frame: GPUBindGroupLayout; list: GPUBindGroupLayout; world: GPUBindGroupLayout },
-    private readonly pipelines: Record<Kind, GPURenderPipeline>,
+    private readonly pipelines: Record<Kind, Drawing>,
   ) {
     this.contactArgs = device.createBuffer({ label: 'contact overlay args', size: 16, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(this.contactArgs, 0, new Uint32Array([VERTS_PER_MANIFOLD, 0, 0, 0]));
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer, format: GPUTextureFormat): Promise<OverlayStage> {
+  static create(device: GPUDevice, frame: GPUBuffer, format: GPUTextureFormat): OverlayStage {
     const layouts = {
       frame: groupLayout(device, 'overlay frame', VERTEX | FRAGMENT, [B.uniform, [B.texture, FRAGMENT]]),
       list: groupLayout(device, 'overlay list', VERTEX | FRAGMENT, [B.read]),
       world: groupLayout(device, 'overlay world', VERTEX, [B.read, B.read, B.read, B.read]),
     };
-    const module = await shader(device, 'overlay', renderWgsl('overlay'));
-    const pipeline = (vertex: Kind, fragment: string, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => device.createRenderPipelineAsync({
+    const source = new Source(device, 'overlay', renderWgsl('overlay'));
+    const pipeline = (vertex: Kind, fragment: string, layout: GPUBindGroupLayout, rank: number): Drawing => drawing(device, source, (module) => ({
       label: vertex,
       layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.frame, layout] }),
       vertex: { module, entryPoint: vertex },
@@ -59,12 +59,12 @@ export class OverlayStage {
         module, entryPoint: fragment,
         targets: [{ format, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }],
       },
+    }), rank);
+    return new OverlayStage(device, frame, layouts, {
+      gizmoLine: pipeline('gizmoLine', 'markColor', layouts.list, 1), gizmoSphere: pipeline('gizmoSphere', 'sphereColor', layouts.list, 1),
+      bvhEdge: pipeline('bvhEdge', 'markColor', layouts.list, 2), jointMark: pipeline('jointMark', 'markColor', layouts.world, 2),
+      contactMark: pipeline('contactMark', 'markColor', layouts.world, 2),
     });
-    const [gizmoLine, gizmoSphere, bvhEdge, jointMark, contactMark] = await Promise.all([
-      pipeline('gizmoLine', 'markColor', layouts.list), pipeline('gizmoSphere', 'sphereColor', layouts.list), pipeline('bvhEdge', 'markColor', layouts.list),
-      pipeline('jointMark', 'markColor', layouts.world), pipeline('contactMark', 'markColor', layouts.world),
-    ]);
-    return new OverlayStage(device, frame, layouts, { gizmoLine, gizmoSphere, bvhEdge, jointMark, contactMark });
   }
 
   resize(visibility: GPUTextureView): void { this.frameGroup = group(this.device, this.layouts.frame, [this.frame, visibility]); }
@@ -90,37 +90,43 @@ export class OverlayStage {
     }
   }
 
+  /** The marks and gizmos that `input` asks for. draw() leaves out what is not compiled yet. */
+  needs({ view, lines, spheres }: FrameInput): Drawing[] {
+    const wanted: Record<Kind, boolean> = {
+      gizmoLine: lines.length > 0, gizmoSphere: spheres.length > 0, bvhEdge: view.overlayBvh, jointMark: view.overlayJoints, contactMark: view.overlayContacts,
+    };
+    return (Object.keys(wanted) as Kind[]).filter((kind) => wanted[kind]).map((kind) => this.pipelines[kind]);
+  }
+
   draw(pass: GPURenderPassEncoder, input: FrameInput): void {
     if (!this.frameGroup) return;
     pass.setBindGroup(0, this.frameGroup);
     const { view } = input;
     const bvh = this.world?.bvh;
-    if (view.overlayBvh && bvh && this.bvhGroup) {
+    if (view.overlayBvh && bvh && this.bvhGroup && this.use(pass, 'bvhEdge', this.bvhGroup)) {
       const { first, count } = bvhLevels(bvh.leafCount);
-      this.use(pass, 'bvhEdge', this.bvhGroup);
       pass.draw(6, count * 12, 0, first * 12);
     }
-    if (view.overlayJoints && this.world?.joints && this.jointGroup && this.world.joints.count > 0) {
-      this.use(pass, 'jointMark', this.jointGroup);
+    if (view.overlayJoints && this.world?.joints && this.jointGroup && this.world.joints.count > 0 && this.use(pass, 'jointMark', this.jointGroup)) {
       pass.draw(6, this.world.joints.count * 4);
     }
-    if (view.overlayContacts && this.contactGroup) {
-      this.use(pass, 'contactMark', this.contactGroup.group);
+    if (view.overlayContacts && this.contactGroup && this.use(pass, 'contactMark', this.contactGroup.group)) {
       pass.drawIndirect(this.contactArgs, 0);
     }
-    if (input.spheres.length > 0 && this.sphereGroup) {
-      this.use(pass, 'gizmoSphere', this.sphereGroup);
+    if (input.spheres.length > 0 && this.sphereGroup && this.use(pass, 'gizmoSphere', this.sphereGroup)) {
       pass.draw(6, input.spheres.length);
     }
-    if (input.lines.length > 0 && this.lineGroup) {
-      this.use(pass, 'gizmoLine', this.lineGroup);
+    if (input.lines.length > 0 && this.lineGroup && this.use(pass, 'gizmoLine', this.lineGroup)) {
       pass.draw(6, input.lines.length);
     }
   }
 
-  private use(pass: GPURenderPassEncoder, kind: Kind, bindGroup: GPUBindGroup): void {
-    pass.setPipeline(this.pipelines[kind]);
+  private use(pass: GPURenderPassEncoder, kind: Kind, bindGroup: GPUBindGroup): boolean {
+    const drawing = this.pipelines[kind];
+    if (!drawing.compiled) return false;
+    pass.setPipeline(drawing.pipeline);
     pass.setBindGroup(1, bindGroup);
+    return true;
   }
 
   private uploadLines(lines: readonly GizmoLine[]): void {

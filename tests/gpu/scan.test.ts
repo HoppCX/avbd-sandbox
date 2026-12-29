@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { compiled } from '../../src/gpu/compile.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { Scan, type ScanTarget } from '../../src/gpu/passes/scan.ts';
 import { deviceErrors, storage, testDevice } from './helpers.ts';
@@ -6,7 +7,7 @@ import { random } from './rng.ts';
 
 let device: GPUDevice;
 let scan: Scan;
-beforeAll(async () => { device = await testDevice(); scan = await Scan.create(device); });
+beforeAll(async () => { device = await testDevice(); scan = Scan.create(device); await compiled(device); });
 afterAll(() => { expect(deviceErrors).toEqual([]); });
 
 function run(record: (pass: GPUComputePassEncoder) => void): void {
@@ -88,6 +89,7 @@ test.each([[0, 5000], [1, 5000], [1024, 5000], [4999, 5000], [6000, 5000], [900,
   const buffer = storage(device, input);
   const counter = storage(device, new Uint32Array([123456, 7, count, 99]));
   const job = scan.job({ buffer, offset: 20, capacity, countFrom: { buffer: counter, word: 2 } });
+  await compiled(device);
   run((pass) => job.encode(pass));
   same(new Uint32Array(await readBuffer(device, buffer, 0, input.byteLength)), expected(input, 20, Math.min(count, capacity)));
 });

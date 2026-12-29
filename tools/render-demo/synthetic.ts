@@ -4,6 +4,7 @@ import {
   AABB_WORDS, BF, BODY, BODY_WORDS, CNT, CONTACT, JF, ANG_MODE, JOINT, JOINT_WORDS, MANIFOLD, MANIFOLD_WORDS, NONE, PARAMS, SF, SPRING, SPRING_WORDS, Words,
 } from '../../src/gpu/layout.ts';
 import { WorldBuffers, planCapacities } from '../../src/gpu/buffers.ts';
+import { compiled } from '../../src/gpu/compile.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
 import type { ColliderDesc, MaterialDesc, Quat, SceneDesc, Shape, SpringMode, Vec3, VisualShape } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
@@ -242,7 +243,8 @@ export class SyntheticRenderWorld implements RenderWorld {
     };
     const caps = planCapacities(scene, device.limits.maxStorageBufferBindingSize, { pairsPerCollider: 1, manifoldsPerCollider: 0.1 });
     const buffers = new WorldBuffers(device, scene, caps, DEFAULT_PARAMS);
-    this.tree = { buffers, broadphase: await Broadphase.create(device, buffers) };
+    this.tree = { buffers, broadphase: Broadphase.create(device, buffers) };
+    await compiled(device);
     this.sortTree();
     const { u } = buffers.paramWords;
     this.bvh = { nodes: buffers.bvh, leaves: buffers.leaves, colliders: buffers.colliders, leafCount: u[PARAMS.bvhLeafCount]!, colliderCount: u[PARAMS.colliderCount]! };

@@ -1,11 +1,11 @@
 // Instanced geometry: per-frame resolve, GPU culling, and the draws that consume the result.
 
-import { bind, computeLayout, createKernel } from '../gpu/kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../gpu/kernel.ts';
 import { SPRING_WORDS } from '../gpu/layout.ts';
 import type { RenderWorld } from '../sim/types.ts';
 import { VIEWS } from './frame.ts';
 import { BUCKETS, FIRST_BUCKET, buildMeshLibrary } from './geometry.ts';
-import { B, COMPUTE, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
+import { B, COMPUTE, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { renderWgsl } from './modules.ts';
 
 const INST_BYTES = 64;
@@ -20,18 +20,12 @@ const CULL_DEFINES = {
   FIRST_CYLINDER: FIRST_BUCKET.cylinder, FIRST_TORUS: FIRST_BUCKET.torus, FIRST_COIL: FIRST_BUCKET.coil,
 };
 
-interface Kernels {
-  resolve: GPUComputePipeline;
-  springs: GPUComputePipeline;
-  classify: GPUComputePipeline;
-  args: GPUComputePipeline;
-  scatter: GPUComputePipeline;
-}
+type Kernels = Record<'resolve' | 'springs' | 'classify' | 'args' | 'scatter', Kernel>;
 
 interface WorldGroups { resolve: GPUBindGroup; springs: GPUBindGroup | null; cull: GPUBindGroup; draw: GPUBindGroup }
 
 /** The two pipelines a pass needs: boxes are generated in the vertex shader, everything else reads the mesh library. */
-export interface InstancePipelines { box: GPURenderPipeline; mesh: GPURenderPipeline }
+export interface InstancePipelines { box: Drawing; mesh: Drawing }
 
 export class InstanceStage {
   /** Group 0 of every instanced render pipeline. */
@@ -77,21 +71,27 @@ export class InstanceStage {
     this.slots = group(device, this.slotLayout, [{ buffer: this.slotBuffer, size: 16 }]);
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer, palette: GPUBuffer): Promise<InstanceStage> {
+  static create(device: GPUDevice, frame: GPUBuffer, palette: GPUBuffer): InstanceStage {
     const layouts = {
       resolve: computeLayout(device, 'resolve', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']),
       springs: computeLayout(device, 'resolve springs', ['uniform', 'read', 'read', 'read', 'read', 'read', 'rw']),
       cull: groupLayout(device, 'cull', COMPUTE, [B.uniform, B.uniform, B.read, B.rw, B.rw, B.rw, B.rw]),
     };
-    const cull = (entryPoint: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `cull ${entryPoint}`, code: renderWgsl('cull'), entryPoint, layouts: [layouts.cull], defines: CULL_DEFINES });
-    const [resolve, springs, classify, args, scatter] = await Promise.all([
-      createKernel(device, { label: 'resolve', code: renderWgsl('resolve'), layouts: [layouts.resolve] }),
-      createKernel(device, { label: 'resolve springs', code: renderWgsl('resolve_springs'), layouts: [layouts.springs] }),
-      cull('classify'), cull('args'), cull('scatter'),
-    ]);
-    return new InstanceStage(device, frame, palette, layouts, { resolve, springs, classify, args, scatter });
+    const cull = (entryPoint: string): Kernel =>
+      kernel(device, { label: `cull ${entryPoint}`, code: renderWgsl('cull'), entryPoint, layouts: [layouts.cull], defines: CULL_DEFINES });
+    return new InstanceStage(device, frame, palette, layouts, {
+      resolve: kernel(device, { label: 'resolve', code: renderWgsl('resolve'), layouts: [layouts.resolve] }),
+      springs: kernel(device, { label: 'resolve springs', code: renderWgsl('resolve_springs'), layouts: [layouts.springs] }),
+      classify: cull('classify'), args: cull('args'), scatter: cull('scatter'),
+    });
   }
+
+  needs(): Kernel[] {
+    const { springs: _, ...always } = this.kernels;
+    return Object.values(always);
+  }
+
+  springNeeds(): Kernel[] { return [this.kernels.springs]; }
 
   setWorld(world: RenderWorld | null): void {
     if (!world) { this.groups = null; return; }
@@ -123,9 +123,10 @@ export class InstanceStage {
     const pass = enc.beginComputePass({ label: 'cull', timestampWrites });
     if (this.groups) {
       const total = visualCount + springCount;
-      const run = (kernel: GPUComputePipeline, bindGroup: GPUBindGroup, items: number): void => {
+      const run = (kernel: Kernel, bindGroup: GPUBindGroup, items: number): void => {
+        // Without springs, theirs may not even be compiled.
         if (items <= 0) return;
-        pass.setPipeline(kernel);
+        pass.setPipeline(kernel.pipeline);
         pass.setBindGroup(0, bindGroup);
         pass.dispatchWorkgroups(Math.ceil(items / 64));
       };
@@ -144,8 +145,8 @@ export class InstanceStage {
     pass.setVertexBuffer(0, this.vertices);
     pass.setIndexBuffer(this.indices, 'uint16');
     for (let bucket = 0; bucket < BUCKETS; bucket++) {
-      if (bucket === 0) pass.setPipeline(pipelines.box);
-      if (bucket === 1) pass.setPipeline(pipelines.mesh);
+      if (bucket === 0) pass.setPipeline(pipelines.box.pipeline);
+      if (bucket === 1) pass.setPipeline(pipelines.mesh.pipeline);
       const slot = view * BUCKETS + bucket;
       pass.setBindGroup(1, this.slots, [slot * SLOT_STRIDE]);
       pass.drawIndexedIndirect(this.draws, slot * DRAW_BYTES);

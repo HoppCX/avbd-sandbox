@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { Bvh } from './bvh.ts';
@@ -26,7 +26,8 @@ export interface BroadphaseOptions {
  *
  * The caller owns the compute pass, so it can put timestamps around any group of phases:
  *
- *     const broadphase = await Broadphase.create(device, buffers);
+ *     const broadphase = Broadphase.create(device, buffers);
+ *     await compileNow(broadphase.needs());
  *     broadphase.encode(pass);
  *
  * Counts are taken from buffers.paramWords when encoding. After changing them, call buffers.uploadParams() before the submit, and do
@@ -36,30 +37,32 @@ export class Broadphase {
   private constructor(
     private readonly buffers: WorldBuffers,
     private readonly bvh: Bvh,
-    private readonly traverse: GPUComputePipeline,
+    private readonly traverse: Kernel,
     private readonly traverseGroup: GPUBindGroup,
-    private readonly args: GPUComputePipeline,
+    private readonly args: Kernel,
     private readonly argsGroup: GPUBindGroup,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers, options: BroadphaseOptions = {}): Promise<Broadphase> {
+  static create(device: GPUDevice, buffers: WorldBuffers, options: BroadphaseOptions = {}): Broadphase {
     const traverseLayout = computeLayout(device, 'pairs.traverse', ['uniform', 'read', 'read', 'read', 'read', 'rw', 'rw']);
     const argsLayout = computeLayout(device, 'pairs.args', ['uniform', 'rw', 'rw']);
-    const [bvh, traverse, args] = await Promise.all([
-      Bvh.create(device, buffers),
-      createKernel(device, { label: 'pairs.traverse', code: wgsl('pairs_traverse'), layouts: [traverseLayout] }),
-      createKernel(device, {
-        label: 'pairs.args', code: wgsl('pairs_args'), layouts: [argsLayout],
-        defines: { PAIR_WORKGROUP: `${options.pairWorkgroup ?? PAIR_WORKGROUP}u` },
-      }),
-    ]);
     const b = buffers;
     return new Broadphase(
-      buffers, bvh,
-      traverse, bind(device, traverseLayout, [b.params, b.bvh, b.leaves, b.colliders, b.adjacency, b.pairs, b.counters], 'pairs.traverse'),
-      args, bind(device, argsLayout, [b.params, b.counters, b.indirect], 'pairs.args'),
+      buffers, Bvh.create(device, buffers),
+      kernel(device, { label: 'pairs.traverse', code: wgsl('pairs_traverse'), layouts: [traverseLayout] }),
+      bind(device, traverseLayout, [b.params, b.bvh, b.leaves, b.colliders, b.adjacency, b.pairs, b.counters], 'pairs.traverse'),
+      kernel(device, {
+        label: 'pairs.args', code: wgsl('pairs_args'), layouts: [argsLayout], defines: { PAIR_WORKGROUP: `${options.pairWorkgroup ?? PAIR_WORKGROUP}u` },
+      }),
+      bind(device, argsLayout, [b.params, b.counters, b.indirect], 'pairs.args'),
     );
   }
+
+  /** For encodeTree and encodeRefit. */
+  treeNeeds(): Kernel[] { return this.bvh.needs(); }
+
+  /** For encode. */
+  needs(): Kernel[] { return [...this.treeNeeds(), this.traverse, this.args]; }
 
   /** The whole broadphase of one substep. */
   encode(pass: GPUComputePassEncoder): void {
@@ -74,10 +77,10 @@ export class Broadphase {
 
   /** Second half: pairs, counters and indirect arguments. Must follow encodeTree. */
   encodePairs(pass: GPUComputePassEncoder): void {
-    pass.setPipeline(this.traverse);
+    pass.setPipeline(this.traverse.pipeline);
     pass.setBindGroup(0, this.traverseGroup);
     pass.dispatchWorkgroups(Math.ceil(this.buffers.paramWords.u[PARAMS.colliderCount]! / 64));
-    pass.setPipeline(this.args);
+    pass.setPipeline(this.args.pipeline);
     pass.setBindGroup(0, this.argsGroup);
     pass.dispatchWorkgroups(1);
   }

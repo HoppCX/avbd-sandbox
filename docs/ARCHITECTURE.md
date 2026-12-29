@@ -22,7 +22,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/scene/types.ts` | Scene contract, solver parameters |
 | `src/scene/builder.ts`, `src/scene/scenes/*`, `src/scene/catalog.ts` | Authoring helpers, scenes, registry |
 | `src/cpu/*` | f64 reference AVBD / VBD, plus XPBD and sequential-impulse baselines for the paper comparisons |
-| `src/gpu/{device,kernel,shader,layout,buffers}.ts` | GPU plumbing |
+| `src/gpu/{request,device,compile,kernel,shader,layout,buffers}.ts` | GPU plumbing |
 | `src/gpu/passes/*` + `src/gpu/wgsl/*` | One class per pipeline stage |
 | `src/gpu/world.ts` | `GpuWorld implements SimWorld`: sequencing, editing, readback |
 | `src/render/*` | WebGPU renderer |
@@ -30,6 +30,7 @@ rendering runs on the GPU through WebGPU. Equation, section and figure numbers b
 | `src/audio/*` | Sound: the synthesiser and what it is told of the world |
 | `how-it-works.html`, `src/essay/*` | The article: plain HTML, ten canvas figures and a 2D AVBD of their own (`solver.ts`). Shares no script with the sandbox |
 | `src/app/*`, `src/ui/*` | Loop, input, tools, state, panels |
+| `tools/build/*` | What the build adds to Vite: the finished first page, smaller shaders, licence notices |
 | `tests/unit`, `tests/gpu` | Node tests; in-browser WebGPU tests (SwiftShader when there is no GPU) |
 
 ## One tick
@@ -290,6 +291,45 @@ group/mask agree both ways, and the bodies are not in each other's exclusion lis
 without `collide`, as long as it holds). The CPU builds these lists from all joints and the GPU, which alone knows what is broken, strikes entries
 out (`exclusions.wgsl`). The narrowphase receives only pairs worth testing.
 
+## Pipelines
+
+There are about a hundred, and a visitor should not wait for one that is not needed. `kernel()` (compute) and `drawing()` (render) return a `Pending`
+at once (`src/gpu/compile.ts`). It is compiled in the background, one at a time and by `rank`, unless somebody calls `now()`, which puts it at the end
+of the urgent line. The order in which things are asked for is therefore the order in which they become possible:
+
+1. `Renderer.open` and `Renderer.prepare`: what a frame of the scene takes with the present view settings.
+2. `GpuWorld.open`: every buffer of the world, so that `world.render` can be drawn, and the kernels that a tick takes with the links and planes the scene
+   has (`needs()` of each pass). `world.ready` resolves when they are there.
+3. In the background: picking, statistics, fields, editing of links, the other kinds of links, marks, the picture without antialiasing.
+
+Whoever encodes asks `areCompiled(needs())` first. What is missing is asked for and either left out for now (a mark, bloom, a measurement) or done later in
+the order of the calls (`GpuWorld.edit`, a pick, a field); time stands still while a kernel of the tick itself is missing. `create()` of both classes
+waits for everything, for tests and tools. The traced lighting is compiled, and its code fetched, only when it is turned on.
+
+## From click to scene
+
+What a visitor sees, in this order. `node tools/film.mjs <directory>` films it, `tools/start.mjs` fails when the order is broken.
+
+1. **The page as it will be.** `tools/build/page.ts` renders the interface for three window widths while building (`src/ui/still.tsx`) and writes it into
+   `index.html` with the styles; a line of script picks one and sets the theme before the first paint. Preact takes the elements over as they are. The four
+   fonts of the first view are preloaded and block, so that no text is set twice.
+2. **The device**, which the head of the page asks for before the application has arrived (`src/gpu/request.ts`, taken over by `device.ts`).
+3. **A drawing of the scene** (`src/app/sketch.ts`): the scene is built while the device is on its way, and the processor draws it in ink, from the camera
+   that the visitor can already turn. Clicks of a tool on it are kept and act on the scene.
+4. **The scene**, as soon as the renderer has its few pipelines, arriving piece by piece; the drawing stays under it for a moment as a plan. `App.reveal` is
+   its clock. Firefox compiles on the thread that shows pictures, so there compilation rests meanwhile (`CompileQueue.keepClear`).
+5. **Time runs** when the tick has its kernels. If that takes longer than the arrival, a line under the title says so and how far it is.
+6. The rest in the background: pipelines not needed yet, then the parts of the interface that open on a click (`src/ui/later.tsx`). The Lab and the traced
+   lighting come when they are wanted. A pointer that rests on a plate of the index has its scene built ahead (`AppActions.prepareScene`).
+
+The old scene stays up until the next can be drawn. A lost device goes through 4 and 5 again without an arrival.
+
+There is no service worker. GitHub Pages lets browsers keep every file for ten minutes and then ask with its ETag; the names of all files but `index.html`
+contain a hash. A worker would save a second visit those questions, about one round trip, and could keep somebody on an old version for good.
+Compiled pipelines are cached by the browser itself where it can.
+
+Without WebGPU, `src/app/paper.ts` lets the CPU solver play a small scene, drawn like 3, above the list of browsers that will do.
+
 ## Render data
 
 `VisualInstance` (64 B): `lp: vec4f` local position, `lq: vec4f`, `dims: vec4f`, `body: u32`, `shape: u32`, `material: u32`, `flags: u32`.
@@ -432,7 +472,8 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
 
 - `npm test`: Node. Maths, collision, CPU solvers against analytic results, scene validity.
 - `npm run test:gpu`: each pass in a real WebGPU device, compared with a brute-force or CPU reference; whole-engine scenes against the CPU solver.
-- `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device. With a directory and
+- `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device; then `tools/start.mjs`, which opens the
+  built page like a first visitor, also one who is quick, unlucky or without WebGPU. `tools/e2e.mjs` with a directory and
   `"scene=wall@60,200"` it takes pictures instead. `node tools/plates.mjs [id ...]` renews the thumbnails in `public/plates`.
 - `npm run check:wgsl`: collects every shader the application creates, in all variants, and gives it to the compilers of the other browsers: naga
   (Firefox, `cargo install naga-cli`) and wgslc (Safari, a target of the WebKit sources that also builds on Linux). It needs no graphics card, as the

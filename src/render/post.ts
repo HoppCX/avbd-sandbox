@@ -1,7 +1,7 @@
 // Bloom chain and the final full-screen pass.
 
-import { createKernel } from '../gpu/kernel.ts';
-import { B, COMPUTE, FRAGMENT, group, groupLayout, shader, VERTEX } from './gpu.ts';
+import { kernel, type Kernel } from '../gpu/kernel.ts';
+import { B, COMPUTE, FRAGMENT, Source, drawing, group, groupLayout, VERTEX, type Drawing } from './gpu.ts';
 import { renderWgsl } from './modules.ts';
 
 const LEVELS = 5;
@@ -14,31 +14,30 @@ export class PostStage {
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
     private readonly layouts: { bloom: GPUBindGroupLayout; present: GPUBindGroupLayout },
-    private readonly kernels: { extract: GPUComputePipeline; down: GPUComputePipeline; up: GPUComputePipeline },
-    private readonly pipeline: GPURenderPipeline,
+    private readonly kernels: Record<'extract' | 'down' | 'up', Kernel>,
+    private readonly final: Drawing,
   ) {
     this.bilinear = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer, format: GPUTextureFormat): Promise<PostStage> {
+  static create(device: GPUDevice, frame: GPUBuffer, format: GPUTextureFormat): PostStage {
     const layouts = {
       bloom: groupLayout(device, 'bloom', COMPUTE, [B.uniform, B.linear, B.filtered, B.filtered, B.out('rgba16float')]),
       present: groupLayout(device, 'present', FRAGMENT, [[B.uniform, VERTEX | FRAGMENT], B.linear, B.filtered, B.filtered, B.filtered]),
     };
-    const kernel = (entryPoint: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `bloom ${entryPoint}`, code: renderWgsl('bloom'), entryPoint, layouts: [layouts.bloom] });
-    const module = await shader(device, 'post', renderWgsl('post'));
-    const [extract, down, up, pipeline] = await Promise.all([
-      kernel('extract'), kernel('down'), kernel('up'),
-      device.createRenderPipelineAsync({
-        label: 'present',
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.present] }),
-        vertex: { module, entryPoint: 'full' },
-        fragment: { module, entryPoint: 'main', targets: [{ format }] },
-      }),
-    ]);
-    return new PostStage(device, frame, layouts, { extract, down, up }, pipeline);
+    const bloom = (entryPoint: string): Kernel =>
+      kernel(device, { label: `bloom ${entryPoint}`, code: renderWgsl('bloom'), entryPoint, layouts: [layouts.bloom] });
+    const final = drawing(device, new Source(device, 'post', renderWgsl('post')), (module) => ({
+      label: 'present',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.present] }),
+      vertex: { module, entryPoint: 'full' },
+      fragment: { module, entryPoint: 'main', targets: [{ format }] },
+    }));
+    return new PostStage(device, frame, layouts, { extract: bloom('extract'), down: bloom('down'), up: bloom('up') }, final);
   }
+
+  needs(): Drawing[] { return [this.final]; }
+  bloomNeeds(): Kernel[] { return Object.values(this.kernels); }
 
   resize(width: number, height: number, scene: GPUTextureView, outline: GPUTextureView): void {
     this.release();
@@ -71,9 +70,9 @@ export class PostStage {
     if (!this.bound) return;
     const { sizes, down, up } = this.bound;
     const pass = enc.beginComputePass({ label: 'bloom' });
-    const run = (kernel: GPUComputePipeline, bindGroup: GPUBindGroup, level: number): void => {
+    const run = ({ pipeline }: Kernel, bindGroup: GPUBindGroup, level: number): void => {
       const [w, h] = sizes[level]!;
-      pass.setPipeline(kernel);
+      pass.setPipeline(pipeline);
       pass.setBindGroup(0, bindGroup);
       pass.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8));
     };
@@ -84,7 +83,7 @@ export class PostStage {
 
   present(pass: GPURenderPassEncoder): void {
     if (!this.bound) return;
-    pass.setPipeline(this.pipeline);
+    pass.setPipeline(this.final.pipeline);
     pass.setBindGroup(0, this.bound.present);
     pass.draw(3);
   }

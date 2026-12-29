@@ -24,7 +24,9 @@ a.byline { margin-left: 14px; text-decoration-color: var(--rule-strong); }
 .masthead-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .masthead-nav .pair { display: flex; margin-right: -9px; }
 
-.loading { margin-top: 10px; color: var(--ink-2); font-style: normal; }
+/* Below the masthead and not in it, so that nothing moves when it comes and goes. Most waits are over before it shows. */
+.loading { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; margin-top: 10px; color: var(--ink-2); font-style: normal; animation: fade-in 0.2s 0.35s both; }
+@keyframes fade-in { from { opacity: 0; } }
 .loading-rule { height: 2px; margin-top: 5px; background: var(--rule); }
 .loading-rule::after { content: ''; display: block; height: 100%; width: calc(var(--at) * 100%); background: var(--accent); transition: width 0.2s; }
 .loading-rule.is-open::after { animation: shuttle 1.4s ease-in-out infinite alternate; }

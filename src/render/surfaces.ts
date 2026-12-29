@@ -1,10 +1,10 @@
 // Cloth and soft-body skins: a compute pass that builds smooth normals and drops torn triangles, and the draws.
 
-import { bind, computeLayout, createKernel } from '../gpu/kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../gpu/kernel.ts';
 import type { RenderWorld } from '../sim/types.ts';
 import { VIEW_CAMERA } from './frame.ts';
 import { BUCKETS } from './geometry.ts';
-import { B, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
+import { B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { SLOT_STRIDE } from './instances.ts';
 import { renderWgsl } from './modules.ts';
 
@@ -39,7 +39,7 @@ export class SurfaceStage {
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer, private readonly palette: GPUBuffer,
     private readonly layouts: { shared: GPUBindGroupLayout; sheet: GPUBindGroupLayout },
-    private readonly kernels: { place: GPUComputePipeline; gather: GPUComputePipeline },
+    private readonly kernels: Record<'place' | 'gather', Kernel>,
   ) {
     const both = VERTEX | FRAGMENT;
     this.drawLayout = groupLayout(device, 'surface vertices', both, [B.uniform, B.uniform, [B.read, VERTEX], [B.read, VERTEX], [B.read, FRAGMENT], B.read]);
@@ -48,16 +48,17 @@ export class SurfaceStage {
     this.empty = device.createBuffer({ label: 'empty', size: 256, usage: GPUBufferUsage.STORAGE });
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer, palette: GPUBuffer): Promise<SurfaceStage> {
+  static create(device: GPUDevice, frame: GPUBuffer, palette: GPUBuffer): SurfaceStage {
     const layouts = {
       shared: computeLayout(device, 'skin', ['uniform', 'read', 'read', 'rw', 'rw']),
       sheet: computeLayout(device, 'skin sheet', ['uniform', 'read', 'read', 'read', 'rw']),
     };
-    const kernel = (entryPoint: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `skin ${entryPoint}`, code: renderWgsl('skin'), entryPoint, layouts: [layouts.shared, layouts.sheet] });
-    const [place, gather] = await Promise.all([kernel('place'), kernel('gather')]);
-    return new SurfaceStage(device, frame, palette, layouts, { place, gather });
+    const make = (entryPoint: string): Kernel =>
+      kernel(device, { label: `skin ${entryPoint}`, code: renderWgsl('skin'), entryPoint, layouts: [layouts.shared, layouts.sheet] });
+    return new SurfaceStage(device, frame, palette, layouts, { place: make('place'), gather: make('gather') });
   }
+
+  needs(): Kernel[] { return Object.values(this.kernels); }
 
   setWorld(world: RenderWorld | null): void {
     this.release();
@@ -96,9 +97,9 @@ export class SurfaceStage {
     const pass = enc.beginComputePass({ label: 'skin' });
     pass.setBindGroup(0, this.groups.skin);
     pass.setBindGroup(1, this.sheets[0]!.skin);
-    pass.setPipeline(this.kernels.place);
+    pass.setPipeline(this.kernels.place.pipeline);
     pass.dispatchWorkgroups(Math.ceil(this.vertices.bodies / 64));
-    pass.setPipeline(this.kernels.gather);
+    pass.setPipeline(this.kernels.gather.pipeline);
     for (const sheet of this.sheets) {
       pass.setBindGroup(1, sheet.skin);
       pass.dispatchWorkgroups(Math.ceil(sheet.triangleCount / 64));
@@ -106,7 +107,7 @@ export class SurfaceStage {
     pass.end();
   }
 
-  draw(pass: GPURenderPassEncoder, view: number, pipeline: GPURenderPipeline, slots: GPUBindGroup, visibility: GPUBindGroup): void {
+  draw(pass: GPURenderPassEncoder, view: number, { pipeline }: Drawing, slots: GPUBindGroup, visibility: GPUBindGroup): void {
     if (!this.groups) return;
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.groups.draw);

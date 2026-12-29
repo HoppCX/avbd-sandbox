@@ -1,10 +1,4 @@
-import '@fontsource/libertinus-serif/latin-400.css';
-import '@fontsource/libertinus-serif/latin-400-italic.css';
-import '@fontsource/libertinus-serif/latin-700.css';
-import '@fontsource/libertinus-serif/latin-700-italic.css';
-import '@fontsource/libertinus-sans/latin-400.css';
-import '@fontsource/libertinus-sans/latin-700.css';
-import '@fontsource/libertinus-mono/latin-400.css';
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/controls.css';
 import './styles/layout.css';
@@ -22,23 +16,26 @@ import { UiProvider, useUi } from './context.ts';
 import { DrivePad } from './DrivePad.tsx';
 import { Inspector } from './Inspector.tsx';
 import { Instruments } from './Instruments.tsx';
+import { later } from './later.tsx';
 import { LabLabels } from './Lab.tsx';
 import { Masthead } from './Masthead.tsx';
 import { coarsePointer, narrow } from './media.ts';
-import { PlateIndex } from './PlateIndex.tsx';
-import { AboutSheet, HelpSheet } from './Sheets.tsx';
 import { installShortcuts } from './shortcuts.ts';
 import { TOOLS, Transport } from './Transport.tsx';
-import { Failed, Unsupported } from './Unsupported.tsx';
 import { endWelcome, isFirstVisit, Welcome } from './Welcome.tsx';
 
-function App(): JSX.Element {
+const PlateIndex = later(() => import('./PlateIndex.tsx').then((m) => m.PlateIndex));
+const HelpSheet = later(() => import('./Sheets.tsx').then((m) => m.HelpSheet));
+const AboutSheet = later(() => import('./Sheets.tsx').then((m) => m.AboutSheet));
+const Unsupported = later(() => import('./Unsupported.tsx').then((m) => m.Unsupported));
+const Failed = later(() => import('./Unsupported.tsx').then((m) => m.Failed));
+
+export function App(): JSX.Element {
   const { state, actions } = useUi();
   const status = state.status.value;
   if (status.kind === 'unsupported') return <Unsupported reason={status.reason} />;
   if (status.kind === 'failed') return <Failed reason={status.reason} onRestart={() => actions.restart()} />;
   const overlay = state.ui.overlay.value;
-  const running = status.kind === 'running';
   /** On a small screen, a panel leaves no room for anything else that floats. */
   const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
   return (
@@ -48,16 +45,12 @@ function App(): JSX.Element {
         {state.ui.visible.value && (
           <>
             <Masthead />
-            {running && (
-              <>
-                <Instruments />
-                <Inspector />
-                <Transport />
-                {!narrow.value && <Colophon />}
-                {narrow.value && !sheet && <ReturnView named />}
-                {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}
-              </>
-            )}
+            <Instruments />
+            <Inspector />
+            <Transport />
+            {!narrow.value && <Colophon />}
+            {narrow.value && !sheet && <ReturnView named />}
+            {state.sceneKeys.value.length > 0 && coarsePointer.value && !sheet && <DrivePad />}
           </>
         )}
         <Aim />

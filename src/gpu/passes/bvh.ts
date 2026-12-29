@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { RadixSort, type SortJob } from './sort.ts';
@@ -60,23 +60,29 @@ export class Bvh {
     this.sort = sorter.job({ keys: b.keys, values: b.leaves, keysAlt: b.keysAlt, valuesAlt: b.leavesAlt }, b.caps.colliders);
   }
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<Bvh> {
-    const [kernels, sorter] = await Promise.all([createBvhKernels(device), RadixSort.create(device)]);
-    return new Bvh(device, buffers, kernels, sorter);
+  static create(device: GPUDevice, buffers: WorldBuffers): Bvh {
+    return new Bvh(device, buffers, bvhKernels(device), RadixSort.create(device));
+  }
+
+  /** What building and refitting the tree takes at the present counts. */
+  needs(): Kernel[] {
+    const { margin, boxes, bounds, keys, fromLeaves, fromNodes } = this.kernels;
+    const many = this.buffers.paramWords.u[PARAMS.bvhLeafCount]! > BUILD_GROUP;
+    return [margin, boxes, bounds, keys, ...this.sort.needs(this.counts().colliders), fromLeaves, ...(many ? [fromNodes] : [])];
   }
 
   /** Margins, boxes and a fresh tree for the substep that starts at the current poses and velocities. Also zeroes the pair counters. */
   encodeBuild(pass: GPUComputePassEncoder): void {
     const { colliders, bodies } = this.counts();
-    pass.setPipeline(this.kernels.margin);
+    pass.setPipeline(this.kernels.margin.pipeline);
     pass.setBindGroup(0, this.marginGroup);
     pass.dispatchWorkgroups(Math.ceil(bodies / 64));
     this.boxes(pass, this.boxGroup, colliders);
     // Always runs: without colliders the pair counters still have to be reset.
-    pass.setPipeline(this.kernels.bounds);
+    pass.setPipeline(this.kernels.bounds.pipeline);
     pass.setBindGroup(0, this.boundsGroup);
     pass.dispatchWorkgroups(1);
-    pass.setPipeline(this.kernels.keys);
+    pass.setPipeline(this.kernels.keys.pipeline);
     pass.setBindGroup(0, this.keysGroup);
     pass.dispatchWorkgroups(Math.ceil(colliders / 64));
     this.sort.encode(pass, colliders);
@@ -112,7 +118,7 @@ export class Bvh {
   }
 
   private boxes(pass: GPUComputePassEncoder, group: GPUBindGroup, colliders: number): void {
-    pass.setPipeline(this.kernels.boxes);
+    pass.setPipeline(this.kernels.boxes.pipeline);
     pass.setBindGroup(0, group);
     pass.dispatchWorkgroups(Math.ceil(colliders / 64));
   }
@@ -125,7 +131,7 @@ export class Bvh {
     let size = leafCount;
     for (let step = 0; step === 0 || size > 1; step++) {
       nodes = Math.max(1, Math.ceil(nodes / BUILD_GROUP));
-      pass.setPipeline(step === 0 ? this.kernels.fromLeaves : this.kernels.fromNodes);
+      pass.setPipeline((step === 0 ? this.kernels.fromLeaves : this.kernels.fromNodes).pipeline);
       pass.setBindGroup(0, this.buildGroups[step]!);
       pass.dispatchWorkgroups(nodes);
       size /= BUILD_GROUP;
@@ -133,23 +139,23 @@ export class Bvh {
   }
 }
 
-type BvhKernels = Awaited<ReturnType<typeof createBvhKernels>>;
+type BvhKernels = ReturnType<typeof bvhKernels>;
 
-async function createBvhKernels(device: GPUDevice) {
+function bvhKernels(device: GPUDevice) {
   const marginLayout = computeLayout(device, 'bvh.margin', ['uniform', 'read', 'read', 'rw']);
   const boxLayout = computeLayout(device, 'bvh.boxes', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'rw', 'rw']);
   const boundsLayout = computeLayout(device, 'bvh.bounds', ['uniform', 'read', 'rw', 'rw']);
   const keysLayout = computeLayout(device, 'bvh.keys', ['uniform', 'read', 'read', 'rw', 'rw']);
   const buildLayout = computeLayout(device, 'bvh.build', ['uniform', 'uniform', 'rw', 'read', 'rw']);
-  const kernel = (label: string, module: string, layout: GPUBindGroupLayout, entryPoint?: string): Promise<GPUComputePipeline> =>
-    createKernel(device, { label, code: wgsl(module), layouts: [layout], entryPoint });
-  const [margin, boxes, bounds, keys, fromLeaves, fromNodes] = await Promise.all([
-    kernel('bvh.margin', 'bvh_margin', marginLayout),
-    kernel('bvh.boxes', 'bvh_aabb', boxLayout),
-    kernel('bvh.bounds', 'bvh_bounds', boundsLayout),
-    kernel('bvh.keys', 'bvh_keys', keysLayout),
-    kernel('bvh.fromLeaves', 'bvh_build', buildLayout, 'fromLeaves'),
-    kernel('bvh.fromNodes', 'bvh_build', buildLayout, 'fromNodes'),
-  ]);
-  return { marginLayout, boxLayout, boundsLayout, keysLayout, buildLayout, margin, boxes, bounds, keys, fromLeaves, fromNodes };
+  const make = (label: string, module: string, layout: GPUBindGroupLayout, entryPoint?: string): Kernel =>
+    kernel(device, { label, code: wgsl(module), layouts: [layout], entryPoint });
+  return {
+    marginLayout, boxLayout, boundsLayout, keysLayout, buildLayout,
+    margin: make('bvh.margin', 'bvh_margin', marginLayout),
+    boxes: make('bvh.boxes', 'bvh_aabb', boxLayout),
+    bounds: make('bvh.bounds', 'bvh_bounds', boundsLayout),
+    keys: make('bvh.keys', 'bvh_keys', keysLayout),
+    fromLeaves: make('bvh.fromLeaves', 'bvh_build', buildLayout, 'fromLeaves'),
+    fromNodes: make('bvh.fromNodes', 'bvh_build', buildLayout, 'fromNodes'),
+  };
 }

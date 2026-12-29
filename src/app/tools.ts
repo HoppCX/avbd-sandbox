@@ -57,6 +57,8 @@ export class Tools {
   private grabbed: { body: number; depth: number; target: Vec3 } | null = null;
   private linking = false;
   private picks = 0;
+  /** Clicks on the drawing of a scene that is still on its way. */
+  private early: { x: number; y: number }[] = [];
   private trace: { a: Vec3; b: Vec3; age: number }[] = [];
 
   constructor(private readonly state: AppState, private readonly camera: OrbitCamera, private readonly world: () => SimWorld | null) {}
@@ -75,11 +77,16 @@ export class Tools {
 
   /** Resolves to false when there is nothing here for the tool to work on, so that the gesture can turn the camera instead. */
   async begin(x: number, y: number, finger = false): Promise<boolean> {
-    const world = this.world();
-    if (!world || this.state.lab.value?.tools?.includes(this.state.tool.value) === false) return false;
+    const world = this.world(), tool = this.state.tool.value;
+    if (this.state.lab.value?.tools?.includes(tool) === false) return false;
+    if (!world) {
+      if (tool === 'grab' || tool === 'cut' || tool === 'link') return false;
+      this.early.push({ x, y });
+      return true;
+    }
     const ray = this.camera.ray(x, y);
     const stroke: Stroke = {
-      tool: this.state.tool.value, x, y, finger: finger ? { x, y } : null, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false, cancelled: false,
+      tool, x, y, finger: finger ? { x, y } : null, ray, held: 0, nextRepeat: REPEAT_AFTER, start: null, hit: null, picking: false, ended: false, cancelled: false,
     };
     this.stroke = stroke;
     this.hoverHit = null;
@@ -88,15 +95,14 @@ export class Tools {
       this.throwBall(world, ray);
       return true;
     }
+    // Until the solver is there nothing can be pulled, and the camera is all there is to play with.
+    if (stroke.tool === 'grab' && world.progress < 1) return this.nothing(stroke);
     const hit = await (finger && ['grab', 'link', 'remove'].includes(stroke.tool) ? this.feel(world, x, y) : this.pick(world, ray));
     if (world !== this.world() || stroke.cancelled) return false;
     stroke.start = hit;
     stroke.hit = hit;
     const usable = hit !== null && (hit.dynamic || stroke.tool === 'spawn' || stroke.tool === 'blast' || stroke.tool === 'link');
-    if (!usable) {
-      if (this.stroke === stroke) this.stroke = null;
-      return false;
-    }
+    if (!usable) return this.nothing(stroke);
     // Quicker than the graphics card could tell what was under the hand.
     if (stroke.ended && stroke.tool === 'link') void this.link(world, stroke, hit);
     if (stroke.ended && stroke.tool !== 'spawn' && stroke.tool !== 'blast' && stroke.tool !== 'remove') return true;
@@ -114,6 +120,11 @@ export class Tools {
       default: break;
     }
     return true;
+  }
+
+  private nothing(stroke: Stroke): false {
+    if (this.stroke === stroke) this.stroke = null;
+    return false;
   }
 
   move(x: number, y: number): void {
@@ -183,9 +194,19 @@ export class Tools {
     world.field({ kind, center, radius, strength: strength * 3 * dt, direction });
   }
 
+  /** There is another drawing, on which nobody has clicked yet. */
+  forgetEarly(): void { this.early = []; }
+
   /** Once per frame, in real time. Also rebuilds the gizmos. */
   update(dt: number): void {
-    const world = this.world(), { stroke } = this;
+    const world = this.world();
+    if (world) {
+      for (const { x, y } of this.early.splice(0)) {
+        void this.begin(x, y);
+        this.end();
+      }
+    }
+    const { stroke } = this;
     if (world && stroke) {
       stroke.held += dt;
       if (stroke.tool === 'grab') this.follow(world); // the camera may have moved under a still pointer

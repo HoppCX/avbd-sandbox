@@ -1,3 +1,5 @@
+import { requestGpu } from './request.ts';
+
 export interface GpuContext {
   adapter: GPUAdapter;
   device: GPUDevice;
@@ -14,28 +16,18 @@ export class WebGpuUnavailableError extends Error {
   }
 }
 
-/** The engine is written for the portable baseline of 8 storage buffers per stage; larger buffers are requested when offered. */
+/** Takes over the device that the head of the page has asked for, or asks for one. */
 export async function acquireDevice(): Promise<GpuContext> {
   if (!('gpu' in navigator) || !navigator.gpu) {
     throw new WebGpuUnavailableError('no-api', 'This browser does not expose WebGPU.');
   }
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  const early = globalThis.gpuAtStart;
+  // It serves once: after a lost device there has to be a new one.
+  globalThis.gpuAtStart = undefined;
+  const { adapter, device, failure } = await (early ?? requestGpu());
   if (!adapter) throw new WebGpuUnavailableError('no-adapter', 'No WebGPU adapter was found.');
-  const timestamps = adapter.features.has('timestamp-query');
-  const want: (keyof GPUSupportedLimits)[] = ['maxStorageBufferBindingSize', 'maxBufferSize'];
-  const requiredLimits: Record<string, number> = {};
-  for (const key of want) requiredLimits[key] = adapter.limits[key] as number;
-  let device: GPUDevice;
-  try {
-    device = await adapter.requestDevice({
-      label: 'avbd',
-      requiredFeatures: timestamps ? ['timestamp-query'] : [],
-      requiredLimits,
-    });
-  } catch (cause) {
-    throw new WebGpuUnavailableError('no-device', `The WebGPU device could not be created: ${String(cause)}`);
-  }
+  if (!device) throw new WebGpuUnavailableError('no-device', `The WebGPU device could not be created: ${String(failure)}`);
   const info = adapter.info;
   const adapterName = info?.description || [info?.vendor, info?.architecture].filter(Boolean).join(' ') || 'WebGPU';
-  return { adapter, device, timestamps, adapterName };
+  return { adapter, device, timestamps: device.features.has('timestamp-query'), adapterName };
 }

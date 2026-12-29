@@ -66,7 +66,7 @@ export function PlateIndex(): JSX.Element {
               <ul>
                 {scenes.map((def) => (
                   <li key={def.id}>
-                    <button type="button" class="plate" aria-current={def.id === state.scene.value?.id ? 'true' : undefined} onClick={() => open(def)}>
+                    <button type="button" class="plate" aria-current={def.id === state.scene.value?.id ? 'true' : undefined} onPointerEnter={() => actions.prepareScene(def.id)} onFocus={() => actions.prepareScene(def.id)} onClick={() => open(def)}>
                       <Thumbnail id={def.id} label={figureLabel(def, catalog)} />
                       <span class="plate-text">
                         <span class="plate-title"><b>{figureLabel(def, catalog)}.</b> <i>{def.title}</i></span>
@@ -86,7 +86,7 @@ export function PlateIndex(): JSX.Element {
 }
 
 /** An unprinted plate, with corner marks and its number, until the picture arrives over it. */
-function Thumbnail({ id, label }: { id: string; label: string }): JSX.Element {
+export function Thumbnail({ id, label }: { id: string; label: string }): JSX.Element {
   const loaded = useSignal(false);
   return (
     <span class="thumb">

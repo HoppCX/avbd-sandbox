@@ -1,0 +1,17 @@
+// Every plate of the index, and what is shown to those who have not asked for one.
+import { LAB_PLATES, labEntry } from '../lab/plates.ts';
+import { SCENES } from '../scene/catalog.ts';
+import type { SceneDef } from '../scene/types.ts';
+
+export const FIRST_SCENE = 'wall';
+
+/** Figures are built by the Lab, which only comes when one is opened. */
+const byTheLab = (): never => { throw new Error('A figure of the Lab is not an ordinary scene.'); };
+
+/** The paper's comparisons come right after its scenes. */
+export const CATALOG: readonly SceneDef[] = [
+  ...SCENES.filter((s) => s.category === 'paper'), ...LAB_PLATES.map((p) => labEntry(p, byTheLab)), ...SCENES.filter((s) => s.category !== 'paper'),
+];
+
+export const findDef = (id: string): SceneDef | undefined => CATALOG.find((d) => d.id === id);
+export const isFigure = (def: SceneDef): boolean => LAB_PLATES.some((p) => p.id === def.id);

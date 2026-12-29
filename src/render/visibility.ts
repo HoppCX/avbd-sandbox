@@ -9,7 +9,7 @@
 // it with cascaded shadow maps and GTAO, and its noise repeats over 4x4 pixels, which the denoiser here averages away.
 // TracedSource (traced.ts) traces rays through the physics BVH. It has a denoiser of its own and writes `result` directly.
 
-import { createKernel } from '../gpu/kernel.ts';
+import { kernel, type Kernel } from '../gpu/kernel.ts';
 import { B, COMPUTE, group, groupLayout } from './gpu.ts';
 import { renderWgsl } from './modules.ts';
 
@@ -51,22 +51,24 @@ export class RasterSource implements VisibilitySource {
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
     private readonly layouts: { shadow: GPUBindGroupLayout; ao: GPUBindGroupLayout },
-    private readonly kernels: { shadow: GPUComputePipeline; ao: GPUComputePipeline },
+    private readonly kernels: Record<'shadow' | 'ao', Kernel>,
   ) {
     this.nearest = device.createSampler();
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer): Promise<RasterSource> {
+  static create(device: GPUDevice, frame: GPUBuffer): RasterSource {
     const layouts = {
       shadow: groupLayout(device, 'shadow', COMPUTE, [B.uniform, B.texture, B.texture, B.depthArray, B.nearest, B.out('rgba16float')]),
       ao: groupLayout(device, 'ao', COMPUTE, [B.uniform, B.texture, B.texture, B.out('rgba16float')]),
     };
-    const [shadow, ao] = await Promise.all([
-      createKernel(device, { label: 'shadow', code: renderWgsl('shadow'), layouts: [layouts.shadow] }),
-      createKernel(device, { label: 'ao', code: renderWgsl('ao'), layouts: [layouts.ao] }),
-    ]);
-    return new RasterSource(device, frame, layouts, { shadow, ao });
+    return new RasterSource(device, frame, layouts, {
+      shadow: kernel(device, { label: 'shadow', code: renderWgsl('shadow'), layouts: [layouts.shadow] }),
+      ao: kernel(device, { label: 'ao', code: renderWgsl('ao'), layouts: [layouts.ao] }),
+    });
   }
+
+  shadowNeeds(): Kernel[] { return [this.kernels.shadow]; }
+  occlusionNeeds(): Kernel[] { return [this.kernels.ao]; }
 
   setTargets(t: VisibilityTargets): void {
     this.targets = { screen: t, ao: group(this.device, this.layouts.ao, [this.frame, t.depth, t.normal, t.aoRaw]) };
@@ -84,9 +86,9 @@ export class RasterSource implements VisibilitySource {
     const { screen: t, ao } = this.targets, { width, height } = t;
     if (options.shadows && this.shadowMap) {
       this.shadow ??= group(this.device, this.layouts.shadow, [this.frame, t.depth, t.normal, this.shadowMap, this.nearest, t.shadowRaw]);
-      dispatch(pass, this.kernels.shadow, this.shadow, width, height);
+      dispatch(pass, this.kernels.shadow.pipeline, this.shadow, width, height);
     }
-    if (options.ambientOcclusion) dispatch(pass, this.kernels.ao, ao, Math.ceil(width / 2), Math.ceil(height / 2));
+    if (options.ambientOcclusion) dispatch(pass, this.kernels.ao.pipeline, ao, Math.ceil(width / 2), Math.ceil(height / 2));
   }
 }
 
@@ -102,12 +104,12 @@ export class VisibilityStage {
   private constructor(
     private readonly device: GPUDevice, private readonly frame: GPUBuffer,
     private readonly layouts: { geometry: GPUBindGroupLayout; geometryMs: GPUBindGroupLayout; blur: GPUBindGroupLayout; combine: GPUBindGroupLayout },
-    private readonly kernels: { geometry: GPUComputePipeline; geometryMs: GPUComputePipeline; blur: GPUComputePipeline; combine: GPUComputePipeline },
+    private readonly kernels: Record<'geometry' | 'geometryMs' | 'blur' | 'combine', Kernel>,
   ) {
     this.sampleLayout = groupLayout(device, 'visibility', 2, [B.texture]);
   }
 
-  static async create(device: GPUDevice, frame: GPUBuffer): Promise<VisibilityStage> {
+  static create(device: GPUDevice, frame: GPUBuffer): VisibilityStage {
     const outputs = [B.out('r32float'), B.out('rgba8snorm')];
     const layouts = {
       geometry: groupLayout(device, 'geometry', COMPUTE, [B.uniform, B.depth, ...outputs]),
@@ -115,15 +117,17 @@ export class VisibilityStage {
       blur: groupLayout(device, 'ao blur', COMPUTE, [B.uniform, B.texture, B.texture, B.out('rgba16float')]),
       combine: groupLayout(device, 'visibility', COMPUTE, [B.uniform, B.texture, B.texture, B.texture, B.texture, B.out('rgba16float')]),
     };
-    const kernel = (name: string, layout: GPUBindGroupLayout, defines = {}): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: name, code: renderWgsl(name), layouts: [layout], defines });
-    const [geometry, geometryMs, blur, combine] = await Promise.all([
-      kernel('geometry_pass', layouts.geometry, { DEPTH_TEXTURE: 'texture_depth_2d' }),
-      kernel('geometry_pass', layouts.geometryMs, { DEPTH_TEXTURE: 'texture_depth_multisampled_2d' }),
-      kernel('ao_blur', layouts.blur), kernel('visibility', layouts.combine),
-    ]);
-    return new VisibilityStage(device, frame, layouts, { geometry, geometryMs, blur, combine });
+    const make = (name: string, layout: GPUBindGroupLayout, defines = {}, rank = 1): Kernel =>
+      kernel(device, { label: name, code: renderWgsl(name), layouts: [layout], defines, rank });
+    return new VisibilityStage(device, frame, layouts, {
+      geometry: make('geometry_pass', layouts.geometry, { DEPTH_TEXTURE: 'texture_depth_2d' }, 3),
+      geometryMs: make('geometry_pass', layouts.geometryMs, { DEPTH_TEXTURE: 'texture_depth_multisampled_2d' }),
+      blur: make('ao_blur', layouts.blur), combine: make('visibility', layouts.combine),
+    });
   }
+
+  needs(samples: number): Kernel[] { return [samples > 1 ? this.kernels.geometryMs : this.kernels.geometry, this.kernels.combine]; }
+  occlusionNeeds(): Kernel[] { return [this.kernels.blur]; }
 
   /** Bind group for lit pipelines, and the raw view for overlays. */
   get sample(): GPUBindGroup { return this.bound!.sample; }
@@ -161,11 +165,11 @@ export class VisibilityStage {
     if (!this.bound) return;
     const { width, height, geometry, blur, combine } = this.bound;
     const pass = enc.beginComputePass({ label: 'visibility' });
-    dispatch(pass, samples > 1 ? this.kernels.geometryMs : this.kernels.geometry, geometry, width, height);
+    dispatch(pass, (samples > 1 ? this.kernels.geometryMs : this.kernels.geometry).pipeline, geometry, width, height);
     source.encode(pass, options);
     if (!source.writesResult) {
-      if (options.ambientOcclusion) dispatch(pass, this.kernels.blur, blur, Math.ceil(width / 2), Math.ceil(height / 2));
-      dispatch(pass, this.kernels.combine, combine, width, height);
+      if (options.ambientOcclusion) dispatch(pass, this.kernels.blur.pipeline, blur, Math.ceil(width / 2), Math.ceil(height / 2));
+      dispatch(pass, this.kernels.combine.pipeline, combine, width, height);
     }
     pass.end();
   }

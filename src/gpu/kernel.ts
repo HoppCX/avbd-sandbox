@@ -1,3 +1,4 @@
+import { compileQueue, explain, type Pending } from './compile.ts';
 import { linkWgsl } from './shader.ts';
 
 export type BindingKind = 'uniform' | 'uniform-dynamic' | 'read' | 'rw';
@@ -11,12 +12,14 @@ const visibility = 4; // GPUShaderStage.COMPUTE
 interface DeviceCache {
   layouts: Map<string, GPUBindGroupLayout>;
   layoutIds: Map<GPUBindGroupLayout, number>;
-  pipelines: Map<string, Promise<GPUComputePipeline>>;
+  kernels: Map<string, Kernel>;
+  /** By their linked code: several entry points of one file share a module, which is parsed once. */
+  modules: Map<string, GPUShaderModule>;
 }
 const caches = new WeakMap<GPUDevice, DeviceCache>();
 function cacheOf(device: GPUDevice): DeviceCache {
   let cache = caches.get(device);
-  if (!cache) caches.set(device, (cache = { layouts: new Map(), layoutIds: new Map(), pipelines: new Map() }));
+  if (!cache) caches.set(device, (cache = { layouts: new Map(), layoutIds: new Map(), kernels: new Map(), modules: new Map() }));
   return cache;
 }
 
@@ -59,38 +62,46 @@ export interface KernelDesc {
   layouts: readonly GPUBindGroupLayout[];
   defines?: Record<string, string | number>;
   constants?: Record<string, number>;
+  /** Place in the background: lower comes first. Default 1. */
+  rank?: number;
 }
 
-/** Compiles a compute pipeline, or returns the one compiled earlier from the same code, constants and layouts. */
-export function createKernel(device: GPUDevice, desc: KernelDesc): Promise<GPUComputePipeline> {
-  const { layoutIds, pipelines } = cacheOf(device);
-  const code = linkWgsl(desc.code, desc.defines);
+export type Kernel = Pending<GPUComputePipeline>;
+
+/** A compute pipeline, compiled in the background unless somebody calls now(). The same code, constants and layouts give the same one. */
+export function kernel(device: GPUDevice, desc: KernelDesc): Kernel {
+  const { layoutIds, kernels } = cacheOf(device);
   const layouts = desc.layouts.map((l) => {
     let id = layoutIds.get(l);
     if (id === undefined) layoutIds.set(l, (id = layoutIds.size));
     return id;
   });
-  const key = JSON.stringify([desc.entryPoint, desc.constants, layouts, code]);
-  let pipeline = pipelines.get(key);
-  if (!pipeline) pipelines.set(key, (pipeline = compile(device, desc, code)));
-  return pipeline;
+  const key = JSON.stringify([desc.entryPoint, desc.constants, layouts, desc.defines, desc.code]);
+  let known = kernels.get(key);
+  if (!known) kernels.set(key, (known = compileQueue(device).add(desc.label, () => compile(device, desc), desc.rank)));
+  return known;
 }
 
-/** Turns WGSL errors into exceptions that quote the offending line. */
-async function compile(device: GPUDevice, desc: KernelDesc, code: string): Promise<GPUComputePipeline> {
-  const module = device.createShaderModule({ label: desc.label, code });
-  const info = await module.getCompilationInfo();
-  const errors = info.messages.filter((m) => m.type === 'error');
-  if (errors.length > 0) {
-    const lines = code.split('\n');
-    const text = errors.map((m) => `${desc.label}:${m.lineNum}:${m.linePos} ${m.message}\n    ${lines[m.lineNum - 1]?.trim() ?? ''}`).join('\n');
-    throw new Error(`WGSL compilation failed\n${text}`);
+/** Compiles a compute pipeline right away. */
+export async function createKernel(device: GPUDevice, desc: KernelDesc): Promise<GPUComputePipeline> {
+  const made = kernel(device, desc);
+  await made.now();
+  return made.pipeline;
+}
+
+async function compile(device: GPUDevice, desc: KernelDesc): Promise<GPUComputePipeline> {
+  const { label } = desc, code = linkWgsl(desc.code, desc.defines), { modules } = cacheOf(device);
+  let module = modules.get(code);
+  if (!module) modules.set(code, (module = device.createShaderModule({ label, code })));
+  try {
+    return await device.createComputePipelineAsync({
+      label,
+      layout: device.createPipelineLayout({ label, bindGroupLayouts: [...desc.layouts] }),
+      compute: { module, entryPoint: desc.entryPoint ?? 'main', constants: desc.constants },
+    });
+  } catch (failure) {
+    throw await explain(module, label, code, failure);
   }
-  return device.createComputePipelineAsync({
-    label: desc.label,
-    layout: device.createPipelineLayout({ label: desc.label, bindGroupLayouts: [...desc.layouts] }),
-    compute: { module, entryPoint: desc.entryPoint ?? 'main', constants: desc.constants },
-  });
 }
 
 /** Test and tooling helper: copies a buffer range back to the CPU. Never call it from the frame loop. */

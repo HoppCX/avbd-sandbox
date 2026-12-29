@@ -1,5 +1,6 @@
 // Small helpers for render pipelines, next to what src/gpu/kernel.ts already does for compute.
 
+import { compileQueue, explain, type Pending } from '../gpu/compile.ts';
 import { linkWgsl } from '../gpu/shader.ts';
 
 export type Binding = Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>;
@@ -47,14 +48,33 @@ export function allocate<T>(device: GPUDevice, create: () => T, short: () => voi
   return made;
 }
 
-/** Links and compiles a module; WGSL errors become exceptions that quote the line. */
-export async function shader(device: GPUDevice, label: string, source: string, defines: Record<string, string | number> = {}): Promise<GPUShaderModule> {
-  const code = linkWgsl(source, defines);
-  const module = device.createShaderModule({ label, code });
-  const errors = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
-  if (errors.length > 0) {
-    const lines = code.split('\n');
-    throw new Error(errors.map((m) => `${label}:${m.lineNum}:${m.linePos} ${m.message}\n    ${lines[m.lineNum - 1]?.trim() ?? ''}`).join('\n'));
+/** WGSL that becomes a module when the first pipeline made of it is compiled. */
+export class Source {
+  private made: GPUShaderModule | null = null;
+  private code = '';
+
+  constructor(private readonly device: GPUDevice, readonly label: string, private readonly source: string, private readonly defines: Record<string, string | number> = {}) {}
+
+  get module(): GPUShaderModule {
+    if (!this.made) {
+      this.code = linkWgsl(this.source, this.defines);
+      this.made = this.device.createShaderModule({ label: this.label, code: this.code });
+    }
+    return this.made;
   }
-  return module;
+
+  explain(failure: unknown): Promise<Error> { return explain(this.module, this.label, this.code, failure); }
+}
+
+export type Drawing = Pending<GPURenderPipeline>;
+
+/** A render pipeline, compiled in the background unless somebody calls now(). `rank`: see KernelDesc. */
+export function drawing(device: GPUDevice, source: Source, describe: (module: GPUShaderModule) => GPURenderPipelineDescriptor, rank?: number): Drawing {
+  return compileQueue(device).add(source.label, async () => {
+    try {
+      return await device.createRenderPipelineAsync(describe(source.module));
+    } catch (failure) {
+      throw await source.explain(failure);
+    }
+  }, rank);
 }

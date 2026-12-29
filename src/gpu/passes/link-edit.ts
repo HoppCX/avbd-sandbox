@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../scene/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel, readBuffer } from '../kernel.ts';
+import { bind, computeLayout, kernel, readBuffer, type Kernel } from '../kernel.ts';
 import { JF, JOINT, JOINT_WORDS, PARAMS, SF, SPRING, SPRING_WORDS, Words } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { STIFFNESS_DEFINES as defines } from './numerics.ts';
@@ -8,25 +8,27 @@ import { STIFFNESS_DEFINES as defines } from './numerics.ts';
 const ENTRIES = ['cutJoints', 'cutSprings', 'reapJoints', 'reapSprings', 'attachJoint', 'attachSpring', 'weighJoints', 'weighSprings', 'settleExclusions'] as const;
 type Entry = (typeof ENTRIES)[number];
 
-/** Cuts, clears, fits and weighs joints and springs. Every method submits its own command buffer and takes effect before the next step. */
+/** Cuts, clears, fits and weighs joints and springs. Every method needs all kernels, submits its own command buffer and takes effect before the next step. */
 export class LinkEditor {
   private destroyed = false;
 
   private constructor(
-    private readonly device: GPUDevice, private readonly buffers: WorldBuffers, private readonly kernels: Record<Entry, GPUComputePipeline>,
+    private readonly device: GPUDevice, private readonly buffers: WorldBuffers, private readonly kernels: Record<Entry, Kernel>,
     private readonly edit: GPUBuffer, private readonly masses: GPUBuffer, private readonly group: GPUBindGroup,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<LinkEditor> {
+  static create(device: GPUDevice, buffers: WorldBuffers): LinkEditor {
     const layout = computeLayout(device, 'links', ['uniform', 'uniform', 'read', 'read', 'rw', 'rw', 'read', 'rw', 'rw']);
-    const kernels = await Promise.all(ENTRIES.map(async (entryPoint) =>
-      [entryPoint, await createKernel(device, { label: `links.${entryPoint}`, code: wgsl('link_edit'), entryPoint, layouts: [layout], defines })] as const));
+    const kernels = Object.fromEntries(ENTRIES.map((entryPoint) =>
+      [entryPoint, kernel(device, { label: `links.${entryPoint}`, code: wgsl('link_edit'), entryPoint, layouts: [layout], defines })])) as Record<Entry, Kernel>;
     const edit = device.createBuffer({ label: 'links.edit', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const b = buffers;
     const masses = device.createBuffer({ label: 'links.masses', size: (b.caps.joints + b.caps.springs) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     const group = bind(device, layout, [b.params, edit, b.poses, b.bodies, b.joints, b.springs, masses, b.adjacency, b.breaks], 'links');
-    return new LinkEditor(device, buffers, Object.fromEntries(kernels) as Record<Entry, GPUComputePipeline>, edit, masses, group);
+    return new LinkEditor(device, buffers, kernels, edit, masses, group);
   }
+
+  needs(): Kernel[] { return Object.values(this.kernels); }
 
   /** Breaks everything whose visible span crosses the triangle. */
   cut(a: Vec3, b: Vec3, c: Vec3): void {
@@ -98,7 +100,7 @@ export class LinkEditor {
     pass.setBindGroup(0, this.group);
     for (const [entry, groups] of jobs) {
       if (groups === 0) continue;
-      pass.setPipeline(this.kernels[entry]);
+      pass.setPipeline(this.kernels[entry].pipeline);
       pass.dispatchWorkgroups(groups);
     }
     pass.end();

@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { compiled } from '../../src/gpu/compile.ts';
 import { WorldBuffers, nextPow2, planCapacities } from '../../src/gpu/buffers.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { BODY_WORDS, CNT, CONTACT, CONTACT_WORDS, IA, MANIFOLD, MANIFOLD_WORDS, NONE, PARAMS, PLANE_BIT, POSE_WORDS } from '../../src/gpu/layout.ts';
@@ -112,7 +113,9 @@ export class Bench {
       caps.hash = nextPow2(2 * caps.manifolds);
     }
     const buffers = new WorldBuffers(device, scene, caps, { ...DEFAULT_PARAMS, ...options.params });
-    const bench = new Bench(device, buffers, await Narrowphase.create(device, buffers), solids, options.margin ?? 0.02);
+    const narrowphase = Narrowphase.create(device, buffers);
+    await compiled(device);
+    const bench = new Bench(device, buffers, narrowphase, solids, options.margin ?? 0.02);
     bench.setPairs(options.pairs ?? []);
     return bench;
   }

@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import type { ManifoldSlot } from './adjacency.ts';
@@ -15,23 +15,23 @@ export class ColoringPass {
 
   private constructor(
     private readonly buffers: WorldBuffers,
-    private readonly kernels: Record<'begin' | 'repair' | 'classify' | 'ranges' | 'group', GPUComputePipeline>,
+    private readonly kernels: Record<'begin' | 'repair' | 'classify' | 'ranges' | 'group', Kernel>,
     private readonly graph: readonly [GPUBindGroup, GPUBindGroup],
     private readonly sort: GPUBindGroup,
     private readonly rounds: GPUBuffer,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<ColoringPass> {
+  static create(device: GPUDevice, buffers: WorldBuffers): ColoringPass {
     const graphLayout = computeLayout(device, 'coloring', [
       'uniform', 'uniform-dynamic', 'rw', 'read', 'read', 'read', 'read', 'read', 'read', 'rw',
     ]);
     const sortLayout = computeLayout(device, 'coloring.group', ['uniform', 'rw', 'read', 'rw', 'rw']);
-    const kernel = (module: string, entryPoint: string, layout: GPUBindGroupLayout): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `${module}.${entryPoint}`, code: wgsl(module), entryPoint, layouts: [layout] });
-    const [begin, repair, classify, ranges, group] = await Promise.all([
-      kernel('coloring', 'begin', graphLayout), kernel('coloring', 'repair', graphLayout), kernel('coloring', 'classify', graphLayout),
-      kernel('coloring_group', 'ranges', sortLayout), kernel('coloring_group', 'group', sortLayout),
-    ]);
+    const make = (module: string, entryPoint: string, layout: GPUBindGroupLayout): Kernel =>
+      kernel(device, { label: `${module}.${entryPoint}`, code: wgsl(module), entryPoint, layouts: [layout] });
+    const kernels = {
+      begin: make('coloring', 'begin', graphLayout), repair: make('coloring', 'repair', graphLayout), classify: make('coloring', 'classify', graphLayout),
+      ranges: make('coloring_group', 'ranges', sortLayout), group: make('coloring_group', 'group', sortLayout),
+    };
     // Three kinds of round { half to read, tidy }: the opening one also closes gaps.
     const rounds = device.createBuffer({ label: 'coloring.rounds', size: 3 * SLOT, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const words = new Uint32Array((3 * SLOT) / 4);
@@ -44,28 +44,30 @@ export class ColoringPass {
       buffers.joints, buffers.springs, buffers.tets, buffers.order,
     ], 'coloring');
     const sort = bind(device, sortLayout, [buffers.params, buffers.order, buffers.colors, buffers.counters, buffers.indirect], 'coloring.group');
-    return new ColoringPass(buffers, { begin, repair, classify, ranges, group }, [graph(0), graph(1)], sort, rounds);
+    return new ColoringPass(buffers, kernels, [graph(0), graph(1)], sort, rounds);
   }
+
+  needs(): Kernel[] { return Object.values(this.kernels); }
 
   encode(pass: GPUComputePassEncoder, slot: ManifoldSlot): void {
     const bodies = this.buffers.paramWords.u[PARAMS.bodyCount]!;
     const { begin, repair, classify, ranges, group } = this.kernels;
     const rounds = this.started ? ROUNDS : FIRST_ROUNDS;
     this.started = true;
-    pass.setPipeline(repair);
+    pass.setPipeline(repair.pipeline);
     for (let r = 0; r < rounds; r++) {
       pass.setBindGroup(0, this.graph[slot], [r === 0 ? 2 * SLOT : (r & 1) * SLOT]);
       pass.dispatchWorkgroups(Math.ceil(bodies / 64));
     }
     pass.setBindGroup(0, this.graph[slot], [0]);
-    pass.setPipeline(begin);
+    pass.setPipeline(begin.pipeline);
     pass.dispatchWorkgroups(1);
-    pass.setPipeline(classify);
+    pass.setPipeline(classify.pipeline);
     pass.dispatchWorkgroups(Math.ceil(bodies / 256));
     pass.setBindGroup(0, this.sort);
-    pass.setPipeline(ranges);
+    pass.setPipeline(ranges.pipeline);
     pass.dispatchWorkgroups(1);
-    pass.setPipeline(group);
+    pass.setPipeline(group.pipeline);
     pass.dispatchWorkgroups(Math.ceil(bodies / 256));
   }
 

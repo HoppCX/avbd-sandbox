@@ -6,26 +6,29 @@
 //              the cascades and everything after them, rays through the physics BVH (see traced.ts)
 //   lit        backdrop, ground, instances, surfaces: every pixel shaded once
 //   post       bloom, tone curve, outline, dither, then the overlays at canvas resolution
+//
+// The pipelines are compiled in the background, except those that prepare() and render() find missing. A frame leaves out what is not there yet.
 
+import { areCompiled, compiled, compileNow, type Pending } from '../gpu/compile.ts';
 import type { GpuContext } from '../gpu/device.ts';
 import type { RenderWorld } from '../sim/types.ts';
 import { packPalette } from './color.ts';
 import { VIEW_CAMERA, VIEW_CASCADE0, VIEW_HIGHLIGHT, createFrameStruct, writeFrame } from './frame.ts';
-import { allocate, B, FRAGMENT, VERTEX, group, groupLayout } from './gpu.ts';
+import { allocate, B, FRAGMENT, VERTEX, group, groupLayout, type Drawing } from './gpu.ts';
 import { InstanceStage } from './instances.ts';
 import { CASCADES, cameraFrame, fitCascades, internalSize } from './math.ts';
 import { OverlayStage } from './overlay.ts';
 import {
-  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, compileScene, scenePipelines, shadowPipelines,
+  DEPTH_FORMAT, GROUND_VERTICES, MASK_FORMAT, SCENE_FORMAT, scenePipelines, sceneSources, shadowPipelines,
   type PassPipelines, type SceneLayouts, type ScenePipelines,
 } from './pipelines.ts';
 import { PostStage } from './post.ts';
 import { SurfaceStage } from './surfaces.ts';
 import { THEMES } from './theme.ts';
 import { FrameTimer } from './timer.ts';
-import { TracedLighting } from './traced.ts';
+import type { TracedLighting } from './traced.ts';
 import type { Extent } from './reveal.ts';
-import { FULL_QUALITY, type FrameInput } from './types.ts';
+import { FULL_QUALITY, type FrameInput, type ViewSettings } from './types.ts';
 import { RasterSource, VisibilityStage, type VisibilityTargets } from './visibility.ts';
 
 const SHADOW_RESOLUTION = 2048;
@@ -46,6 +49,14 @@ interface Stages {
   /** By sample count. */
   scene: Record<1 | 4, ScenePipelines>;
 }
+
+/** What a frame consists of, apart from the bodies: what was asked for, less what is still being compiled. */
+interface Plan { samples: 1 | 4; shadows: boolean; ambientOcclusion: boolean; bloom: boolean; springs: boolean; surfaces: boolean }
+
+/** What a scene has besides solid bodies. */
+export interface Contents { springs: boolean; surfaces: boolean }
+const contentsOf = (world: RenderWorld | null): Contents =>
+  ({ springs: world !== null && world.springs !== null && world.springCount > 0, surfaces: world !== null && world.surfaces.length > 0 });
 
 interface Targets {
   width: number;
@@ -81,7 +92,11 @@ export class Renderer {
   private compiling: Promise<void> | null = null;
   /** The latest frame asked for traced lighting, but its pipelines were not ready. */
   private awaitsTracing = false;
-  /** Compiling them has failed. */
+  /** The latest frame lacks something, because its pipelines were not ready. */
+  private incomplete = false;
+  /** The frame being recorded has cloths and skins in it. */
+  private withSurfaces = false;
+  /** Compiling the traced lighting has failed. */
   private untraceable = false;
   private destroyed = false;
 
@@ -98,7 +113,15 @@ export class Renderer {
     this.timer = gpu.timestamps ? new FrameTimer(gpu.device) : null;
   }
 
+  /** A renderer with everything but the traced lighting compiled. */
   static async create(gpu: GpuContext, canvas: HTMLCanvasElement): Promise<Renderer> {
+    const renderer = Renderer.open(gpu, canvas);
+    await compiled(gpu.device);
+    return renderer;
+  }
+
+  /** A renderer whose pipelines are still on their way. prepare() hurries those that matter. */
+  static open(gpu: GpuContext, canvas: HTMLCanvasElement): Renderer {
     const { device } = gpu;
     const format = navigator.gpu.getPreferredCanvasFormat();
     const uniform = (label: string, size: number): GPUBuffer =>
@@ -110,24 +133,27 @@ export class Renderer {
     const noMask = device.createTexture({ label: 'no outline', size: [1, 1], format: MASK_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING });
     const frameLayout = groupLayout(device, 'frame', VERTEX | FRAGMENT, [B.uniform]);
 
-    const [instances, surfaces, visibility, source, post, overlay, modules] = await Promise.all([
-      InstanceStage.create(device, frameBuffer, palette),
-      SurfaceStage.create(device, frameBuffer, palette),
-      VisibilityStage.create(device, frameBuffer),
-      RasterSource.create(device, frameBuffer),
-      PostStage.create(device, frameBuffer, format),
-      OverlayStage.create(device, frameBuffer, format),
-      compileScene(device),
-    ]);
+    const instances = InstanceStage.create(device, frameBuffer, palette), surfaces = SurfaceStage.create(device, frameBuffer, palette);
+    const visibility = VisibilityStage.create(device, frameBuffer), source = RasterSource.create(device, frameBuffer);
     const layouts = {
       frame: frameLayout, instances: instances.drawLayout, slot: instances.slotLayout, visibility: visibility.sampleLayout,
       surface: surfaces.drawLayout, sheet: surfaces.sheetLayout,
     };
-    const [shadow, single, multi] = await Promise.all([
-      shadowPipelines(device, layouts, modules), scenePipelines(device, layouts, modules, 1), scenePipelines(device, layouts, modules, 4),
+    const wgsl = sceneSources(device);
+    return new Renderer(gpu, canvas, frameBuffer, palette, noMask, group(device, frameLayout, [frameBuffer]), {
+      instances, surfaces, visibility, source, post: PostStage.create(device, frameBuffer, format), overlay: OverlayStage.create(device, frameBuffer, format),
+      shadow: shadowPipelines(device, layouts, wgsl), scene: { 1: scenePipelines(device, layouts, wgsl, 1), 4: scenePipelines(device, layouts, wgsl, 4) },
+    }, layouts, format);
+  }
+
+  /** Resolves when a scene with these contents can be drawn in full. */
+  prepare(view: ViewSettings, contents: Contents): Promise<void> {
+    const samples = view.antialias ? 4 : 1;
+    return compileNow([
+      ...this.basics(samples), ...(view.shadows ? this.shadowNeeds() : []), ...(view.ambientOcclusion ? this.occlusionNeeds() : []),
+      ...(contents.surfaces ? this.surfaceNeeds(samples) : []), ...(contents.springs ? this.stages.instances.springNeeds() : []),
+      ...(view.bloom ? this.stages.post.bloomNeeds() : []),
     ]);
-    return new Renderer(gpu, canvas, frameBuffer, palette, noMask, group(device, frameLayout, [frameBuffer]),
-      { instances, surfaces, visibility, source, post, overlay, shadow, scene: { 1: single, 4: multi } }, layouts, format);
   }
 
   /** Smoothed GPU time of a frame, or null when the device cannot measure it. */
@@ -144,12 +170,13 @@ export class Renderer {
    */
   get settleFrames(): number {
     if (this.traced?.active) return this.traced.settleFrames;
-    return this.awaitsTracing ? Infinity : 2;
+    return this.awaitsTracing || this.incomplete ? Infinity : 2;
   }
 
   /** Compiles the traced lighting mode. Its first use does the same, and shows raster lighting until the pipelines are there. */
   prepareTracing(): Promise<void> {
-    this.compiling ??= TracedLighting.create(this.gpu.device, this.frameBuffer, this.layouts, (screen) => this.economise(screen)).then((traced) => {
+    this.compiling ??= import('./traced.ts').then(({ TracedLighting }) =>
+      TracedLighting.create(this.gpu.device, this.frameBuffer, this.layouts, (screen) => this.economise(screen))).then((traced) => {
       if (this.destroyed) traced.destroy(); else this.traced = traced;
     });
     return this.compiling;
@@ -171,20 +198,25 @@ export class Renderer {
     if (this.canvas.height !== h) this.canvas.height = h;
   }
 
-  render(input: FrameInput): void {
+  /** Returns false if nothing can be drawn yet. What is only partly compiled is drawn without the missing part, and settleFrames is Infinity. */
+  render(asked: FrameInput): boolean {
     const { device } = this.gpu;
     const { instances, surfaces, visibility, source, post, overlay } = this.stages;
-    this.last = input;
+    this.last = asked;
+    const traced = this.tracing(asked);
+    const plan = this.plan(asked, traced !== null);
+    if (!plan) return false;
+    const { shadows, ambientOcclusion, bloom } = plan;
+    const input: FrameInput = { ...asked, view: { ...asked.view, antialias: plan.samples > 1, shadows, ambientOcclusion, bloom } };
+    const { view } = input;
     this.bindWorld();
     const targets = this.ensureTargets(input);
-    const traced = this.tracing(input);
-    const { view } = input;
     const { sun } = THEMES[view.theme].lighting;
     const camera = cameraFrame(input.camera, this.canvas.width / this.canvas.height);
     const shadowRes = SHADOW_RESOLUTION * (input.quality ?? FULL_QUALITY).shadows;
     const cascades = fitCascades(camera, sun, shadowRes);
     const visualCount = this.world?.visualCount ?? 0;
-    const springCount = this.world?.springs ? this.world.springCount : 0;
+    const springCount = plan.springs ? this.world!.springCount : 0;
     // From below, the ground would hide everything above it.
     const groundY = this.world && this.world.groundY !== null && camera.eye[1] > this.world.groundY ? this.world.groundY : null;
     writeFrame(this.frame, input, {
@@ -193,23 +225,24 @@ export class Renderer {
     });
     device.queue.writeBuffer(this.frameBuffer, 0, this.frame.f);
     traced?.prepare({
-      world: this.world!, insts: instances.insts!, skin: surfaces.skin, targets: targets.visibility, samples: targets.samples,
-      camera, sun, ground: groundY !== null, shadows: view.shadows, ambientOcclusion: view.ambientOcclusion, still: input.still ?? false,
+      world: this.world!, insts: instances.insts!, skin: plan.surfaces ? surfaces.skin : null, targets: targets.visibility, samples: targets.samples,
+      camera, sun, ground: groundY !== null, shadows, ambientOcclusion, still: input.still ?? false,
     });
-    this.keepShadows(view.shadows && !traced ? shadowRes : 0);
+    this.keepShadows(shadows && !traced ? shadowRes : 0);
 
     const enc = device.createCommandEncoder({ label: 'frame' });
     overlay.prepare(enc, input);
     instances.encodeCulling(enc, visualCount, springCount, this.timer?.begin());
-    surfaces.encodeSkin(enc);
+    this.withSurfaces = plan.surfaces;
+    if (plan.surfaces) surfaces.encodeSkin(enc);
     traced?.encodeScene(enc);
     const scene = this.stages.scene[targets.samples];
     this.encodeDepth(enc, targets, traced ? traced.prepass[targets.samples] : scene.depth, groundY !== null, traced?.keys);
     this.encodeShadows(enc);
-    visibility.encode(enc, traced ?? source, targets.samples, { shadows: view.shadows, ambientOcclusion: view.ambientOcclusion });
+    visibility.encode(enc, traced ?? source, targets.samples, { shadows, ambientOcclusion });
     this.encodeLit(enc, targets, scene, groundY !== null);
-    if (input.highlight >= 0 && targets.mask) this.encodeMask(enc, targets.mask, scene);
-    if (view.bloom) post.encodeBloom(enc);
+    if (input.highlight >= 0 && targets.mask && this.has(Object.values(scene.mask))) this.encodeMask(enc, targets.mask, scene);
+    if (bloom) post.encodeBloom(enc);
 
     const final = enc.beginRenderPass({
       label: 'present', timestampWrites: this.timer?.end(),
@@ -222,12 +255,13 @@ export class Renderer {
     device.queue.submit([enc.finish()]);
     this.timer?.collect();
     traced?.collect();
+    return true;
   }
 
   /** PNG of the latest frame. A WebGPU canvas can only be read in the task that drew it, so the frame is drawn again. */
   capture(): Promise<Blob> {
     if (!this.last) return Promise.reject(new Error('Nothing has been rendered yet.'));
-    this.render(this.last);
+    if (!this.render(this.last)) return Promise.reject(new Error('Nothing can be drawn yet.'));
     return new Promise((resolve, reject) => {
       this.canvas.toBlob((blob) => { if (blob) resolve(blob); else reject(new Error('The browser could not encode the image.')); }, 'image/png');
     });
@@ -245,6 +279,44 @@ export class Renderer {
     this.frameBuffer.destroy();
     this.palette.destroy();
     this.context.unconfigure();
+  }
+
+  /** Every frame. */
+  private basics(samples: 1 | 4): Pending[] {
+    const { instances, visibility, post, scene } = this.stages, { depth, lit } = scene[samples];
+    return [...instances.needs(), depth.box, depth.mesh, depth.ground, ...visibility.needs(samples), lit.backdrop, lit.ground, lit.box, lit.mesh, ...post.needs()];
+  }
+
+  private shadowNeeds(): Pending[] { return [this.stages.shadow.box, this.stages.shadow.mesh, ...this.stages.source.shadowNeeds()]; }
+
+  private occlusionNeeds(): Pending[] { return [...this.stages.source.occlusionNeeds(), ...this.stages.visibility.occlusionNeeds()]; }
+
+  private surfaceNeeds(samples: 1 | 4): Pending[] {
+    const { surfaces, scene, shadow } = this.stages;
+    return [...surfaces.needs(), scene[samples].depth.surface, scene[samples].lit.surface, shadow.surface];
+  }
+
+  /** Whether these can be used in this frame. If not, they are compiled next, and the frame counts as incomplete. */
+  private has(list: readonly Pending[]): boolean {
+    if (areCompiled(list)) return true;
+    this.incomplete = true;
+    void compileNow(list).catch(() => {});
+    return false;
+  }
+
+  private plan({ view, ...input }: FrameInput, traced: boolean): Plan | null {
+    this.incomplete = false;
+    const wanted = view.antialias ? 4 : 1, other = view.antialias ? 1 : 4;
+    const samples = this.has(this.basics(wanted)) ? wanted : areCompiled(this.basics(other)) ? other : null;
+    if (samples === null) return null;
+    this.has(this.stages.overlay.needs({ view, ...input }));
+    const contents = contentsOf(this.world);
+    return {
+      samples, bloom: view.bloom && this.has(this.stages.post.bloomNeeds()),
+      // Rays need nothing of the raster path, which is asked for once they are gone.
+      shadows: view.shadows && (traced || this.has(this.shadowNeeds())), ambientOcclusion: view.ambientOcclusion && (traced || this.has(this.occlusionNeeds())),
+      springs: contents.springs && this.has(this.stages.instances.springNeeds()), surfaces: contents.surfaces && this.has(this.surfaceNeeds(samples)),
+    };
   }
 
   /** Bind groups follow the world's generation. Buffers are compared too, so a world may also just swap two of them. */
@@ -403,10 +475,10 @@ export class Renderer {
   private drawScene(pass: GPURenderPassEncoder, view: number, pipelines: PassPipelines): void {
     const { instances, surfaces, visibility } = this.stages;
     instances.draw(pass, view, pipelines);
-    surfaces.draw(pass, view, pipelines.surface, instances.slots, visibility.sample);
+    if (this.withSurfaces) surfaces.draw(pass, view, pipelines.surface, instances.slots, visibility.sample);
   }
 
-  private drawFlat(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, vertices: number): void {
+  private drawFlat(pass: GPURenderPassEncoder, { pipeline }: Drawing, vertices: number): void {
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.frameGroup);
     pass.setBindGroup(1, this.stages.instances.slots, [0]);

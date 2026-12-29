@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from 'vitest';
+import { compiled } from '../../src/gpu/compile.ts';
 import type { Capacities, WorldBuffers } from '../../src/gpu/buffers.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import { BF, BODY, BODY_WORDS, CNT, COLLIDER, COLLIDER_WORDS, IA, NONE, PARAMS } from '../../src/gpu/layout.ts';
@@ -41,7 +42,8 @@ async function collect(buffers: WorldBuffers, broadphase: Broadphase): Promise<R
 async function run(maker: SceneMaker, caps: Partial<Capacities> = {}, edit?: (b: WorldBuffers) => void): Promise<Result> {
   const buffers = makeBuffers(device, maker.scene(), caps);
   edit?.(buffers);
-  const broadphase = await Broadphase.create(device, buffers);
+  const broadphase = Broadphase.create(device, buffers);
+  await compiled(device);
   submit(device, (pass) => broadphase.encode(pass));
   return collect(buffers, broadphase);
 }

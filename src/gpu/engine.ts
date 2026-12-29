@@ -1,6 +1,8 @@
 import type { SceneDesc, SolverParams } from '../scene/types.ts';
 import type { GpuPhase, RenderSurface } from '../sim/types.ts';
 import { WorldBuffers, type Capacities } from './buffers.ts';
+import { areCompiled, compileNow } from './compile.ts';
+import type { Kernel } from './kernel.ts';
 import { PARAMS } from './layout.ts';
 import type { ManifoldSlot } from './passes/adjacency.ts';
 import { Broadphase } from './passes/broadphase.ts';
@@ -15,7 +17,10 @@ import { Solver } from './passes/solver.ts';
 import { StatsPass } from './passes/stats.ts';
 import { SurfacePicker } from './passes/surface-pick.ts';
 
-/** One set of simulation buffers with every pass bound to it. Replaced as a whole when a buffer has to grow. */
+/**
+ * One set of simulation buffers with every pass bound to it. Replaced as a whole when a buffer has to grow. It exists at once, so that its bodies
+ * can be drawn; its kernels are compiled in the background, and everything here asks first whether those it needs are there.
+ */
 export class Engine {
   /** The manifold buffer the latest substep wrote. */
   slot: ManifoldSlot = 0;
@@ -25,28 +30,34 @@ export class Engine {
   /** Looks for impacts while somebody wants to know about them. */
   impacts: ImpactPass | null = null;
 
-  private constructor(
-    readonly device: GPUDevice,
-    readonly buffers: WorldBuffers,
-    private readonly broadphase: Broadphase,
-    private readonly narrowphase: Narrowphase,
-    readonly solver: Solver,
-    readonly stats: StatsPass,
-    readonly fields: FieldPass,
-    readonly links: LinkEditor,
-    readonly rays: Raycaster,
-    readonly surfacePicker: SurfacePicker,
-  ) {}
+  readonly buffers: WorldBuffers;
+  private readonly broadphase: Broadphase;
+  private readonly narrowphase: Narrowphase;
+  readonly solver: Solver;
+  readonly stats: StatsPass;
+  readonly fields: FieldPass;
+  readonly links: LinkEditor;
+  readonly rays: Raycaster;
+  readonly surfacePicker: SurfacePicker;
 
-  static async create(device: GPUDevice, scene: SceneDesc, caps: Capacities, params: SolverParams, surfaces: readonly RenderSurface[]): Promise<Engine> {
-    const buffers = new WorldBuffers(device, scene, caps, params);
-    const scan = await Scan.create(device);
-    const [broadphase, narrowphase, solver, stats, fields, links, rays, surfacePicker] = await Promise.all([
-      Broadphase.create(device, buffers), Narrowphase.create(device, buffers), Solver.create(device, buffers, scan), StatsPass.create(device, buffers),
-      FieldPass.create(device, buffers), LinkEditor.create(device, buffers), Raycaster.create(device, buffers), SurfacePicker.create(device, buffers, surfaces),
-    ]);
-    return new Engine(device, buffers, broadphase, narrowphase, solver, stats, fields, links, rays, surfacePicker);
+  constructor(readonly device: GPUDevice, scene: SceneDesc, caps: Capacities, params: SolverParams, surfaces: readonly RenderSurface[]) {
+    const buffers = (this.buffers = new WorldBuffers(device, scene, caps, params));
+    // What a tick does not need is compiled in this order: pointing at things is the first thing people do.
+    this.rays = Raycaster.create(device, buffers);
+    this.surfacePicker = SurfacePicker.create(device, buffers, surfaces);
+    this.stats = StatsPass.create(device, buffers);
+    this.fields = FieldPass.create(device, buffers);
+    this.links = LinkEditor.create(device, buffers);
+    this.broadphase = Broadphase.create(device, buffers);
+    this.narrowphase = Narrowphase.create(device, buffers);
+    this.solver = Solver.create(device, buffers, Scan.create(device));
   }
+
+  /** What a tick takes with the links and planes that are there now. */
+  tickNeeds(): Kernel[] { return [...this.broadphase.needs(), ...this.narrowphase.needs(), ...this.solver.needs()]; }
+
+  /** What finding the body under the cursor takes. */
+  pickNeeds(): Kernel[] { return [...this.broadphase.treeNeeds(), ...this.rays.needs(), ...this.surfacePicker.needs()]; }
 
   /** Records one tick of params.substeps substeps. With a timer every phase gets passes of its own, otherwise all share one. */
   encodeTick(enc: GPUCommandEncoder, params: Readonly<SolverParams>, timer: PhaseTimer | null): void {
@@ -90,6 +101,11 @@ export class Engine {
   /** Brings the collision tree up to the present poses, for picking, traced lighting and the overlay. Cheap when it already is. */
   refreshTree(): void {
     if (this.treeCurrent) return;
+    const needs = this.broadphase.treeNeeds();
+    if (!areCompiled(needs)) {
+      void compileNow(needs).catch(() => {});
+      return;
+    }
     const { buffers } = this;
     const count = buffers.paramWords.u[PARAMS.colliderCount]!;
     const enc = this.device.createCommandEncoder({ label: 'tree' });

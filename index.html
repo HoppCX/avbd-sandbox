@@ -23,15 +23,35 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <style>
-      /* The page colour before the stylesheet arrives, so that night readers are not flashed. */
+      /* The page colour before anything else, so that night readers are not flashed. */
       html { background: #f4f1ea; color: #1c1b18; }
-      @media (prefers-color-scheme: dark) { html { background: #10172a; color: #ece7da; } }
+      html[data-theme='night'] { background: #10172a; color: #ece7da; }
       noscript { position: fixed; inset: 0; display: grid; place-items: center; font: 1.25rem/1.4 serif; }
     </style>
+    <script>
+      // By the clock of the visitor's system. src/main.tsx goes by what is set here.
+      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
+    </script>
   </head>
   <body>
     <canvas id="view" tabindex="0" role="application" aria-label="Simulation. Arrow keys fly, Enter uses the current tool in the middle of the view."></canvas>
     <div id="ui"></div>
+    <!-- stills -->
+    <script>
+      // The interface as it will look (src/ui/still.tsx), until the main script takes over its elements. Templates only exist in the finished build.
+      {
+        const small = matchMedia('(max-width: 720px), (max-height: 520px)').matches;
+        const still = document.getElementById(small ? 'still-small' : innerWidth >= 1500 ? 'still-roomy' : 'still-wide');
+        if (still && navigator.gpu) {
+          // The caption is that of the opening scene.
+          if (/[#&]scene=/.test(location.hash)) still.content.querySelector('.caption').style.visibility = 'hidden';
+          document.getElementById('ui').append(still.content);
+          // It is there from the start. Only what comes later makes an entrance.
+          for (const a of document.getAnimations()) if (a.effect.getComputedTiming().endTime < Infinity) a.finish();
+        }
+        for (const t of document.querySelectorAll('template')) t.remove();
+      }
+    </script>
     <noscript>AVBD Sandbox is a physics simulation and needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

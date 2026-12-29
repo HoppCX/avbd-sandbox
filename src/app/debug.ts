@@ -10,7 +10,7 @@ export interface DebugHandle {
   errors: readonly string[];
   /** Runs this many ticks as fast as the GPU allows, whether playing or paused, then waits for it. */
   advance(ticks: number): Promise<void>;
-  /** Resolves once a scene is up and nothing is loading. */
+  /** Resolves once a scene is up and time may pass. Does not wait for the scene to arrive. */
   ready(): Promise<void>;
 }
 
@@ -32,7 +32,10 @@ export function installDebugHandle(app: App): void {
       app.loop.start();
     },
     async ready() {
-      while (!app.world || app.state.loading.value) await new Promise((r) => setTimeout(r, 30));
+      while (!app.running || app.state.loading.value) {
+        if (app.world) app.finishReveal();
+        await new Promise((r) => setTimeout(r, 30));
+      }
     },
   };
 }

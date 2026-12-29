@@ -1,4 +1,5 @@
 // Runs the solver on its own: scenes without collision detection, contacts supplied by the test.
+import { compiled } from '../../src/gpu/compile.ts';
 import { planCapacities, WorldBuffers } from '../../src/gpu/buffers.ts';
 import { readBuffer } from '../../src/gpu/kernel.ts';
 import {
@@ -91,7 +92,9 @@ export class Rig {
     const caps = { ...planCapacities(scene, device.limits.maxStorageBufferBindingSize), manifolds: 2048 };
     const buffers = new WorldBuffers(device, scene, caps, params);
     buffers.paramWords.u[PARAMS.colliderCount] = 2048; // the solver expects no more contacts than the colliders can have
-    return new Rig(device, buffers, await Solver.create(device, buffers, await Scan.create(device)), params);
+    const solver = Solver.create(device, buffers, Scan.create(device));
+    await compiled(device);
+    return new Rig(device, buffers, solver, params);
   }
 
   setParams(patch: Partial<SolverParams>): void {

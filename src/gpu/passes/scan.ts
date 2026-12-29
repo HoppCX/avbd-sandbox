@@ -1,4 +1,4 @@
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { wgsl } from '../shader.ts';
 
 /** Elements handled by one workgroup. Two levels cover a million elements, three cover a billion. */
@@ -18,12 +18,10 @@ export interface ScanTarget {
 }
 
 interface Kernels {
-  reduce: GPUComputePipeline;
-  down: GPUComputePipeline;
-  args: GPUComputePipeline;
+  reduce: Kernel;
+  down: Kernel;
   reduceLayout: GPUBindGroupLayout;
   downLayout: GPUBindGroupLayout;
-  argsLayout: GPUBindGroupLayout;
 }
 
 /**
@@ -33,24 +31,25 @@ interface Kernels {
  *
  * Reduce, scan, propagate with 1024 elements per workgroup: 1 dispatch up to 1024 elements, 3 up to about a million, 5 beyond.
  *
- *     const scan = await Scan.create(device);
+ *     const scan = Scan.create(device);
+ *     await compileNow(scan.needs());
  *     const job = scan.job({ buffer, offset, capacity: n + 1 });   // once
  *     job.encode(pass, n + 1);                                      // every step
  */
 export class Scan {
   private constructor(private readonly device: GPUDevice, private readonly kernels: Kernels) {}
 
-  static async create(device: GPUDevice): Promise<Scan> {
+  static create(device: GPUDevice): Scan {
     const reduceLayout = computeLayout(device, 'scan.reduce', ['uniform', 'read', 'rw']);
     const downLayout = computeLayout(device, 'scan.down', ['uniform', 'rw', 'read']);
-    const argsLayout = computeLayout(device, 'scan.args', ['uniform', 'read', 'rw', 'rw']);
-    const [reduce, down, args] = await Promise.all([
-      createKernel(device, { label: 'scan.reduce', code: wgsl('scan_reduce'), layouts: [reduceLayout] }),
-      createKernel(device, { label: 'scan.down', code: wgsl('scan_down'), layouts: [downLayout] }),
-      createKernel(device, { label: 'scan.args', code: wgsl('scan_args'), layouts: [argsLayout] }),
-    ]);
-    return new Scan(device, { reduce, down, args, reduceLayout, downLayout, argsLayout });
+    return new Scan(device, {
+      reduce: kernel(device, { label: 'scan.reduce', code: wgsl('scan_reduce'), layouts: [reduceLayout] }),
+      down: kernel(device, { label: 'scan.down', code: wgsl('scan_down'), layouts: [downLayout] }),
+      reduceLayout, downLayout,
+    });
   }
+
+  needs(): Kernel[] { return [this.kernels.reduce, this.kernels.down]; }
 
   /** Allocates the scratch space for one range. Keep the job and encode it as often as needed. */
   job(target: ScanTarget): ScanJob {
@@ -67,7 +66,7 @@ export class ScanJob {
   private readonly zero: GPUBuffer;
   private readonly reduceGroups: GPUBindGroup[] = [];
   private readonly downGroups: GPUBindGroup[] = [];
-  private readonly indirect: { args: GPUBuffer; config: GPUBuffer; group: GPUBindGroup } | null = null;
+  private readonly indirect: { kernel: Kernel; args: GPUBuffer; config: GPUBuffer; group: GPUBindGroup } | null = null;
   private readonly capacity: number;
   private readonly levels: number;
   private uploadedCount = -1;
@@ -95,7 +94,11 @@ export class ScanJob {
       const args = device.createBuffer({ label: 'scan.args', size: 16 * this.levels, usage: S | GPUBufferUsage.INDIRECT });
       const config = device.createBuffer({ label: 'scan.config', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       device.queue.writeBuffer(config, 0, new Uint32Array([target.offset ?? 0, this.capacity, target.countFrom.word, this.levels]));
-      this.indirect = { args, config, group: bind(device, kernels.argsLayout, [config, target.countFrom.buffer, this.ranges, args], 'scan.args') };
+      const layout = computeLayout(device, 'scan.args', ['uniform', 'read', 'rw', 'rw']);
+      this.indirect = {
+        kernel: kernel(device, { label: 'scan.args', code: wgsl('scan_args'), layouts: [layout] }), args, config,
+        group: bind(device, layout, [config, target.countFrom.buffer, this.ranges, args], 'scan.args'),
+      };
     }
   }
 
@@ -107,7 +110,7 @@ export class ScanJob {
    */
   encode(pass: GPUComputePassEncoder, count = this.capacity): void {
     if (this.indirect) {
-      pass.setPipeline(this.kernels.args);
+      pass.setPipeline(this.indirect.kernel.pipeline);
       pass.setBindGroup(0, this.indirect.group);
       pass.dispatchWorkgroups(1);
       this.sweep(pass, this.levels);
@@ -134,12 +137,12 @@ export class ScanJob {
       if (sizes) pass.dispatchWorkgroups(Math.ceil(sizes[level]! / BLOCK));
       else pass.dispatchWorkgroupsIndirect(this.indirect!.args, 16 * level);
     };
-    pass.setPipeline(this.kernels.reduce);
+    pass.setPipeline(this.kernels.reduce.pipeline);
     for (let level = 0; level < levels - 1; level++) {
       pass.setBindGroup(0, this.reduceGroups[level]!);
       dispatch(level);
     }
-    pass.setPipeline(this.kernels.down);
+    pass.setPipeline(this.kernels.down.pipeline);
     for (let level = levels - 1; level >= 0; level--) {
       pass.setBindGroup(0, this.downGroups[level]!);
       dispatch(level);

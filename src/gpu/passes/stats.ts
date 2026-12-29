@@ -1,6 +1,7 @@
 import type { Vec3 } from '../../scene/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { areCompiled } from '../compile.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { CNT, IA, PARAMS, POSE_WORDS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import type { ManifoldSlot } from './adjacency.ts';
@@ -39,19 +40,19 @@ export class StatsPass {
   private constructor(
     private readonly device: GPUDevice,
     private readonly buffers: WorldBuffers,
-    private readonly kernels: Record<'ofBodies' | 'ofManifolds' | 'ofJoints' | 'ofSprings' | 'merge', GPUComputePipeline>,
+    private readonly kernels: Record<'ofBodies' | 'ofManifolds' | 'ofJoints' | 'ofSprings' | 'merge', Kernel>,
     private readonly groups: readonly [GPUBindGroup, GPUBindGroup],
     private readonly records: GPUBuffer,
     private readonly regions: GPUBuffer,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<StatsPass> {
+  static create(device: GPUDevice, buffers: WorldBuffers): StatsPass {
     const layout = computeLayout(device, 'stats', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']);
-    const kernel = (entryPoint: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `stats.${entryPoint}`, code: wgsl('stats'), entryPoint, layouts: [layout] });
-    const [ofBodies, ofManifolds, ofJoints, ofSprings, merge] = await Promise.all([
-      kernel('ofBodies'), kernel('ofManifolds'), kernel('ofJoints'), kernel('ofSprings'), kernel('merge'),
-    ]);
+    const make = (entryPoint: string): Kernel =>
+      kernel(device, { label: `stats.${entryPoint}`, code: wgsl('stats'), entryPoint, layouts: [layout] });
+    const kernels = {
+      ofBodies: make('ofBodies'), ofManifolds: make('ofManifolds'), ofJoints: make('ofJoints'), ofSprings: make('ofSprings'), merge: make('merge'),
+    };
     const { caps } = buffers;
     const starts: number[] = [];
     let next = 1; // records[0] is the result
@@ -66,26 +67,29 @@ export class StatsPass {
     const group = (slot: ManifoldSlot): GPUBindGroup => bind(device, layout, [
       b.params, regions, b.bodies, b.poses, b.velocities, b.manifolds[slot], b.joints, b.springs, b.counters, records,
     ], 'stats');
-    return new StatsPass(device, buffers, { ofBodies, ofManifolds, ofJoints, ofSprings, merge }, [group(0), group(1)], records, regions);
+    return new StatsPass(device, buffers, kernels, [group(0), group(1)], records, regions);
   }
 
-  /** Records a measurement of the substep whose contacts are in `slot`, unless every staging buffer is still in flight. */
+  needs(): Kernel[] { return Object.values(this.kernels); }
+
+  /** Records a measurement of the substep whose contacts are in `slot`, unless the kernels or every staging buffer are still on their way. */
   encode(enc: GPUCommandEncoder, slot: ManifoldSlot, tick: number, bodies: readonly number[] = []): void {
+    if (!areCompiled(this.needs())) return;
     const buffer = this.free.pop() ?? (this.staging.length < RING ? this.addStaging() : undefined);
     if (!buffer) return;
     const u = this.buffers.paramWords.u;
     const pass = enc.beginComputePass({ label: 'stats' });
     pass.setBindGroup(0, this.groups[slot]);
-    pass.setPipeline(this.kernels.ofManifolds);
+    pass.setPipeline(this.kernels.ofManifolds.pipeline);
     dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
-    for (const [kernel, items] of [
+    for (const [count, items] of [
       [this.kernels.ofBodies, u[PARAMS.bodyCount]!], [this.kernels.ofJoints, u[PARAMS.jointCount]!], [this.kernels.ofSprings, u[PARAMS.springCount]!],
     ] as const) {
       if (items === 0) continue;
-      pass.setPipeline(kernel);
+      pass.setPipeline(count.pipeline);
       pass.dispatchWorkgroups(Math.ceil(items / 64));
     }
-    pass.setPipeline(this.kernels.merge);
+    pass.setPipeline(this.kernels.merge.pipeline);
     pass.dispatchWorkgroups(1);
     pass.end();
     enc.copyBufferToBuffer(this.records, 0, buffer, 0, RECORD_BYTES);

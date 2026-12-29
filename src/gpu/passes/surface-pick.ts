@@ -1,7 +1,7 @@
 import type { Vec3 } from '../../scene/types.ts';
 import type { PickHit, RenderSurface } from '../../sim/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { wgsl } from '../shader.ts';
 
 const BEST_BYTES = 48;
@@ -19,7 +19,7 @@ export class SurfacePicker {
 
   private constructor(
     private readonly device: GPUDevice, private readonly buffers: WorldBuffers, surfaces: readonly RenderSurface[],
-    private readonly layout: GPUBindGroupLayout, private readonly nearest: GPUComputePipeline, private readonly winner: GPUComputePipeline,
+    private readonly layout: GPUBindGroupLayout, private readonly nearest: Kernel, private readonly winner: Kernel,
   ) {
     this.none = this.make('surface.none', 16, GPUBufferUsage.STORAGE);
     this.sheets = surfaces.filter((s) => s.triangleCount > 0).map((surface) => {
@@ -29,15 +29,16 @@ export class SurfacePicker {
     });
   }
 
-  static async create(device: GPUDevice, buffers: WorldBuffers, surfaces: readonly RenderSurface[]): Promise<SurfacePicker> {
+  static create(device: GPUDevice, buffers: WorldBuffers, surfaces: readonly RenderSurface[]): SurfacePicker {
     const layout = computeLayout(device, 'surface.pick', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'rw']);
-    const kernel = (entryPoint: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `surface.${entryPoint}`, code: wgsl('surface_pick'), entryPoint, layouts: [layout] });
-    const [nearest, winner] = await Promise.all([kernel('nearest'), kernel('winner')]);
-    return new SurfacePicker(device, buffers, surfaces, layout, nearest, winner);
+    const make = (entryPoint: string): Kernel =>
+      kernel(device, { label: `surface.${entryPoint}`, code: wgsl('surface_pick'), entryPoint, layouts: [layout] });
+    return new SurfacePicker(device, buffers, surfaces, layout, make('nearest'), make('winner'));
   }
 
-  /** `direction` must be a unit vector. Resolves to null on a miss, and also when too many queries are in flight. */
+  needs(): Kernel[] { return this.sheets.length > 0 ? [this.nearest, this.winner] : []; }
+
+  /** Only once needs() are compiled. `direction` must be a unit vector. Resolves to null on a miss, and also when too many queries are in flight. */
   async cast(origin: Vec3, direction: Vec3, maxDistance: number): Promise<PickHit | null> {
     if (this.sheets.length === 0) return null;
     const slot = this.free.pop() ?? (this.slots.length < RING ? this.addSlot() : undefined);
@@ -47,7 +48,7 @@ export class SurfacePicker {
     queue.writeBuffer(slot.best, 0, new Uint32Array([0xffffffff, 0]));
     const enc = this.device.createCommandEncoder({ label: 'surface.pick' });
     const pass = enc.beginComputePass({ label: 'surface.pick' });
-    for (const pipeline of [this.nearest, this.winner]) {
+    for (const { pipeline } of [this.nearest, this.winner]) {
       pass.setPipeline(pipeline);
       this.sheets.forEach(({ surface }, i) => {
         pass.setBindGroup(0, slot.groups[i]!);

@@ -176,6 +176,8 @@ export interface IconButtonProps {
   /** Shown in the tooltip. */
   shortcut?: string;
   onClick(): void;
+  /** The pointer is on it, and a click may follow. */
+  onHover?(): void;
   pressed?: boolean;
   expanded?: boolean;
   disabled?: boolean;
@@ -185,11 +187,11 @@ export interface IconButtonProps {
   children?: ComponentChildren;
 }
 
-export function IconButton({ icon, label, shortcut, onClick, pressed, expanded, disabled, tip = 'above', class: extra = '', children }: IconButtonProps): JSX.Element {
+export function IconButton({ icon, label, shortcut, onClick, onHover, pressed, expanded, disabled, tip = 'above', class: extra = '', children }: IconButtonProps): JSX.Element {
   return (
     <button
       type="button" class={`icon-button tip-${tip} ${extra}`} aria-label={label} aria-pressed={pressed} aria-expanded={expanded}
-      aria-keyshortcuts={shortcut} disabled={disabled} onClick={onClick}
+      aria-keyshortcuts={shortcut} disabled={disabled} onClick={onClick} onPointerEnter={onHover}
     >
       <Icon name={icon} />
       {children}

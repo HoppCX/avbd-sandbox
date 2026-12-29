@@ -12,6 +12,7 @@
 // view, up to a fixed budget (trace_queue.wgsl). When everything has come to rest the averages grow to 250 rays, the filters switch
 // themselves off, and the queue stays empty.
 
+import './trace-modules.ts';
 import { createKernel } from '../gpu/kernel.ts';
 import type { RenderWorld } from '../sim/types.ts';
 import { allocate, B, COMPUTE, group, groupLayout } from './gpu.ts';

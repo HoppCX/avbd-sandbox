@@ -5,9 +5,10 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { matterCode, matterOf, mattersOf, type BodyMatter } from '../sim/matter.ts';
 import type { FieldEvent, GpuPhase, Impact, ImpactSide, PickHit, RenderSurface, RenderWorld, SimStats, SimWorld } from '../sim/types.ts';
 import { growCapacities, nextPow4, planCapacities, type Capacities } from './buffers.ts';
+import { areCompiled, compileNow } from './compile.ts';
 import type { GpuContext } from './device.ts';
 import { Engine } from './engine.ts';
-import { readBuffer } from './kernel.ts';
+import { readBuffer, type Kernel } from './kernel.ts';
 import { LinkMasses } from './link-masses.ts';
 import {
   ADJ, BF, BODY, BODY_WORDS, CNT, COLLIDER_WORDS, JOINT, JOINT_WORDS, NONE, PARAMS, POSE_WORDS, SPRING_WORDS, VELOCITY_WORDS, Words,
@@ -51,6 +52,10 @@ interface SpawnPool {
   order: number[];
   free: number[];
 }
+
+/** Kernels that take several times as long to compile as the others. If one of them came last, all would wait for it alone. */
+const LONG = ['narrowphase.round', 'narrowphase.box', 'primal', 'dual.dualJoints', 'dual.contacts', 'sort.small'];
+const longestFirst = (list: readonly Kernel[]): Kernel[] => [...list.filter((k) => LONG.includes(k.label)), ...list.filter((k) => !LONG.includes(k.label))];
 
 /** AVBD on the GPU. State lives in GPU buffers; the CPU keeps descriptions (masses, links) but never positions. */
 export class GpuWorld implements SimWorld {
@@ -107,20 +112,38 @@ export class GpuWorld implements SimWorld {
   private growing = false;
   private full = false;
   private destroyed = false;
+  /** Changes to links that wait for their kernels, in the order they were asked for. */
+  private readonly edits: { needs: readonly Kernel[]; act: () => void }[] = [];
+  /** Kernels that the first tick needs. */
+  private readonly opening: readonly Kernel[];
+  readonly ready: Promise<void>;
 
-  /** `planned` overrides the estimated buffer sizes; buffers that turn out too small grow while running. */
-  static async create(gpu: GpuContext, scene: SceneDesc, params: Partial<SolverParams> = {}, planned: Partial<Capacities> = {}): Promise<GpuWorld> {
+  /** A world that can be drawn, looked at and edited, but only starts to move when `ready` resolves: its solver is still being compiled. */
+  static async open(gpu: GpuContext, scene: SceneDesc, params: Partial<SolverParams> = {}, planned: Partial<Capacities> = {}): Promise<GpuWorld> {
     const { device } = gpu;
     const all: SolverParams = { ...DEFAULT_PARAMS, ...scene.params, ...params };
     const extended: SceneDesc = { ...scene, bodies: [...scene.bodies, WORLD_BODY] };
     const surfaces = scene.surfaces.map((s) => uploadSurface(device, s));
     const caps: Capacities = { ...planCapacities(extended, bindingLimit(device)), ...planned };
-    const engine = await allocate(device, () => Engine.create(device, extended, caps, all, surfaces));
+    const engine = await allocate(device, () => {
+      const made = new Engine(device, extended, caps, all, surfaces);
+      // Before something from the background gets the free lane while the device is asked whether the memory sufficed.
+      void compileNow(longestFirst(made.tickNeeds())).catch(() => {});
+      return made;
+    });
     if (!engine) {
       surfaces.forEach(destroySurface);
       throw new Error('The graphics device does not have enough memory for this scene.');
     }
     return new GpuWorld(gpu, scene, extended, all, engine, surfaces);
+  }
+
+  /** A world that is ready. `planned` overrides the estimated buffer sizes; buffers that turn out too small grow while running. */
+  static async create(gpu: GpuContext, scene: SceneDesc, params: Partial<SolverParams> = {}, planned: Partial<Capacities> = {}): Promise<GpuWorld> {
+    const world = await GpuWorld.open(gpu, scene, params, planned);
+    // Nobody who waits this long wants to wait again later.
+    await Promise.all([world.ready, compileNow([...world.engine.pickNeeds(), ...world.engine.stats.needs(), ...world.engine.links.needs()])]);
+    return world;
   }
 
   private constructor(gpu: GpuContext, scene: SceneDesc, private readonly extended: SceneDesc, params: SolverParams, private engine: Engine, surfaces: readonly RenderSurface[]) {
@@ -177,11 +200,17 @@ export class GpuWorld implements SimWorld {
       maxJointError: 0, meanJointError: 0, kineticEnergy: 0, brokenJoints: 0, gpu: null,
     };
     this.render = this.renderView(groundHeight(scene));
+    // A scene with a script blows wind from the first tick on.
+    this.opening = [...engine.tickNeeds(), ...(scene.update ? engine.fields.needs() : [])];
+    this.ready = compileNow(this.opening);
+    this.ready.catch(() => {}); // for those who wait for it
   }
 
   get params(): Readonly<SolverParams> { return this.solverParams; }
   get bodyCount(): number { return this.liveBodies; }
   get stats(): SimStats { return this.latest; }
+  /** Share of the kernels for the first tick that are compiled, 0..1. */
+  get progress(): number { return this.opening.reduce((n, kernel) => n + (kernel.compiled ? 1 : 0), 0) / this.opening.length; }
   get capacities(): Readonly<Capacities> { return this.engine.buffers.caps; }
 
   setParams(patch: Partial<SolverParams>): void {
@@ -196,6 +225,12 @@ export class GpuWorld implements SimWorld {
   step(): void {
     if (this.destroyed) return;
     const { device, engine, timer } = this;
+    // The first link of a scene without any, or the thousandth collider, may ask for a kernel that is still being compiled. Time waits for it.
+    const needs = engine.tickNeeds();
+    if (!areCompiled(needs)) {
+      void compileNow(needs).catch(() => {});
+      return;
+    }
     const { buffers } = engine;
     const tick = ++this.tick;
     if (this.paramsDirty) {
@@ -262,7 +297,7 @@ export class GpuWorld implements SimWorld {
     this.watched = m.positions;
     this.setLimit(c[CNT.COLORS]!);
     if (m.brokenJoints > 0) this.torn = true;
-    void this.masses.follow(m.brokenJoints, this.engine.links);
+    if (areCompiled(this.engine.links.needs())) void this.masses.follow(m.brokenJoints, this.engine.links);
     if (this.latest.overflow && !this.growing && !this.full) void this.grow(droppedPairs, droppedManifolds);
   }
 
@@ -297,7 +332,8 @@ export class GpuWorld implements SimWorld {
       return;
     }
     this.growing = true;
-    const engine = await allocate(this.device, () => Engine.create(this.device, this.extended, next, this.solverParams, this.surfaces));
+    const engine = await allocate(this.device, () => new Engine(this.device, this.extended, next, this.solverParams, this.surfaces));
+    if (engine) await compileNow([...engine.tickNeeds(), ...engine.links.needs()]);
     this.growing = false;
     if (!engine) {
       this.full = true;
@@ -329,6 +365,9 @@ export class GpuWorld implements SimWorld {
     const length = Math.hypot(...direction);
     if (this.destroyed || !(length > 0)) return null;
     const unit: Vec3 = [direction[0] / length, direction[1] / length, direction[2] / length];
+    // The engine may be replaced meanwhile, but not its kernels.
+    await compileNow(this.engine.pickNeeds());
+    if (this.destroyed) return null;
     this.flushParams();
     this.engine.refreshTree();
     const [solid, skin] = await Promise.all([this.engine.rays.cast(origin, unit), this.engine.surfacePicker.cast(origin, unit, 1e6)]);
@@ -473,15 +512,16 @@ export class GpuWorld implements SimWorld {
       pool.order.splice(pool.order.indexOf(slot), 1);
       pool.free.push(slot);
     }
-    this.engine.links.reap();
-    this.engine.links.weigh(this.masses.find());
+    this.reap();
     this.eraseTriangles(new Set(bodies));
   }
 
   cut(a: Vec3, b: Vec3, c: Vec3): void {
     this.torn = true;
-    this.flushParams();
-    this.engine.links.cut(a, b, c);
+    this.edit([], ({ links }) => {
+      this.flushParams();
+      links.cut(a, b, c);
+    });
   }
 
   link(a: PickHit, b: PickHit | null, kind: 'ball' | 'weld' | 'rope' | 'spring'): number {
@@ -490,13 +530,12 @@ export class GpuWorld implements SimWorld {
     const descA = this.bodies[bodyA], descB = this.bodies[bodyB];
     if (!descA || !descB || bodyA === bodyB || (!this.isDynamic(bodyA) && !this.isDynamic(bodyB))) return -1;
     if (this.removed.has(bodyA) || this.removed.has(bodyB)) return -1;
-    const { buffers, links } = this.engine;
+    const { buffers: { caps }, solver } = this.engine;
     const { queue } = this.device;
-    const { caps, paramWords: { u } } = buffers;
     const h = this.solverParams.dt / this.solverParams.substeps;
     const take = (free: number[], count: number, capacity: number): number => free.pop() ?? (count < capacity ? count : -1);
 
-    let index: number, masses: Float64Array;
+    let index: number, write: (engine: Engine) => void;
     if (kind === 'ball' || kind === 'weld') {
       index = take(this.freeJoints, this.joints.length, caps.joints);
       if (index < 0) return -1;
@@ -509,11 +548,12 @@ export class GpuWorld implements SimWorld {
       this.joints[index] = joint;
       this.madeJoints.add(index);
       this.masses.made('joints', index);
-      masses = this.masses.find();
       const w = new Words(JOINT_WORDS);
-      packJoint(w, 0, joint, this.bodies, h, masses[index]!);
-      queue.writeBuffer(buffers.joints, index * JOINT_WORDS * 4, w.f);
-      links.attachJoint(index);
+      packJoint(w, 0, joint, this.bodies, h, this.masses.find()[index]!);
+      write = ({ buffers, links }) => {
+        queue.writeBuffer(buffers.joints, index * JOINT_WORDS * 4, w.f);
+        links.attachJoint(index);
+      };
     } else {
       index = take(this.freeSprings, this.springs.length, caps.springs);
       if (index < 0) return -1;
@@ -527,19 +567,24 @@ export class GpuWorld implements SimWorld {
       this.springs[index] = spring;
       this.madeSprings.add(index);
       this.masses.made('springs', index);
-      masses = this.masses.find();
       const w = new Words(SPRING_WORDS);
-      packSpring(w, 0, spring, this.bodies, h, masses[this.joints.length + index]!);
-      queue.writeBuffer(buffers.springs, index * SPRING_WORDS * 4, w.f);
-      links.attachSpring(index);
+      packSpring(w, 0, spring, this.bodies, h, this.masses.find()[this.joints.length + index]!);
+      write = ({ buffers, links }) => {
+        queue.writeBuffer(buffers.springs, index * SPRING_WORDS * 4, w.f);
+        links.attachSpring(index);
+      };
     }
-    u[PARAMS.jointCount] = this.joints.length;
-    u[PARAMS.springCount] = this.springs.length;
-    this.paramsDirty = true;
-    buffers.uploadStaticAdjacency(this.joints, this.springs);
-    this.flushParams();
-    links.settleExclusions();
-    links.weigh(masses);
+    this.edit(solver.linkNeeds(kind === 'ball' || kind === 'weld' ? 'joints' : 'springs'), (engine) => {
+      const { buffers, links } = engine, { u } = buffers.paramWords;
+      write(engine);
+      u[PARAMS.jointCount] = this.joints.length;
+      u[PARAMS.springCount] = this.springs.length;
+      this.paramsDirty = true;
+      buffers.uploadStaticAdjacency(this.joints, this.springs);
+      this.flushParams();
+      links.settleExclusions();
+      links.weigh(this.masses.find());
+    });
     return index;
   }
 
@@ -570,6 +615,27 @@ export class GpuWorld implements SimWorld {
 
   private isDynamic(body: number): boolean { return this.bodies[body]?.motion === 'dynamic' && !this.removed.has(body); }
 
+  /** Changes links on the GPU: at once if the kernels are there, otherwise when they are, and always in the order of the calls. */
+  private edit(more: readonly Kernel[], act: (engine: Engine) => void): void {
+    const needs = [...this.engine.links.needs(), ...more];
+    if (this.edits.length === 0 && areCompiled(needs)) {
+      act(this.engine);
+      return;
+    }
+    this.edits.push({ needs, act: () => act(this.engine) });
+    compileNow(needs).then(() => {
+      while (!this.destroyed && this.edits[0] && areCompiled(this.edits[0].needs)) this.edits.shift()!.act();
+    }, () => {});
+  }
+
+  /** Breaks the links of bodies that are gone and tells the others what they carry now. */
+  private reap(): void {
+    this.edit([], ({ links }) => {
+      links.reap();
+      links.weigh(this.masses.find());
+    });
+  }
+
   private flushParams(): void {
     if (!this.paramsDirty) return;
     this.engine.buffers.uploadParams();
@@ -586,10 +652,7 @@ export class GpuWorld implements SimWorld {
       const body = pool.firstBody + slot;
       const linked = [...this.madeJoints].some((i) => touches(this.joints[i]!, body)) || [...this.madeSprings].some((i) => touches(this.springs[i]!, body));
       this.bury(body);
-      if (linked) {
-        this.engine.links.reap();
-        this.engine.links.weigh(this.masses.find());
-      }
+      if (linked) this.reap();
     }
     pool.order.push(slot);
     return slot;
@@ -702,16 +765,11 @@ function destroySurface(s: RenderSurface): void {
   s.uvs?.destroy();
 }
 
-/**
- * Runs an engine factory. Null when the device is out of memory for the buffers of the scene, which are allocated before the first await. What
- * the passes and the renderer add later is a few percent of that and goes unchecked: a scope left open meanwhile could mix with another one.
- */
-async function allocate(device: GPUDevice, create: () => Promise<Engine>): Promise<Engine | null> {
+/** Runs an engine factory. Null when the device is out of memory for its buffers. What the renderer adds later is a few percent of that and goes unchecked. */
+async function allocate(device: GPUDevice, create: () => Engine): Promise<Engine | null> {
   device.pushErrorScope('out-of-memory');
-  const pending = create();
-  const failure = device.popErrorScope();
-  const engine = await pending;
-  if ((await failure) === null) return engine;
+  const engine = create();
+  if ((await device.popErrorScope()) === null) return engine;
   engine.destroy();
   return null;
 }

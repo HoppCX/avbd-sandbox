@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import type { ManifoldSlot } from './adjacency.ts';
@@ -8,21 +8,17 @@ import type { ManifoldSlot } from './adjacency.ts';
 export class FinishPass {
   private constructor(
     private readonly buffers: WorldBuffers,
-    private readonly velocities: GPUComputePipeline,
-    private readonly info: GPUComputePipeline,
+    private readonly velocities: Kernel,
+    private readonly info: Kernel,
     private readonly velocityGroup: GPUBindGroup,
     private readonly infoGroups: readonly [GPUBindGroup, GPUBindGroup],
     /** vec4f per body, see RenderWorld.bodyInfo. */
     readonly bodyInfo: GPUBuffer,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<FinishPass> {
+  static create(device: GPUDevice, buffers: WorldBuffers): FinishPass {
     const velocityLayout = computeLayout(device, 'finish', ['uniform', 'read', 'read', 'rw']);
     const infoLayout = computeLayout(device, 'finish.info', ['uniform', 'rw', 'read', 'read', 'read', 'read', 'read', 'read', 'read']);
-    const [velocities, info] = await Promise.all([
-      createKernel(device, { label: 'finish', code: wgsl('finish'), layouts: [velocityLayout] }),
-      createKernel(device, { label: 'finish.info', code: wgsl('finish_info'), layouts: [infoLayout] }),
-    ]);
     const bodyInfo = device.createBuffer({
       label: 'bodyInfo', size: buffers.caps.bodies * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
     });
@@ -31,21 +27,25 @@ export class FinishPass {
       buffers.joints, buffers.springs,
     ], 'finish.info');
     return new FinishPass(
-      buffers, velocities, info,
+      buffers,
+      kernel(device, { label: 'finish', code: wgsl('finish'), layouts: [velocityLayout] }),
+      kernel(device, { label: 'finish.info', code: wgsl('finish_info'), layouts: [infoLayout] }),
       bind(device, velocityLayout, [buffers.params, buffers.poses, buffers.bodies, buffers.velocities], 'finish'),
       [infoGroup(0), infoGroup(1)],
       bodyInfo,
     );
   }
 
+  needs(): Kernel[] { return [this.velocities, this.info]; }
+
   encodeVelocities(pass: GPUComputePassEncoder): void {
-    pass.setPipeline(this.velocities);
+    pass.setPipeline(this.velocities.pipeline);
     pass.setBindGroup(0, this.velocityGroup);
     pass.dispatchWorkgroups(this.groupCount());
   }
 
   encodeInfo(pass: GPUComputePassEncoder, slot: ManifoldSlot): void {
-    pass.setPipeline(this.info);
+    pass.setPipeline(this.info.pipeline);
     pass.setBindGroup(0, this.infoGroups[slot]);
     pass.dispatchWorkgroups(this.groupCount());
   }

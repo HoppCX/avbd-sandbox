@@ -1,7 +1,7 @@
 import type { Vec3 } from '../../scene/types.ts';
 import type { PickHit } from '../../sim/types.ts';
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { BF, NONE } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 
@@ -46,17 +46,18 @@ export class Raycaster {
   private constructor(
     private readonly device: GPUDevice,
     private readonly buffers: WorldBuffers,
-    private readonly pipeline: GPUComputePipeline,
+    private readonly kernel: Kernel,
     private readonly layout: GPUBindGroupLayout,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<Raycaster> {
+  static create(device: GPUDevice, buffers: WorldBuffers): Raycaster {
     const layout = computeLayout(device, 'raycast', ['uniform', 'uniform', 'read', 'read', 'read', 'read', 'read', 'read', 'rw']);
-    const pipeline = await createKernel(device, { label: 'raycast', code: wgsl('raycast_query'), layouts: [layout] });
-    return new Raycaster(device, buffers, pipeline, layout);
+    return new Raycaster(device, buffers, kernel(device, { label: 'raycast', code: wgsl('raycast_query'), layouts: [layout] }), layout);
   }
 
-  /** Records and submits its own command buffer. The direction need not be normalised; a zero or non-finite ray hits nothing. */
+  needs(): Kernel[] { return [this.kernel]; }
+
+  /** Records and submits its own command buffer, once needs() are compiled. The direction need not be normalised; a zero or non-finite ray hits nothing. */
   cast(origin: Vec3, direction: Vec3, options: CastOptions = {}): Promise<PickHit | null> {
     const length = Math.hypot(...direction);
     if (this.destroyed || !(length > 0) || !Number.isFinite(length) || !origin.every(Number.isFinite)) return Promise.resolve(null);
@@ -95,7 +96,7 @@ export class Raycaster {
     this.device.queue.writeBuffer(slot.query, 0, request.words);
     const encoder = this.device.createCommandEncoder({ label: 'raycast' });
     const pass = encoder.beginComputePass({ label: 'raycast' });
-    pass.setPipeline(this.pipeline);
+    pass.setPipeline(this.kernel.pipeline);
     pass.setBindGroup(0, slot.group);
     pass.dispatchWorkgroups(1);
     pass.end();

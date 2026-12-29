@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel } from '../kernel.ts';
+import { bind, computeLayout, kernel, type Kernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { dispatchCounted, mostManifolds } from './dispatch.ts';
@@ -12,17 +12,17 @@ export type ManifoldSlot = 0 | 1;
 export class AdjacencyPass {
   private constructor(
     private readonly buffers: WorldBuffers,
-    private readonly kernels: { clear: GPUComputePipeline; count: GPUComputePipeline; fill: GPUComputePipeline },
+    private readonly kernels: Record<'clear' | 'count' | 'fill', Kernel>,
     private readonly groups: readonly [GPUBindGroup, GPUBindGroup],
     private readonly cursor: GPUBuffer,
     private readonly scan: ScanJob,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers, scan: Scan): Promise<AdjacencyPass> {
+  static create(device: GPUDevice, buffers: WorldBuffers, scan: Scan): AdjacencyPass {
     const layout = computeLayout(device, 'adjacency', ['uniform', 'rw', 'rw', 'read', 'read', 'read']);
-    const kernel = (entryPoint: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `adjacency.${entryPoint}`, code: wgsl('adjacency'), entryPoint, layouts: [layout] });
-    const [clear, count, fill] = await Promise.all([kernel('clear'), kernel('count'), kernel('fill')]);
+    const make = (entryPoint: string): Kernel =>
+      kernel(device, { label: `adjacency.${entryPoint}`, code: wgsl('adjacency'), entryPoint, layouts: [layout] });
+    const kernels = { clear: make('clear'), count: make('count'), fill: make('fill') };
     const cursor = device.createBuffer({ label: 'adjacency.cursor', size: Math.max(16, buffers.caps.bodies * 4), usage: GPUBufferUsage.STORAGE });
     const group = (slot: ManifoldSlot): GPUBindGroup => bind(device, layout, [
       buffers.params, buffers.adjacency, cursor, buffers.bodies, buffers.counters, buffers.manifolds[slot],
@@ -30,19 +30,21 @@ export class AdjacencyPass {
     const job = scan.job({
       buffer: buffers.adjacency, offset: buffers.paramWords.u[PARAMS.adjContactOffsets]!, capacity: buffers.caps.bodies + 1,
     });
-    return new AdjacencyPass(buffers, { clear, count, fill }, [group(0), group(1)], cursor, job);
+    return new AdjacencyPass(buffers, kernels, [group(0), group(1)], cursor, job);
   }
+
+  needs(): Kernel[] { return Object.values(this.kernels); }
 
   encode(pass: GPUComputePassEncoder, slot: ManifoldSlot): void {
     const words = this.buffers.paramWords.u[PARAMS.bodyCount]! + 1;
     pass.setBindGroup(0, this.groups[slot]);
-    pass.setPipeline(this.kernels.clear);
+    pass.setPipeline(this.kernels.clear.pipeline);
     pass.dispatchWorkgroups(Math.ceil(words / 256));
-    pass.setPipeline(this.kernels.count);
+    pass.setPipeline(this.kernels.count.pipeline);
     dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
     this.scan.encode(pass, words);
     pass.setBindGroup(0, this.groups[slot]);
-    pass.setPipeline(this.kernels.fill);
+    pass.setPipeline(this.kernels.fill.pipeline);
     dispatchCounted(pass, this.buffers, IA.MANIFOLDS, mostManifolds(this.buffers));
   }
 

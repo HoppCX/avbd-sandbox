@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from 'vitest';
+import { compiled } from '../../src/gpu/compile.ts';
 import { nextPow4, type WorldBuffers } from '../../src/gpu/buffers.ts';
 import { AABB_WORDS, BF, BODY, BODY_WORDS, NONE, PARAMS, POSE_WORDS, VELOCITY_WORDS } from '../../src/gpu/layout.ts';
 import { Broadphase } from '../../src/gpu/passes/broadphase.ts';
@@ -18,7 +19,8 @@ failOnDeviceErrors();
 async function build(maker: SceneMaker, edit?: (b: WorldBuffers) => void): Promise<{ tree: Tree; buffers: WorldBuffers; broadphase: Broadphase }> {
   const buffers = makeBuffers(device, maker.scene());
   edit?.(buffers);
-  const broadphase = await Broadphase.create(device, buffers);
+  const broadphase = Broadphase.create(device, buffers);
+  await compiled(device);
   submit(device, (pass) => broadphase.encodeTree(pass));
   return { tree: await readTree(device, buffers), buffers, broadphase };
 }

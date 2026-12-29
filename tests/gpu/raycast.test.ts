@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from 'vitest';
+import { compiled } from '../../src/gpu/compile.ts';
 import { bind, computeLayout, createKernel, readBuffer } from '../../src/gpu/kernel.ts';
 import { BF, BODY, NONE, PLANE_BIT } from '../../src/gpu/layout.ts';
 import type { WorldBuffers } from '../../src/gpu/buffers.ts';
@@ -16,7 +17,8 @@ failOnDeviceErrors();
 async function world(maker: SceneMaker, edit?: (b: WorldBuffers) => void): Promise<{ buffers: WorldBuffers; broadphase: Broadphase; caster: Raycaster }> {
   const buffers = makeBuffers(device, maker.scene());
   edit?.(buffers);
-  const [broadphase, caster] = await Promise.all([Broadphase.create(device, buffers), Raycaster.create(device, buffers)]);
+  const broadphase = Broadphase.create(device, buffers), caster = Raycaster.create(device, buffers);
+  await compiled(device);
   submit(device, (pass) => broadphase.encodeTree(pass));
   return { buffers, broadphase, caster };
 }

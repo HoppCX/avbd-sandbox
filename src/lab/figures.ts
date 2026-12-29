@@ -7,6 +7,7 @@ import { SceneBuilder } from '../scene/builder.ts';
 import { floor } from '../scene/scenes/common.ts';
 import type { Quat, SolverParams, Vec3 } from '../scene/types.ts';
 import { row } from './framing.ts';
+import { plate } from './plates.ts';
 import type { FigureDef, VariantDef, VariantLook, VariantScene } from './types.ts';
 
 const RED = '#dd4a2b';
@@ -62,11 +63,7 @@ function springTriple(look: VariantLook): VariantScene {
 }
 
 const figure2: FigureDef = {
-  id: 'lab-fig2',
-  figure: 'Fig. 2',
-  title: 'Two springs, one stiff, one soft',
-  caption: 'Three blocks on two springs whose stiffnesses differ 10,000 times. The soft upper one should hardly stretch, and with five iterations of AVBD it does not. VBD needs thirty substeps to come close.',
-  hint: 'VBD walks the blocks toward equilibrium one at a time, and the stiff spring between them holds each back. The numbers are the longest stretch so far.',
+  ...plate('lab-fig2'),
   build: springTriple,
   variants: inRow(2.2, [
     { label: 'VBD, 5 iterations', short: 'VBD 5', method: 'vbd', params: { iterations: 5 }, color: BLUE },
@@ -127,11 +124,7 @@ const bridges = (variants: readonly (Omit<VariantDef, 'offset' | 'bounds'> & { r
   variants.map(({ room, ...v }, i) => ({ ...v, offset: [0, -i * FIG4.spacing, 0], bounds: { min: [-9.7, -room, -0.35], max: [9.7, 0.25, 0.35] } }));
 
 const figure4: FigureDef = {
-  id: 'lab-fig4',
-  figure: 'Fig. 4',
-  title: 'A bridge of stiff and soft springs',
-  caption: 'Eight blocks strung between two fixed ones, on springs alternating 10,000:1. The bridge should hang almost level: with AVBD it does after 5 iterations, with VBD not after 100.',
-  hint: 'The reference is AVBD with 300 iterations per step, which agrees with 10,000 of VBD. The numbers are the deepest sag so far.',
+  ...plate('lab-fig4'),
   build: springBridge,
   variants: bridges([
     { label: 'Reference', short: 'Reference', method: 'avbd', params: { iterations: 300 }, color: VIOLET, ours: false, room: 1 },
@@ -190,11 +183,7 @@ const SWING_PIVOT = 200;
 const swinging = (look: VariantLook): VariantScene => pendulumScene(look, Math.PI / 4, SWING_PIVOT);
 
 const figure7: FigureDef = {
-  id: 'lab-fig7',
-  figure: 'Fig. 7',
-  title: 'A heavy pendulum, seven ways',
-  caption: 'Fifty light links hold a ball 50,000 times heavier than one of them. Only AVBD, on the left, keeps the length of the chain. Pull a ball, and all seven are pulled.',
-  hint: 'XPBD starts every substep without tension, so its chain gives way like rubber. Sequential impulse remembers the tension but builds it up too slowly. VBD\'s joints are springs, here of 20 MN/m: stiffer ones stretch less, until the ball can no longer swing.',
+  ...plate('lab-fig7'),
   params: { vbdStiffness: PENDULUM.vbdStiffness },
   build: hanging,
   variants: inRow(27, [
@@ -215,11 +204,7 @@ const figure7: FigureDef = {
 };
 
 const figure8: FigureDef = {
-  id: 'lab-fig8',
-  figure: 'Fig. 8',
-  title: 'Constraint error of a swinging pendulum',
-  caption: 'The same pendulum let go at 45 degrees. On average its joints come apart by a millimetre with AVBD, by twenty centimetres with VBD and by two metres with XPBD.',
-  hint: 'In the paper the errors of VBD and XPBD are alike. That depends on the stiffness chosen for VBD, here 20 MN/m, and on the length of the links, here two metres.',
+  ...plate('lab-fig8'),
   params: { vbdStiffness: PENDULUM.vbdStiffness },
   build: swinging,
   // One behind the other, as in the paper, which also shows how they fall out of step. Variants do not touch each other.
@@ -284,10 +269,7 @@ function chainOverBar(look: VariantLook): VariantScene {
 }
 
 const figure9: FigureDef = {
-  id: 'lab-fig9',
-  figure: 'Fig. 9',
-  title: 'Heavy balls on a chain',
-  caption: 'Two balls, each 1,000 times as heavy as a link, hang from a chain over a bar. AVBD and VBD carry them. With sequential impulse and XPBD the chain is pulled through the bar within two seconds.',
+  ...plate('lab-fig9'),
   build: chainOverBar,
   variants: inRow(1.9, [
     { label: 'Seq. impulse, 20 iterations', short: 'SI 20', method: 'si', params: { iterations: 20 }, color: VIOLET },
@@ -325,10 +307,7 @@ function growingStack(look: VariantLook): VariantScene {
 }
 
 const figure10: FigureDef = {
-  id: 'lab-fig10',
-  figure: 'Fig. 10',
-  title: 'A stack that grows upward',
-  caption: 'Each box is 1.7 times the size of the one below, so the smallest carries thousands of times its own weight. Sequential impulse crushes it, and the stack comes down. With AVBD it stands.',
+  ...plate('lab-fig10'),
   build: growingStack,
   variants: inRow(4.6, [
     { label: 'Seq. impulse, 20 iterations', short: 'SI 20', method: 'si', params: { iterations: 20 }, color: VIOLET },
@@ -359,10 +338,7 @@ function slidingRow(look: VariantLook): VariantScene {
 }
 
 const figure11: FigureDef = {
-  id: 'lab-fig11',
-  figure: 'Fig. 11',
-  title: 'Friction, side by side',
-  caption: 'Blocks leave a line at 5 m/s with friction from 0.15 to 0.8. Here the methods agree: both stop each block in the same place.',
+  ...plate('lab-fig11'),
   build: slidingRow,
   variants: inRow(6.6, [
     { label: 'Seq. impulse, 4 iterations', short: 'SI 4', method: 'si', params: { iterations: 4 }, color: VIOLET },
@@ -387,7 +363,6 @@ interface Sweep {
   key: 'alpha' | 'beta' | 'gamma' | 'iterations';
   symbol: string;
   values: readonly number[];
-  caption: string;
   /** Metres above the start. */
   yRange: readonly [number, number];
   /** What has to stay in view, metres above the floor. */
@@ -396,16 +371,12 @@ interface Sweep {
 }
 
 /** The hanging pendulum of Fig. 7 with one parameter at four values. As in the paper, the plot shows how far the ball strays from its start. */
-function sweep({ key, symbol, values, caption, yRange, top = 167, params: extra }: Sweep): FigureDef {
+function sweep({ key, symbol, values, yRange, top = 167, params: extra }: Sweep): FigureDef {
   const colors = [BLUE, GREEN, OCHRE, RED];
   const params: Partial<SolverParams> = { ...PAPER_PARAMS, ...extra };
   delete params[key];
   return {
-    id: `lab-fig15-${key}`,
-    figure: 'Fig. 15',
-    title: `Parameter test: ${symbol}`,
-    caption,
-    hint: 'These four figures count stiffness as the paper does, in one unit for the whole scene. All others give each joint a start that suits its load, which hides most of what is seen here.',
+    ...plate(`lab-fig15-${key}`),
     params,
     stiffnessUnit: PAPER_UNIT,
     build: hanging,
@@ -430,22 +401,12 @@ export const FIGURES: readonly FigureDef[] = [
   figure9,
   figure10,
   figure11,
-  sweep({
-    key: 'beta', symbol: 'β', values: [1, 10, 100, 1000], yRange: [-10, 5],
-    caption: 'How fast the penalty stiffness grows while a joint is open. With β = 1 the ball drops by eight metres before the chain, 100 m long, takes its weight. With 100 it drops by one.',
-  }),
+  sweep({ key: 'beta', symbol: 'β', values: [1, 10, 100, 1000], yRange: [-10, 5] }),
   sweep({
     key: 'alpha', symbol: 'α', values: [0, 0.75, 0.95, 1], yRange: [-60, 140], top: 195,
     // With α = 0 the errors, and with them the stiffness, grow without end. Without this bound the ball would jump to and fro from one tick to the next.
     params: { kMax: 5e6 },
-    caption: 'How much of the old error each step leaves alone. At 0 all of it is corrected at once, which makes the ball leap up and down. At 1 none is, so the errors add up and the ball slowly sinks.',
   }),
-  sweep({
-    key: 'gamma', symbol: 'γ', values: [0, 0.25, 0.75, 0.99], yRange: [-50, 5],
-    caption: 'How much tension and stiffness each step inherits from the last. At 0 it starts from nothing every time, and the ball sinks to the floor.',
-  }),
-  sweep({
-    key: 'iterations', symbol: 'iterations', values: [2, 5, 10, 20], yRange: [-25, 15],
-    caption: 'Solver iterations per step. With 2 the ball drops by more than twenty metres and bobs up and down on the chain, with 20 it gives way by less than three.',
-  }),
+  sweep({ key: 'gamma', symbol: 'γ', values: [0, 0.25, 0.75, 0.99], yRange: [-50, 5] }),
+  sweep({ key: 'iterations', symbol: 'iterations', values: [2, 5, 10, 20], yRange: [-25, 15] }),
 ];

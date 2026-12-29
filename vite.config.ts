@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+import { page } from './tools/build/page.ts';
+import { wgsl } from './tools/build/wgsl.ts';
 
 /** The licences of what the build bundles require that their text travels with it. */
 const notices: Plugin = {
@@ -24,5 +26,5 @@ export default defineConfig({
     rolldownOptions: { input: ['index.html', 'how-it-works.html'] },
   },
   server: { host: '127.0.0.1' },
-  plugins: [notices],
+  plugins: [wgsl, page(), notices],
 });

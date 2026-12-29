@@ -25,19 +25,17 @@
 // labScene(figure) is the catalogue entry of a figure.
 import type { SceneDef } from '../scene/types.ts';
 import { buildFigure } from './merge.ts';
+import { labEntry } from './plates.ts';
 import type { FigureDef } from './types.ts';
 
+export { FIGURES } from './figures.ts';
 export { LabWorld } from './world.ts';
 export type { LabClientOptions } from './client.ts';
 export type { LabController } from './controller.ts';
 export { row } from './framing.ts';
 export type { FigureDef, LabMethod, LabSolver, MetricDef, VariantDef, VariantLook, VariantScene } from './types.ts';
 
-/** The panels a figure should stay clear of. */
-export const LAB_PANELS = '.masthead, .instruments, .inspector, .transport';
+export { LAB_PANELS } from './plates.ts';
 
 /** A figure as an entry of the scene catalogue. Its scene is only a picture of the start: LabWorld is what runs it. */
-export function labScene(figure: FigureDef): SceneDef {
-  const { id, title, caption, hint } = figure;
-  return { id, title, caption, figure: figure.figure, category: 'paper', ...(hint ? { hint } : {}), build: () => buildFigure(figure).scene };
-}
+export const labScene = (figure: FigureDef): SceneDef => labEntry(figure, () => buildFigure(figure).scene);

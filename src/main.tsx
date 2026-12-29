@@ -2,14 +2,19 @@ import { App } from './app/app.ts';
 import { installDebugHandle } from './app/debug.ts';
 import { createState } from './app/state.ts';
 import { mountUi } from './ui/App.tsx';
+import { fetchParts } from './ui/later.tsx';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const root = document.querySelector<HTMLElement>('#ui')!;
 
-const state = createState(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
+// The head of the page has looked at the clock before the first paint.
+const state = createState(document.documentElement.dataset.theme === 'night' ? 'night' : 'day');
 // Beside the scene, not on top of it.
 if (window.innerWidth >= 1500) state.ui.inspector.value = 'solver';
 const app = new App(canvas, state);
-mountUi(root, state, app.actions);
 installDebugHandle(app);
-void app.start();
+// First what the page shows, then who shows it.
+const started = app.start();
+mountUi(root, state, app.actions);
+// What nobody has asked for yet comes when the scene is running.
+void started.then(() => app.world?.ready).then(fetchParts, () => {});

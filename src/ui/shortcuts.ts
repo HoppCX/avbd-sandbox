@@ -1,5 +1,6 @@
 // Every keyboard shortcut, in one table that both the key handler and the help sheet read.
 import type { AppActions, AppState, ToolId } from '../app/state.ts';
+import type { SceneDef } from '../scene/types.ts';
 
 export type ShortcutGroup = 'Time' | 'Tools' | 'Panels' | 'Plates';
 
@@ -23,12 +24,15 @@ const tool = (keys: string, id: ToolId, what: string, match: readonly string[] =
   },
 });
 
-/** Loads the neighbour of the current scene, wrapping around. */
-export function loadNeighbour(state: AppState, actions: AppActions, offset: 1 | -1): void {
+/** The neighbour of the current scene in the index, wrapping around. */
+export function neighbour(state: AppState, offset: 1 | -1): SceneDef | undefined {
   const list = state.catalog.value;
-  if (list.length === 0) return;
   const at = list.findIndex((d) => d.id === state.scene.value?.id);
-  const next = list[(Math.max(at, offset > 0 ? -1 : 0) + offset + list.length) % list.length];
+  return list[(Math.max(at, offset > 0 ? -1 : 0) + offset + list.length) % list.length];
+}
+
+export function loadNeighbour(state: AppState, actions: AppActions, offset: 1 | -1): void {
+  const next = neighbour(state, offset);
   if (next) actions.loadScene(next.id);
 }
 
@@ -106,7 +110,7 @@ function targetKind(target: EventTarget | null): KeyTarget {
 export function installShortcuts(state: AppState, actions: AppActions): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
     // Overlays are modal and handle their own keys. Without a running engine there is nothing to control.
-    if (state.ui.overlay.value || state.status.value.kind !== 'running') return;
+    if (state.ui.overlay.value || !['starting', 'running'].includes(state.status.value.kind)) return;
     const shortcut = matchShortcut(e, targetKind(e.target), state.sceneKeys.value);
     // Holding a key repeats only the single step, where repetition means slow motion.
     if (!shortcut || (e.repeat && e.key !== '.')) return;

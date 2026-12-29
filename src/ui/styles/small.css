@@ -28,7 +28,7 @@
   .caption-body.is-folded { visibility: hidden; opacity: 0; translate: 0 -8px; }
   .caption-text, .caption-hint { display: block; }
   .caption-text { margin-top: 0; font-size: 1.0625rem; }
-  .loading { margin-top: 2px; }
+  .loading { position: static; margin-top: 2px; }
 
   /* --------------------------------------------------------------- sheets */
 
@@ -158,6 +158,8 @@
   .index-section { grid-template-columns: 1fr; padding: 16px 0 4px; }
   .index-section ul { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; padding: 12px 0 14px; }
   .help-columns { grid-template-columns: 1fr; }
+  .notice-page .columns { grid-template-columns: 1fr; }
+  .notice-page .gallery { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; }
 }
 @media (max-width: 720px) and (min-height: 521px), (max-width: 639px) {
   /* Sheets as well, high enough for a page and low enough to show what is behind. */

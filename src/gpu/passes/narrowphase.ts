@@ -1,5 +1,5 @@
 import type { WorldBuffers } from '../buffers.ts';
-import { bind, computeLayout, createKernel, type BindingKind } from '../kernel.ts';
+import { bind, computeLayout, kernel, type BindingKind, type Kernel } from '../kernel.ts';
 import { IA, PARAMS } from '../layout.ts';
 import { wgsl } from '../shader.ts';
 import { dispatchCounted, mostManifolds, mostPairs } from './dispatch.ts';
@@ -8,15 +8,7 @@ const GROUP = 64;
 const CONTACT_BINDINGS: readonly BindingKind[] = ['uniform', 'read', 'read', 'read', 'rw', 'read', 'read', 'rw'];
 type PerParity<T> = readonly [T, T];
 
-interface Kernels {
-  begin: GPUComputePipeline;
-  clear: GPUComputePipeline;
-  insert: GPUComputePipeline;
-  box: GPUComputePipeline;
-  round: GPUComputePipeline;
-  plane: GPUComputePipeline;
-  finish: GPUComputePipeline;
-}
+type Kernels = Record<'begin' | 'clear' | 'insert' | 'box' | 'round' | 'plane' | 'finish', Kernel>;
 
 /**
  * Turns collider pairs and planes into contact manifolds, warm-started from the previous substep (Sec. 3.3, 3.7).
@@ -42,22 +34,22 @@ export class Narrowphase {
     private readonly planes: PerParity<GPUBindGroup>,
   ) {}
 
-  static async create(device: GPUDevice, buffers: WorldBuffers): Promise<Narrowphase> {
+  static create(device: GPUDevice, buffers: WorldBuffers): Narrowphase {
     const setupLayout = computeLayout(device, 'narrowphase.setup', ['uniform', 'rw', 'rw']);
     const hashLayout = computeLayout(device, 'narrowphase.hash', ['uniform', 'read', 'rw', 'rw']);
     const pairLayout = computeLayout(device, 'narrowphase.pairs', [...CONTACT_BINDINGS, 'read']);
     const planeLayout = computeLayout(device, 'narrowphase.planes', [...CONTACT_BINDINGS, 'uniform', 'read']);
-    const kernel = (name: string, module: string, layout: GPUBindGroupLayout, entryPoint?: string): Promise<GPUComputePipeline> =>
-      createKernel(device, { label: `narrowphase.${name}`, code: wgsl(module), layouts: [layout], entryPoint, defines: { PLANES: buffers.caps.planes } });
-    const [begin, clear, insert, box, round, plane, finish] = await Promise.all([
-      kernel('begin', 'narrow-setup', setupLayout, 'begin'),
-      kernel('hash.clear', 'manifold-hash-build', hashLayout, 'clear'),
-      kernel('hash.insert', 'manifold-hash-build', hashLayout, 'insert'),
-      kernel('box', 'narrow-box', pairLayout),
-      kernel('round', 'narrow-round', pairLayout),
-      kernel('plane', 'narrow-plane', planeLayout),
-      kernel('finish', 'narrow-setup', setupLayout, 'finish'),
-    ]);
+    const make = (name: string, module: string, layout: GPUBindGroupLayout, entryPoint?: string): Kernel =>
+      kernel(device, { label: `narrowphase.${name}`, code: wgsl(module), layouts: [layout], entryPoint, defines: { PLANES: buffers.caps.planes } });
+    const kernels: Kernels = {
+      begin: make('begin', 'narrow-setup', setupLayout, 'begin'),
+      clear: make('hash.clear', 'manifold-hash-build', hashLayout, 'clear'),
+      insert: make('hash.insert', 'manifold-hash-build', hashLayout, 'insert'),
+      box: make('box', 'narrow-box', pairLayout),
+      round: make('round', 'narrow-round', pairLayout),
+      plane: make('plane', 'narrow-plane', planeLayout),
+      finish: make('finish', 'narrow-setup', setupLayout, 'finish'),
+    };
 
     const b = buffers;
     const perParity = (make: (current: 0 | 1) => GPUBindGroup): PerParity<GPUBindGroup> => [make(0), make(1)];
@@ -65,7 +57,7 @@ export class Narrowphase {
       [b.params, b.poses, b.bodies, b.colliders, b.manifolds[current], b.manifolds[1 - current]!, b.hash, b.counters];
     return new Narrowphase(
       buffers,
-      { begin, clear, insert, box, round, plane, finish },
+      kernels,
       bind(device, setupLayout, [b.params, b.counters, b.indirect], 'narrowphase.setup'),
       perParity((c) => bind(device, hashLayout, [b.params, b.manifolds[1 - c]!, b.hash, b.counters], 'narrowphase.hash')),
       perParity((c) => bind(device, pairLayout, [...shared(c), b.pairs], 'narrowphase.pairs')),
@@ -73,34 +65,39 @@ export class Narrowphase {
     );
   }
 
+  needs(): Kernel[] {
+    const { plane, ...always } = this.kernels;
+    return [...Object.values(always), ...(this.buffers.paramWords.u[PARAMS.planeCount]! > 0 ? [plane] : [])];
+  }
+
   /** Writes `manifolds[current]`, reading last step's contacts from the other one. */
   encode(pass: GPUComputePassEncoder, current: 0 | 1): void {
     const { kernels, buffers } = this;
     pass.setBindGroup(0, this.setup);
-    pass.setPipeline(kernels.begin);
+    pass.setPipeline(kernels.begin.pipeline);
     pass.dispatchWorkgroups(1);
 
     pass.setBindGroup(0, this.hash[current]);
-    pass.setPipeline(kernels.clear);
+    pass.setPipeline(kernels.clear.pipeline);
     pass.dispatchWorkgroups(Math.ceil(buffers.caps.hash / (4 * GROUP)));
-    pass.setPipeline(kernels.insert);
+    pass.setPipeline(kernels.insert.pipeline);
     dispatchCounted(pass, buffers, IA.PREV_MANIFOLDS, mostManifolds(buffers));
 
     pass.setBindGroup(0, this.pairs[current]);
-    pass.setPipeline(kernels.box);
+    pass.setPipeline(kernels.box.pipeline);
     dispatchCounted(pass, buffers, IA.PAIRS_BOX, mostPairs(buffers));
-    pass.setPipeline(kernels.round);
+    pass.setPipeline(kernels.round.pipeline);
     dispatchCounted(pass, buffers, IA.PAIRS_OTHER, mostPairs(buffers));
 
     const words = buffers.paramWords.u;
     if (words[PARAMS.planeCount]! > 0 && words[PARAMS.colliderCount]! > 0) {
       pass.setBindGroup(0, this.planes[current]);
-      pass.setPipeline(kernels.plane);
+      pass.setPipeline(kernels.plane.pipeline);
       pass.dispatchWorkgroups(Math.ceil(words[PARAMS.colliderCount]! / GROUP));
     }
 
     pass.setBindGroup(0, this.setup);
-    pass.setPipeline(kernels.finish);
+    pass.setPipeline(kernels.finish.pipeline);
     pass.dispatchWorkgroups(1);
   }
 }

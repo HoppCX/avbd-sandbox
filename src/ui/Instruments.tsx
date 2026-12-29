@@ -142,7 +142,7 @@ function Strip({ strip, series, height, xLabels, log = false, cursor, at, aside 
     <figure class="strip">
       <figcaption><span>{info.title}, <span ref={unitLabel} /></span>{aside}</figcaption>
       <canvas
-        ref={canvas} style={{ height }} role="img" aria-label={`${info.title} over the last seconds`}
+        ref={canvas} style={{ height: `${height}px` }} role="img" aria-label={`${info.title} over the last seconds`}
         onPointerMove={cursor && ((e) => void (cursor.value = e.offsetX))} onPointerLeave={cursor && (() => void (cursor.value = null))}
       />
     </figure>
