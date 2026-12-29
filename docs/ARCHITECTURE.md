@@ -334,6 +334,23 @@ group/mask agree both ways, and the bodies are not in each other's exclusion lis
 without `collide`, as long as it holds). The CPU builds these lists from all joints and the GPU, which alone knows what is broken, strikes entries
 out (`exclusions.wgsl`). The narrowphase receives only pairs worth testing.
 
+## Cylinders and hulls
+
+`src/cpu/convex.ts` and, in the same order, `wgsl/convex.wgsl` with four kernels: `narrow-hull` (hull against hull and box), `narrow-cylinder` (against
+box, hull, cylinder), `narrow-round-convex` (ball and capsule against both) and `narrow-convex-plane`. They read the list of pairs that are not box against
+box, like `narrow-round`, and return at once from pairs of others. None of them is compiled or dispatched before the first collider that needs it is
+in the world (`WorldBuffers.holds`).
+
+- **Normal.** For every pair of features that can meet there is one candidate direction: a face, two edges whose arcs cross on the sphere of normals, the side
+  of a cylinder and an edge or corner, its rim and an edge, two rims. Every candidate is measured on the whole shapes and the one with the largest separation wins,
+  after a small handicap for all that are not faces, so that a direction that is a little off costs a little accuracy and never lets anything through.
+- **Points.** What supports the shapes along the normal is a polygon, a disc, a line or a point. Polygons are clipped as those of boxes are. A cylinder that lies
+  touches along a line, at its true radius, so it rolls like a capsule. A cap stands on four points that are fixed in it, a quarter turn apart; when it is tilted by more
+  than half a millimetre across, the lowest point of the rim replaces the nearest of them, so that a coin rolls around its rim and does not wobble like a square.
+- **Hulls** have up to 32 corners, in a frame at their centre of mass along their principal axes (`placedHull` in `src/math/hull.ts`). Corners, faces, edges and triangles are a
+  record of about 2 kB. The records lie behind the colliders in the same buffer, because the kernels have no binding left, and once more in a buffer for the
+  renderer. Equal hulls share one record.
+
 ## Pipelines
 
 There are about a hundred, and a visitor should not wait for one that is not needed. `kernel()` (compute) and `drawing()` (render) return a `Pending`

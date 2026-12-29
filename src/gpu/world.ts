@@ -740,6 +740,7 @@ export class GpuWorld implements SimWorld {
       this.device.queue.writeBuffer(target, index * words * 4, w.f);
     };
     const { buffers } = engine, { body, shape } = solid, hull = shape.type === 'hull' ? this.keepHull(engine, shape.points) : 0;
+    buffers.hold(shape);
     this.matters[body] = { matter, material };
     this.sizes[body] = boundingRadius(solid);
     this.device.queue.writeBuffer(this.matterWords, body * 4, new Uint32Array([matterWord(this.matters[body])]));
