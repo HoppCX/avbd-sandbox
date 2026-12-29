@@ -1,9 +1,5 @@
 // The alphabet of saved worlds: bytes, numbers of variable length and tables of things that occur more than once.
-
-/** The file or link cannot be read. The message is a full sentence for the person who opened it. */
-export class WorldFormatError extends Error {
-  override readonly name = 'WorldFormatError';
-}
+import { WorldFormatError } from './serial-limits.ts';
 
 const damaged = (cause: string): never => { throw new WorldFormatError('This world is damaged and cannot be opened.', { cause }); };
 

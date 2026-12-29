@@ -1,6 +1,7 @@
 import { App } from './app/app.ts';
 import { installDebugHandle } from './app/debug.ts';
 import { createState } from './app/state.ts';
+import { fetchFormat } from './app/worlds.ts';
 import { mountUi } from './ui/App.tsx';
 import { fetchParts } from './ui/later.tsx';
 
@@ -25,4 +26,4 @@ window.addEventListener('vite:preloadError', (e) => {
 const started = app.start();
 mountUi(root, state, app.actions);
 // What nobody has asked for yet comes when the scene is running.
-void started.then(() => app.world?.ready).then(fetchParts, () => {});
+void started.then(() => app.world?.ready).then(() => fetchParts().then(fetchFormat)).catch(() => {});

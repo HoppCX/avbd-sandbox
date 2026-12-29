@@ -4,13 +4,14 @@
 // aside for what is really there, and whatever is wrong ends in a WorldFormatError with a sentence for the person who opened it.
 import { DEFAULT_PARAMS, MOST_GRAVITY, PARAM_LIMITS } from '../sim/defaults.ts';
 import { solidProperties } from './builder.ts';
-import { Reader, Table, WorldFormatError, Writer } from './serial-bytes.ts';
+import { Reader, Table, Writer } from './serial-bytes.ts';
+import { LARGEST_FILE, WorldFormatError } from './serial-limits.ts';
 import type {
   AngularMode, BodyDesc, CameraDesc, ColliderDesc, JointDesc, MaterialDesc, Motion, Quat, SceneDesc, SolverParams, SpringDesc, SpringMode, SurfaceDesc, TetDesc,
   Vec3, VisualDesc, VisualShape,
 } from './types.ts';
 
-export { WorldFormatError } from './serial-bytes.ts';
+export { WorldFormatError } from './serial-limits.ts';
 
 /** The scene of the catalogue that a world began as. Its script goes on running in the world, so it has to find its bodies and joints again. */
 export interface Origin {
@@ -39,7 +40,7 @@ export const MOST = {
   bodies: 262_144, colliders: 524_288, visuals: 524_288, joints: 262_144, springs: 524_288, tets: 524_288, triangles: 1_048_576,
   surfaces: 4096, materials: 4096, spare: 65_536, title: 200, memory: 65_536,
   /** Bytes, compressed and not. */
-  file: 32 * 2 ** 20, content: 128 * 2 ** 20,
+  file: LARGEST_FILE, content: 128 * 2 ** 20,
 } as const;
 /** Metres from the origin, along each axis. What is further away is lost and is not saved. */
 export const FARTHEST = 10_000;
