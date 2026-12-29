@@ -56,7 +56,9 @@ export const PARAMS = {
   triangleCount: 48, adjTriangles: 49, meshPairs: 50, meshPairCapacity: 51, wind: 52, airDensity: 55, time: 56, bendCount: 57, airTriangleCount: 58, drift: 60,
 } as const;
 export const BODY = { x0p: 0, mass: 3, x0q: 4, yp: 8, gravityScale: 11, yr: 12, inertia: 16, radius: 19, flags: 20 } as const;
-export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, rest: 18, hull: 18, sizes: 19 } as const;
+export const COLLIDER = { lp: 0, radius: 3, lq: 4, half: 8, bound: 11, body: 12, shape: 13, groupMask: 14, family: 15, friction: 16, hull: 18, sizes: 19 } as const;
+/** Of a vertex of a solid surface, which is a sphere: where it lies on the flat sheet (restOf() in mesh_pairs.wgsl). In place of the words for hulls. */
+export const COLLIDER_REST = COLLIDER.hull;
 export const CONTACT = { rA: 0, lambdaN: 3, rB: 4, lambdaT: 7, c0: 8, lambdaB: 11, kN: 12, kT: 13, kB: 14, feature: 15 } as const;
 export const MANIFOLD = { bodyA: 0, bodyB: 1, colliderA: 2, colliderB: 3, n: 4, count: 7, friction: 8, massScale: 10, contacts: 12 } as const;
 export const JOINT = {
@@ -367,7 +369,7 @@ export function packScene(scene: SceneDesc, h: number, hullBase = 0): PackedScen
     solid.forEach((c, i) => {
       const from = rest.get(c.body);
       if (from === undefined) return;
-      colliders.f.set(mesh.rest.subarray(from, from + 2), i * COLLIDER_WORDS + COLLIDER.rest);
+      colliders.f.set(mesh.rest.subarray(from, from + 2), i * COLLIDER_WORDS + COLLIDER_REST);
       colliders.u[i * COLLIDER_WORDS + COLLIDER.groupMask]! |= SURFACE_GROUP;
     });
   }

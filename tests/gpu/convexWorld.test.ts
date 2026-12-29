@@ -21,6 +21,7 @@ describe('cylinders and hulls', () => {
     b.box([4, 0.1, 1], { at: [0, 0.1, 6], motion: 'static' });
     const barrel = b.cylinder(0.3, 0.4, { at: [-2, 0.3, 0], rot: lying, vel: [2, 0, 0], spin: [0, 0, -2 / 0.3] });
     const onBox = b.cylinder(0.3, 0.4, { at: [-2, 0.5, 6], rot: lying, vel: [2, 0, 0], spin: [0, 0, -2 / 0.3] });
+    const capsule = b.capsule(0.3, 0.4, { at: [-2, 0.3, -2], rot: lying, vel: [2, 0, 0], spin: [0, 0, -2 / 0.3] }), ball = b.sphere(0.3, { at: [-2, 0.3, -4], vel: [2, 0, 0], spin: [0, 0, -2 / 0.3] });
     const coins = Array.from({ length: 6 }, (_, i) => b.cylinder(0.2, 0.03, { at: [0, 0.03 + 0.06 * i, 2] }));
     const stones = Array.from({ length: 4 }, (_, i) => b.hull(block, { at: [2, 0.2 * i, 2] }));
     const slab = b.hull(wedge, { at: [-2, 0, 2] }), scene = b.build();
@@ -28,7 +29,7 @@ describe('cylinders and hulls', () => {
     for (let i = 0; i < 90; i++) cpu.step();
     await run(gpu, 90);
     const now = await snapshot(gpu), stats = await settledStats(gpu);
-    for (const i of [barrel, onBox, ...coins, ...stones, slab]) {
+    for (const i of [barrel, onBox, capsule, ball, ...coins, ...stones, slab]) {
       const want = cpu.bodies.position(i), got = now.pos(i);
       expect(Math.hypot(...want.map((v, k) => v - got[k]!)), `body ${i}: ${got} instead of ${want}`).toBeLessThan(0.004);
     }

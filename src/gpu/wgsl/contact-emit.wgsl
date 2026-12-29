@@ -185,7 +185,11 @@ fn emitManifold(pair: Pair, n: vec3f, count: u32, old: u32) {
         // Sec. 3.3: a sticking contact must not forget how far its two anchors have been pulled apart. The offset moves over to
         // the fresh witness points instead of keeping the old ones. For a contact that stays put both are the same, and a
         // sphere or capsule that rolls without slipping, which also sticks, gets the arms of where it touches now.
-        let apart = oldA[j] - oldB[j] - pair.toB;
+        // How far they have come apart is counted as the solver did, linear in the turn. Carried along exactly, the old point of a rolling
+        // body falls behind by r t^3 / 6 for the turn t of a step, which would add up and brake it.
+        let was = previous[old].c[j];
+        let apart = was.rA + cross(turnSince(bodies[pair.bodyA].x0q, poses[pair.bodyA].q), was.rA)
+          - was.rB - cross(turnSince(bodies[pair.bodyB].x0q, poses[pair.bodyB].q), was.rB) - pair.toB;
         let along = vec2f(dot(apart, basis.t), dot(apart, basis.b));
         if (dot(along, along) <= drift * drift) {
           slip = along;

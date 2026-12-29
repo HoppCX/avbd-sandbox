@@ -188,13 +188,13 @@ describe('friction anchors', () => {
   });
 
   test('a ball that rolls without slipping sticks without building up a false offset', async () => {
-    const radius = 0.5, start: Vec3 = [0, radius - 0.002, 0];
+    const radius = 0.25, start: Vec3 = [0, radius - 0.002, 0];
     const bench = await Bench.create([ball(start, radius), plane]);
     await bench.run();
     let rot: Quat = [0, 0, 0, 1];
     for (let i = 1; i <= 20; i++) {
       await bench.solve(() => ({ lambda: [10, 0, 0], stick: true }));
-      const angle = 0.02;
+      const angle = 0.12;   // 0.07 mm per step if the old point were carried along exactly
       rot = quat.mul(quat.fromAxisAngle([0, 0, 1], -angle), rot);
       bench.move(0, [i * angle * radius, start[1], 0], rot);
       const c = only(await bench.run()).contacts[0]!;
