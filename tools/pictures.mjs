@@ -1,7 +1,7 @@
 // Draws a few scenes at fixed ticks from fixed cameras and compares them with the pictures in tests/pictures.
 //   node tools/pictures.mjs <dir>           compares; <dir> gets what was drawn and, where it differs, a map of the differences
 //   node tools/pictures.mjs --store         renews the stored pictures, after a change of the picture that was meant. Look at them before committing.
-//   Names after that ("wall-day jelly") limit either to those pictures.
+//   Names after that ("wall-day mangle") limit either to those pictures.
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,10 +16,10 @@ const stored = new URL('../tests/pictures/', import.meta.url);
 const PICTURES = [
   { name: 'wall-day', hash: 'scene=wall', theme: 'day', tick: 0 },
   { name: 'wall-night', hash: 'scene=wall', theme: 'night', tick: 0 },
-  { name: 'rover', hash: 'scene=rover', theme: 'day', tick: 0 },
+  { name: 'crane', hash: 'scene=crane', theme: 'day', tick: 0 },
   { name: 'arch', hash: 'scene=arch', theme: 'night', tick: 0 },
   { name: 'chainmail', hash: 'scene=chainmail', theme: 'day', tick: 0 },
-  { name: 'jelly', hash: 'scene=jelly', theme: 'day', tick: 0 },
+  { name: 'mangle', hash: 'scene=mangle', theme: 'day', tick: 0 },
   { name: 'pendulum', hash: 'scene=pendulum', theme: 'day', tick: 30 },
   { name: 'flag', hash: 'scene=flag', theme: 'night', tick: 30 },
 ];

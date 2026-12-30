@@ -53,14 +53,14 @@ async function walkThrough(open) {
     assert.deepEqual(await page.evaluate(() => window.__avbd.errors), [], name);
     console.log(`ok  ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
   };
-  const page = await open('scene=jenga&o.layers=6&p.iterations=8');
+  const page = await open('scene=cards&o.levels=4&p.iterations=8');
   const press = (key) => page.keyboard.press(key);
   const world = (read) => page.evaluate(read);
 
   await step('a link sets scene, options and parameters', async () => {
-    assert.equal(await world(() => window.__avbd.state.scene.value.id), 'jenga');
+    assert.equal(await world(() => window.__avbd.state.scene.value.id), 'cards');
     assert.equal(await world(() => window.__avbd.app.world.params.iterations), 8);
-    assert.equal((await stats(page)).live, 18);
+    assert.equal((await stats(page)).live, 26);
     assert.match(await page.title(), /AVBD Sandbox/);
   });
   await step('time runs, pauses and steps', async () => {
@@ -137,7 +137,7 @@ async function walkThrough(open) {
   });
   await step('spawn, throw, link and remove', async () => {
     const { live } = await stats(page);
-    await press('s');
+    await press('5');
     await page.mouse.click(width * 0.3, height * 0.72);
     await page.waitForFunction((n) => window.__avbd.app.world.bodyCount > n, live, { timeout: 60_000 });
     await page.keyboard.press('Control+z');
@@ -180,10 +180,31 @@ async function walkThrough(open) {
     const home = await eye();
     assert.ok(Math.hypot(...before.map((v, i) => v - home[i])) < 0.01);
   });
+  await step('one looks along an axis, and scenes are switched beside the open list', async () => {
+    const eye = () => world(() => { const { eye, target } = window.__avbd.app.camera.state(); return eye.map((v, i) => v - target[i]); });
+    await page.locator('.axis.is-y').click();
+    await settled(page);
+    const [x, y, z] = await eye();
+    assert.ok(y > 10 * Math.hypot(x, z), 'the view is not from above');
+    await press('c');
+    await settled(page);
+    await page.getByRole('button', { name: 'Scenes', exact: true }).click();
+    await page.getByRole('searchbox').fill('arch');
+    await press('Enter');
+    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'arch', undefined, { timeout: 120_000 });
+    assert.ok(await page.locator('.browser').isVisible(), 'the list has closed');
+    await page.getByRole('searchbox').fill('');
+    await page.locator('.card', { hasText: 'Card tower' }).click();
+    await page.waitForFunction(() => window.__avbd.state.scene.value.id === 'cards', undefined, { timeout: 120_000 });
+    await page.evaluate(() => window.__avbd.ready());
+    await page.getByRole('searchbox').press('Escape');
+    await page.waitForSelector('.browser', { state: 'detached' });
+    await page.evaluate(async () => { window.__avbd.state.playing.value = false; window.__avbd.actions.setParam('iterations', 8); });
+  });
   await step('an option rebuilds the scene and shows in the address', async () => {
-    await page.evaluate(() => window.__avbd.actions.setOption('layers', 8));
-    await page.waitForFunction(() => window.__avbd.app.world.bodyCount === 24, undefined, { timeout: 120_000 });
-    await page.waitForFunction(() => location.hash.includes('o.layers=8') && location.hash.includes('p.iterations=8'));
+    await page.evaluate(() => window.__avbd.actions.setOption('levels', 6));
+    await page.waitForFunction(() => window.__avbd.app.world.bodyCount === 57, undefined, { timeout: 120_000 });
+    await page.waitForFunction(() => location.hash.includes('o.levels=6') && location.hash.includes('p.iterations=8'));
   });
   await step('the solver can be switched and the scene reset', async () => {
     await press('v');
@@ -257,7 +278,7 @@ async function walkThrough(open) {
     };
     const blank = () => load(() => window.__avbd.actions.loadScene('blank'));
     await blank();
-    await press('s');
+    await press('5');
     await page.mouse.move(width * 0.5, height * 0.62);
     await page.mouse.down();
     await page.waitForFunction(() => window.__avbd.app.tools.lines.length > 0, undefined, { timeout: 60_000 });
@@ -266,13 +287,13 @@ async function walkThrough(open) {
     const { bodies } = await scene();
     assert.ok(bodies > 1, 'no row was set');
     await page.waitForFunction(() => location.hash.startsWith('#mine=') && window.__avbd.state.shelf.value.length === 1, undefined, { timeout: 60_000 });
-    const built = { title: 'Untitled world', bodies, still: true };
+    const built = { title: 'Untitled scene', bodies, still: true };
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.evaluate(() => { window.__avbd.state.notice.value = null; window.__avbd.actions.copyWorld(); });
     await page.waitForFunction(() => window.__avbd.state.notice.value?.text.startsWith('Link copied'), undefined, { timeout: 60_000 });
     const link = await page.evaluate(() => navigator.clipboard.readText());
     const [file] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), press('Control+s')]);
-    assert.equal(file.suggestedFilename(), 'untitled-world.avbd');
+    assert.equal(file.suggestedFilename(), 'untitled-scene.avbd');
     await blank();
     assert.equal((await scene()).bodies, 0);
     await load((hash) => { location.hash = hash; }, new URL(link).hash);
@@ -311,7 +332,7 @@ async function walkThrough(open) {
   await step('a lost device is replaced', async () => {
     await page.evaluate(async () => {
       const { app } = window.__avbd;
-      app.actions.loadScene('jenga');
+      app.actions.loadScene('cards');
       await window.__avbd.ready();
       await app['recover']('simulated');
       await window.__avbd.ready();

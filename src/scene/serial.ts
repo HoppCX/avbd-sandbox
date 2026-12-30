@@ -386,7 +386,7 @@ function readHull(r: Reader, known: Hulls): Points {
   const read = Array.from({ length: count }, () => readVec(r, FARTHEST, 'a corner of a hull')), key = read.join();
   let points = known.get(key);
   if (points) return points;
-  if (known.size >= MOST.hulls) throw new WorldFormatError(`This world is too large: it has more than ${MOST.hulls.toLocaleString('en')} different hulls.`);
+  if (known.size >= MOST.hulls) throw new WorldFormatError(`This scene is too large: it has more than ${MOST.hulls.toLocaleString('en')} different hulls.`);
   points = read;
   let sound = false;
   try {
@@ -509,11 +509,11 @@ function* readBodies(r: Reader, materials: number): Generator<void, Parts> {
     for (const c of kind.colliders) colliders.push({ ...c, body });
     for (const v of kind.visuals) visuals.push({ ...v, body });
     if (colliders.length > MOST.colliders || visuals.length > MOST.visuals) {
-      throw new WorldFormatError(`This world is too large: its bodies consist of more than ${MOST.colliders.toLocaleString('en')} parts.`);
+      throw new WorldFormatError(`This scene is too large: its bodies consist of more than ${MOST.colliders.toLocaleString('en')} parts.`);
     }
   });
   const planes = colliders.reduce((sum, c) => sum + (c.shape.type === 'plane' ? 1 : 0), 0);
-  if (planes > MOST.planes) throw new WorldFormatError(`This world cannot be opened: it has ${planes.toLocaleString('en')} grounds, and ${MOST.planes} is the most.`);
+  if (planes > MOST.planes) throw new WorldFormatError(`This scene cannot be opened: it has ${planes.toLocaleString('en')} grounds, and ${MOST.planes} is the most.`);
   const state = new Uint8Array(n);
   yield* sliced(n, (i) => { state[i] = r.u8(); });
   const most = Math.round(FARTHEST / PLACE), fastest = Math.round(FASTEST / PACE);
@@ -809,8 +809,8 @@ export async function encodeWorld(world: SavedWorld): Promise<Uint8Array<ArrayBu
 /** Throws a WorldFormatError if this is not a world, or not a sound one. */
 export async function decodeWorld(file: Uint8Array<ArrayBuffer>): Promise<SavedWorld> {
   const version = file[MAGIC.length];
-  if (MAGIC.some((byte, i) => file[i] !== byte) || version === undefined) throw new WorldFormatError('This is not a world of the AVBD Sandbox.');
-  if (version > VERSION) throw new WorldFormatError('This world was saved by a newer version of this page. Reload the page and try again.');
+  if (MAGIC.some((byte, i) => file[i] !== byte) || version === undefined) throw new WorldFormatError('This is not a scene of the AVBD Sandbox.');
+  if (version > VERSION) throw new WorldFormatError('This scene was saved by a newer version of this page. Reload the page and try again.');
   if (file.length > MOST.file) throw new WorldFormatError('This file is too large to be opened.');
   return inSlices(readWorld(await unpack(file.subarray(MAGIC.length + 1))));
 }
@@ -826,7 +826,7 @@ async function unpack(packed: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
       step = await reader.read();
     } catch (cause) {
       // Its checksum does not match, or it breaks off.
-      throw new WorldFormatError('This world is damaged and cannot be opened.', { cause });
+      throw new WorldFormatError('This scene is damaged and cannot be opened.', { cause });
     }
     if (step.done) break;
     size += step.value.length;

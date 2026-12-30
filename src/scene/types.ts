@@ -382,14 +382,12 @@ export interface SceneOption {
    * and this. It should still look and load well with that many.
    */
   auto?: number;
-  /** The value stands for a word (src/scene/glyphs.ts) and is typed as one. */
-  kind?: 'word';
   /** The scene's script follows it through SceneRuntime.options, so changing it does not build the scene anew. */
   live?: boolean;
 }
 
-/** 'own': what visitors build themselves. 'exercises': src/exercises. */
-export type SceneCategory = 'showpieces' | 'own' | 'exercises' | 'paper' | 'structures' | 'machines' | 'soft' | 'scale';
+/** 'lab': the comparisons of src/lab. 'own': what visitors build themselves. 'exercises': src/exercises. */
+export type SceneCategory = 'fracture' | 'contact' | 'soft' | 'machines' | 'scale' | 'lab' | 'own' | 'exercises';
 
 export interface SceneDef {
   id: string;

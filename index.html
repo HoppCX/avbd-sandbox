@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>AVBD Sandbox</title>
     <meta name="description" content="A physics laboratory in the browser: Augmented Vertex Block Descent (SIGGRAPH 2025) running entirely on the GPU through WebGPU." />
-    <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#10172a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0b0c0e" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="AVBD" />
@@ -18,19 +17,23 @@
     <meta property="og:image" content="https://hoppcx.github.io/avbd-sandbox/social.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A wall of welded bricks with three holes knocked into it by heavy stone balls" />
+    <meta property="og:image:alt" content="A painted amphora breaks open beside its plinth, and glass marbles spill out" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <style>
-      /* The page colour before anything else, so that night readers are not flashed. */
-      html { background: #f4f1ea; color: #1c1b18; }
-      html[data-theme='night'] { background: #10172a; color: #ece7da; }
+      /* The page colour before anything else, so that nothing flashes. */
+      html { background: #0b0c0e; color: #ecebe6; }
+      html[data-theme='day'] { background: #eceef0; color: #16181b; }
       noscript { position: fixed; inset: 0; display: grid; place-items: center; font: 1.25rem/1.4 serif; }
     </style>
     <script>
-      // By the clock of the visitor's system. src/main.tsx goes by what is set here.
-      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
+      // Dark, unless somebody has chosen otherwise (src/ui/theme.ts). src/main.tsx goes by what is set here.
+      {
+        let theme = null;
+        try { theme = localStorage.getItem('avbd.theme'); } catch {}
+        document.documentElement.dataset.theme = theme === 'day' ? 'day' : 'night';
+      }
     </script>
   </head>
   <body>
@@ -41,17 +44,10 @@
       // The interface as it will look (src/ui/still.tsx), until the main script takes over its elements. Templates only exist in the finished build.
       {
         const small = matchMedia('(max-width: 720px), (max-height: 520px)').matches;
-        const still = document.getElementById(small ? 'still-small' : innerWidth >= 1500 ? 'still-roomy' : 'still-wide');
+        const still = document.getElementById(small ? 'still-small' : 'still-wide');
         if (still && navigator.gpu) {
           // The caption is that of the opening scene.
-          if (/[#&](scene|world|mine)=/.test(location.hash)) {
-            still.content.querySelector('.caption').style.visibility = 'hidden';
-            still.content.querySelector('.caption-body')?.remove();
-          }
-          // Low windows have room for the title only, see `cramped` in src/ui/caption.ts.
-          if (!small && matchMedia('(max-width: 1240px) and (max-height: 700px)').matches) {
-            for (const part of still.content.querySelectorAll('.caption > :not(h2)')) part.remove();
-          }
+          if (/[#&](scene|world|mine)=/.test(location.hash)) still.content.querySelector('.caption').style.visibility = 'hidden';
           document.getElementById('ui').append(still.content);
           // It is there from the start. Only what comes later makes an entrance.
           for (const a of document.getAnimations()) if (a.effect.getComputedTiming().endTime < Infinity) a.finish();

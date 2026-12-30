@@ -18,7 +18,7 @@ const DEPTH = 0.2;
 export const wall: SceneDef = {
   id: 'wall',
   title: 'Breakable wall',
-  category: 'paper',
+  category: 'fracture',
   figure: 'Fig. 13',
   caption: 'Every brick is welded to its neighbours by hard joints that snap above a set force. Three heavy stone balls knock holes in it, and the rest of the wall stays attached.',
   hint: 'Lower the weld strength and the whole wall comes down; raise it until it shrugs the balls off.',

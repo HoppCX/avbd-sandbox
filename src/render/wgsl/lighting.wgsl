@@ -95,8 +95,21 @@ fn ambientFrom(n: vec3f) -> vec3f {
   return mix(below, frame.sky.rgb, smoothstep(-0.35, 1.0, up)) + frame.sky.rgb * (frame.side.w * toCounter * toCounter * toCounter);
 }
 
-/// What a glossy surface sees: the ambient studio with a dark band along the horizon, which gives polished things their contours, and a long
-/// overhead softbox opposite the key, all blurred by roughness.
+/// Two tall, narrow lamps on the floor behind the scene, one on either side: they draw a line of light along whatever is round and polished.
+fn strips(r: vec3f, roughness: f32) -> f32 {
+  let flat = max(length(r.xz), 1e-4);
+  let back = normalize(-frame.sun.xz);
+  let across = vec2f(-back.y, back.x);
+  let shine = (1.0 - roughness) * (1.0 - roughness);
+  let edge = vec2f(0.982 - 0.6 * roughness, 0.997 - 0.1 * roughness);
+  let lamps = smoothstep(edge.x, edge.y, dot(r.xz / flat, normalize(back + 0.75 * across)))
+    + 0.7 * smoothstep(edge.x, edge.y, dot(r.xz / flat, normalize(back * 0.35 - across)));
+  let tall = smoothstep(-0.12 - 0.3 * roughness, 0.06, r.y) * (1.0 - smoothstep(0.62 - 0.3 * roughness, 0.8, r.y));
+  return lamps * tall * flat * shine;
+}
+
+/// What a glossy surface sees: the ambient studio with a dark band along the horizon, which gives polished things their contours, a long
+/// overhead softbox opposite the key, and the strip lights, all blurred by roughness.
 fn studio(r: vec3f, roughness: f32) -> vec3f {
   let across = normalize(vec3f(-frame.sun.x, 0.9, -frame.sun.z));
   let spread = mix(0.05, 0.9, roughness);
@@ -104,7 +117,7 @@ fn studio(r: vec3f, roughness: f32) -> vec3f {
   let shine = (1.0 - roughness) * (1.0 - roughness);
   let away = (r.y + 0.04) / (0.09 + 0.5 * roughness);
   let band = 1.0 - 0.6 * shine * exp(-away * away);
-  return ambientFrom(r) * band + frame.sky.rgb * box * 1.6;
+  return ambientFrom(r) * band + frame.sky.rgb * (box * 1.6 + strips(r, roughness) * frame.heart.w);
 }
 
 /// Split-sum environment BRDF, analytic fit by Karis (2014).

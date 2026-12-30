@@ -1,4 +1,4 @@
-/* The guided tour. Its caption stands on the page itself, below the picture; what of the scene reaches down there fades into the paper. */
+/* The guided tour. Its caption stands below the picture; what of the scene reaches down there fades into the backdrop. */
 
 .plate > .tour {
   position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -7,18 +7,16 @@
 }
 /* Three lines have their room from the start, so that neither the picture nor the buttons move with the length of a sentence. */
 .tour-text { display: grid; align-items: end; width: min(640px, 100%); min-height: 5.1rem; }
-.tour-text p { font: 400 1.25rem / 1.36 var(--serif); text-align: center; text-wrap: balance; animation: tour-say 0.7s ease-out; }
+.tour-text p { font: 400 1.375rem / 1.34 var(--serif); text-align: center; text-wrap: balance; animation: tour-say 0.7s ease-out; }
 .tour-text b { font-weight: 700; }
 @keyframes tour-say { from { opacity: 0; } }
 
 .tour-controls { display: flex; align-items: center; pointer-events: auto; }
-.tour-controls .icon-button { min-width: 40px; min-height: 40px; color: var(--ink-2); }
-.tour-controls .icon-button:hover { color: var(--ink); }
+.tour-controls .icon-button { min-width: 40px; min-height: 40px; }
 .tour-place { display: flex; gap: 5px; margin: 0 12px; }
-.tour-place i { width: 18px; height: 2px; background: var(--rule-strong); }
+.tour-place i { width: 18px; height: 2px; border-radius: 1px; background: var(--rule-strong); }
 .tour-place .is-past { background: var(--ink-2); }
-.tour-place .is-now { height: 4px; margin: -1px 0; background: var(--accent); }
-
+.tour-place .is-now { background: var(--ink); }
 
 /* The last picture of a scene, over the first ones of the next. */
 .farewell { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }

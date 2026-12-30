@@ -34,10 +34,10 @@ export function TourSlip(): JSX.Element | null {
   return (
     <div class="guide tour-slip slip">
       <p>
-        {over ? 'That was the tour. ' : 'It is yours. The tour waits. '}
+        {over ? 'That was the tour. ' : 'The tour is paused. '}
         {over
-          ? <button type="button" class="link" onClick={() => { actions.tour('leave'); state.ui.overlay.value = 'plates'; }}>See all plates</button>
-          : <button type="button" class="link" onClick={() => actions.tour('toggle')}>Go on with it</button>}
+          ? <button type="button" class="link" onClick={() => { actions.tour('leave'); state.ui.browser.value = true; }}>All scenes</button>
+          : <button type="button" class="link" onClick={() => actions.tour('toggle')}>Continue</button>}
       </p>
       <IconButton icon="close" label="Leave the tour" onClick={() => actions.tour('leave')} />
     </div>

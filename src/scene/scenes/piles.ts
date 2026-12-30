@@ -11,7 +11,7 @@ const PER_PYRAMID = (BASE * (BASE + 1) * (2 * BASE + 1)) / 6;
 export const piles: SceneDef = {
   id: 'piles',
   title: 'Rows of pyramids',
-  category: 'paper',
+  category: 'contact',
   figure: 'Fig. 3',
   caption: 'Rows of block pyramids and two heavy spheres rolling through them. Each pyramid stays put until something reaches it.',
   hint: 'Roll a ball of your own through what is left, or raise the count for a larger field.',
@@ -51,7 +51,7 @@ export const piles: SceneDef = {
 
     const radius = 1.6;
     const velocity: [number, number, number] = [0, 0, -16];
-    const ball = paint(b, 'prussian', { roughness: 0.3, pattern: 5 });
+    const ball = paint(b, 'steel', { roughness: 0.2, metalness: 1 });
     for (const side of [-1, 1]) {
       b.sphere(radius, {
         at: [side * Math.max(1.9, width / 4), radius + 0.01, spacing + radius + 0.6],

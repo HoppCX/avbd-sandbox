@@ -1,6 +1,6 @@
 // Every figure of the Lab, run through the same solvers and gauges as on screen, checked against what the paper reports.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FIG11, FIG4, FIGURES, PENDULUM } from '../../src/lab/figures.ts';
+import { FIG4, FIGURES, PENDULUM } from '../../src/lab/figures.ts';
 import { buildFigure } from '../../src/lab/merge.ts';
 import { createGauge, measureLinks } from '../../src/lab/metrics.ts';
 import { createSolver } from '../../src/lab/solvers.ts';
@@ -63,18 +63,7 @@ describe('the figures', () => {
   it('are all well formed and keep their ids apart', () => {
     for (const figure of FIGURES) expect(() => buildFigure(figure)).not.toThrow();
     expect(new Set(FIGURES.map((f) => f.id)).size).toBe(FIGURES.length);
-    expect([...new Set(FIGURES.map((f) => f.figure))]).toEqual(['Fig. 2', 'Fig. 4', 'Fig. 7', 'Fig. 8', 'Fig. 9', 'Fig. 10', 'Fig. 11', 'Fig. 15']);
-  });
-});
-
-describe('Fig. 2, two springs at 10,000:1', () => {
-  const stretch = measured('lab-fig2', 'longest stretch of the soft spring (m)', (r) => max(r.quote));
-  it('stretches least with AVBD, then with many VBD substeps, many iterations, few substeps and few iterations', () => {
-    ascending(stretch(), ['AVBD 5', 'VBD 30 sub', 'VBD 100', 'VBD 5 sub', 'VBD 5']);
-    // Hanging still, the spring gives 2 cm, and at this swing a little more. The paper's drawing has VBD 5 at six block lengths, here metres.
-    expect(stretch()['AVBD 5']).toBeLessThan(0.05);
-    expect(stretch()['VBD 100']).toBeGreaterThan(0.2);
-    expect(stretch()['VBD 5']).toBeGreaterThan(2);
+    expect([...new Set(FIGURES.map((f) => f.figure))]).toEqual(['Fig. 4', 'Fig. 7', 'Fig. 8', 'Fig. 9', 'Fig. 10', 'Fig. 15']);
   });
 });
 
@@ -149,16 +138,6 @@ describe('Fig. 10, a growing stack', () => {
     expect(sunk()['SI 20']! / sunk()['AVBD 20']!).toBeGreaterThan(8);
     expect(top()['AVBD 20']).toBeGreaterThan(5.3);
     expect(top()['SI 20']).toBeLessThan(4);
-  });
-});
-
-describe('Fig. 11, friction', () => {
-  const distance = measured('lab-fig11', 'mean distance (m)', (r) => last(r.quote));
-  it('stops the blocks in the same places with both solvers, where Coulomb friction says', () => {
-    const { speed, coefficients } = FIG11;
-    const theory = coefficients.reduce((sum, mu) => sum + (speed * speed) / (2 * mu * 9.81), 0) / coefficients.length;
-    expect(distance()['SI 4']! / distance()['AVBD 4']!).toBeCloseTo(1, 2);
-    expect(Math.abs(distance()['AVBD 4']! / theory - 1)).toBeLessThan(0.04);
   });
 });
 

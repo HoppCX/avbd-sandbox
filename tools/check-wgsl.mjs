@@ -52,7 +52,7 @@ const { shaders, problems } = await withPaperGpu({}, async (open) => {
   await page.evaluate(async () => {
     const { actions, app, ready, advance } = window.__avbd;
     const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
-    const thorough = ['wall', 'curtain', 'jelly', 'pendulum', 'lab-fig2'];
+    const thorough = ['wall', 'curtain', 'mangle', 'pendulum', 'lab-fig4'];
     for (const { id } of app.state.catalog.value) {
       actions.loadScene(id);
       await ready();

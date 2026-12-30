@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Holding on: how AVBD works</title>
-    <meta name="description" content="How Augmented Vertex Block Descent keeps stacks standing and chains whole, explained with ten small simulations to play with. Runs in every browser." />
-    <meta name="theme-color" content="#f4f1ea" />
+    <meta name="description" content="How Augmented Vertex Block Descent keeps stacks standing and chains whole, explained with ten small interactive simulations. Runs in every browser." />
+    <meta name="theme-color" content="#0b0c0e" />
     <meta property="og:title" content="Holding on: how Augmented Vertex Block Descent works" />
-    <meta property="og:description" content="Why stacks and chains are hard for a computer, and how a new method holds them. Ten figures to play with." />
+    <meta property="og:description" content="Why stacks and chains are hard for a computer, and how a new method holds them. Ten interactive figures." />
     <meta property="og:type" content="article" />
     <!-- Previews need whole addresses, as in index.html. -->
     <meta property="og:url" content="https://hoppcx.github.io/avbd-sandbox/how-it-works.html" />
@@ -15,13 +15,21 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <style>
-      /* The page colour before the stylesheet arrives, so that night readers are not flashed. */
-      html { background: #f4f1ea; color: #1c1b18; }
-      @media (prefers-color-scheme: dark) { html { background: #10172a; color: #ece7da; } }
+      /* The page colour before the stylesheet arrives, so that nothing flashes. */
+      html { background: #0b0c0e; color: #ecebe6; }
+      html[data-theme='day'] { background: #eceef0; color: #16181b; }
     </style>
+    <script>
+      // As in index.html.
+      {
+        let theme = null;
+        try { theme = localStorage.getItem('avbd.theme'); } catch {}
+        document.documentElement.dataset.theme = theme === 'day' ? 'day' : 'night';
+      }
+    </script>
     <!-- The two faces of the first screen, asked for before the stylesheet names them. -->
     <link rel="preload" href="/node_modules/@fontsource/libertinus-serif/files/libertinus-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/node_modules/@fontsource/libertinus-serif/files/libertinus-serif-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/essay/essay.css" />
     <script type="module" src="/src/essay/main.ts"></script>
   </head>
@@ -33,7 +41,7 @@
     <main>
       <header class="title">
         <h1>Holding on</h1>
-        <p>How Augmented Vertex Block Descent keeps stacks standing and chains whole, told with ten figures to play with.</p>
+        <p>How Augmented Vertex Block Descent keeps stacks standing and chains whole, in ten interactive figures.</p>
       </header>
 
       <p class="lead">A real chain does not calculate. Hang a cannonball on it and every link pulls on the next until the whole chain carries the ball. A computer that wants to show this has to find all these forces by arithmetic, and find them afresh for every picture, sixty times a second. If its time runs out first, the chain on the screen stretches like rubber, the tower sinks into the floor, or everything starts to shake and flies apart.</p>
@@ -73,7 +81,7 @@
       <p>Written down, it is the equation on which everything else rests:</p>
       <div class="equation"><math display="block" aria-label="The new x is the place where the squared distance from y, weighted by mass and divided by twice the time step squared, plus the energy E of x, is smallest"><mrow><msup><mi>𝐱</mi><mrow><mi>t</mi><mo>+</mo><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></msup><mo>=</mo><munder><mo movablelimits="false">argmin</mo><mi>𝐱</mi></munder><mrow><mo>(</mo><mfrac><mn>1</mn><mrow><mn>2</mn><mi mathvariant="normal">Δ</mi><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><msubsup><mrow><mo stretchy="false">‖</mo><mi>𝐱</mi><mo>−</mo><mi>𝐲</mi><mo stretchy="false">‖</mo></mrow><mi>𝐌</mi><mn>2</mn></msubsup><mo>+</mo><mi>E</mi><mrow><mo stretchy="false">(</mo><mi>𝐱</mi><mo stretchy="false">)</mo></mrow><mo>)</mo></mrow></mrow></math><span class="ref">Eq. 1</span></div>
       <p>Of all places <math><mrow><mi>𝐱</mi></mrow></math>, take the one where two things together are smallest: the distance from <math><mrow><mi>𝐲</mi></mrow></math>, weighted by the mass <math><mrow><mi>𝐌</mi></mrow></math> and by the length <math><mrow><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></mrow></math> of the step, and the energy <math><mrow><mi>E</mi></mrow></math> of everything that pulls and pushes.</p>
-      <p class="see">In the sandbox: <a href="./#scene=jelly">Jelly and crates</a></p>
+      <p class="see">In the sandbox: <a href="./#scene=mangle">Soft blocks through rollers</a></p>
 
       <h2 id="one-body">One body at a time</h2>
       <p>For one ball the landscape has two directions. For two balls it has four, for a thousand it has two thousand, and to search it as a whole is the large system of equations from above. Vertex Block Descent, or VBD, the method of 2024 on which AVBD is built, does something simpler. It holds every body still except one. What remains is the small landscape of this one body, and its lowest point takes only a handful of equations: two for a ball in the plane, three for a brick that can also turn, six for a brick in space.</p>
@@ -96,7 +104,7 @@
 
       <p>The first bead goes almost half the way, because its other neighbour has not moved yet. The next goes almost half of that. News does travel along the chain, but it becomes fainter at every stop, and only many passes make it loud. Choose 32 beads instead of 16: twice the length needs nearly four times the passes.</p>
       <p>AVBD does not abolish this limit, and the paper says so. With few passes, a force still needs several steps to get through a very long chain. What AVBD changes is what happens to the news in the meantime.</p>
-      <p class="see">In the sandbox: <a href="./#scene=bridge">Plank bridge</a>, <a href="./#scene=lab-fig4">A bridge of stiff and soft springs</a></p>
+      <p class="see">In the sandbox: <a href="./#scene=suspension">Suspension bridge</a>, <a href="./#scene=lab-fig4">A bridge of stiff and soft springs</a></p>
 
       <h2 id="stiff-and-soft">A stiff spring spoils a soft one</h2>
       <p>Now for the case that brings VBD to its knees. Three blocks hang below each other. The upper spring is soft, the lower one a thousand times as stiff, and both are easily strong enough. Yet with five passes per step, the soft spring stretches ten times as far as it should.</p>
@@ -113,7 +121,7 @@
 
       <p>Put yourself in the place of the middle block. The soft spring asks it gently to come up. The stiff one charges dearly for every hair’s breadth, so the block stays where the lower block is. Then it is the lower block’s turn, and the same spring keeps it where the middle block is. Each holds on to the other and every move is tiny. When the passes are used up, the two have come only a small part of the way back up, and gravity takes them down again. Every single decision is right, and the sum of them is wrong.</p>
       <p>More passes help, slowly: at a ratio of 1 : 10,000 even a hundred leave the spring far too long. And a chain or a stack is the extreme case: a link should not stretch at all, which would take a spring of infinite stiffness. If one simply enters a very large number instead, all neighbours of the link go deaf.</p>
-      <p class="see">In the sandbox: <a href="./#scene=springs">Stiff and soft springs</a>, <a href="./#scene=lab-fig2">Two springs, one stiff, one soft</a></p>
+      <p class="see">In the sandbox: <a href="./#scene=lab-fig4">A bridge of stiff and soft springs</a></p>
 
       <h2 id="multiplier">A force that is remembered</h2>
       <p>A spring that is stretched by <math><mrow><mi>C</mi></mrow></math> pulls with the force <math><mrow><mi>k</mi><mi>C</mi></mrow></math>, its stiffness times the stretch. No stretch, no pull. A rope that is modelled as a spring can hold a weight only by giving way.</p>
@@ -193,7 +201,7 @@
 
       <p>How many colours it takes depends on how many neighbours a body has, not on how many bodies there are. A larger pile makes the rounds longer, not more numerous, and a graphics card is made for long rounds.</p>
       <p>Older methods go through the contacts instead of the bodies, and there it is the contacts that need colours. That takes more of them, because a disc with six contacts already needs six. The last number under the figure counts them.</p>
-      <p class="see">In the sandbox: <a href="./#scene=avalanche">Hopper</a>, <a href="./#scene=piles">Rows of pyramids</a></p>
+      <p class="see">In the sandbox: <a href="./#scene=avalanche">Hopper flow</a>, <a href="./#scene=piles">Rows of pyramids</a></p>
 
       <h2 id="contacts">Touching and sliding</h2>
       <p>A table is a rope that can only push. If it could also pull, nobody could lift a cup from it. So the multiplier of a contact gets a bound: it may not fall below zero. Friction is a second multiplier, along the surface, and its bound depends on the first. It may be at most <math><mrow><mi>μ</mi></mrow></math> times as large as the push.</p>
@@ -210,7 +218,7 @@
         <figcaption><b>Figure 9.</b> <i>The cone of friction.</i> Drag the ring to tilt the slope. The red arrow is the force of the ground on the block, the sum of the two grey ones. The method cuts it off at the edge of the cone; once it is there, the block slides.</figcaption>
       </figure>
 
-      <p class="see">In the sandbox: <a href="./#scene=friction">Sliding blocks</a>, <a href="./#scene=cards">Card tower</a>, <a href="./#scene=arch">Masonry arch</a></p>
+      <p class="see">In the sandbox: <a href="./#scene=cards">Card tower</a>, <a href="./#scene=arch">Masonry arch</a></p>
 
       <h2 id="apart">Now take it apart</h2>
       <p>These were all the parts. In the last figure they work together on the two things that began this page, a stack and a chain, and each has a switch.</p>
@@ -251,12 +259,12 @@
       <p>All of this runs in the sandbox in three dimensions, with thousands of bodies, on your own graphics card. Throw something.</p>
       <p id="no-webgpu" class="note" hidden><b>Not in this browser, though.</b> The sandbox needs WebGPU. Current versions of Chrome, Edge and Safari have it, and so has Firefox on Windows and on newer Macs, if the graphics card and its driver allow it.</p>
       <ul class="plates">
-        <li><a href="./#scene=wall"><img src="./plates/wall.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Breakable wall</span></a></li>
-        <li><a href="./#scene=pendulum"><img src="./plates/pendulum.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Heavy pendulum</span></a></li>
-        <li><a href="./#scene=stack"><img src="./plates/stack.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Growing stack</span></a></li>
-        <li><a href="./#scene=cards"><img src="./plates/cards.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Card tower</span></a></li>
-        <li><a href="./#scene=chainmail"><img src="./plates/chainmail.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Chain mail</span></a></li>
-        <li><a href="./#scene=pile"><img src="./plates/pile.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Ring wall</span></a></li>
+        <li><a href="./#scene=wall"><img src="./scenes/wall.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Breakable wall</span></a></li>
+        <li><a href="./#scene=pendulum"><img src="./scenes/pendulum.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Heavy pendulum</span></a></li>
+        <li><a href="./#scene=amphora"><img src="./scenes/amphora.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Broken amphora</span></a></li>
+        <li><a href="./#scene=cards"><img src="./scenes/cards.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Card tower</span></a></li>
+        <li><a href="./#scene=chainmail"><img src="./scenes/chainmail.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Chain mail</span></a></li>
+        <li><a href="./#scene=pile"><img src="./scenes/pile.webp" alt="" width="640" height="400" loading="lazy" decoding="async" /><span>Ring wall</span></a></li>
       </ul>
       <p><a class="open" href="./">Open the sandbox</a></p>
 

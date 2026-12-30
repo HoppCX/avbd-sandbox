@@ -1,6 +1,6 @@
 // Films a visit to the production build from the first byte on, and says when what happened.
 //   npx vite build && node tools/film.mjs <directory for the frames> [hash] [seconds]
-//   DIST=elsewhere SIZE=390x844 THEME=dark KBPS=10000 VISITS=2 node tools/film.mjs ...      VISITS=2: the second visit finds its files in the cache
+//   DIST=elsewhere SIZE=390x844 THEME=light KBPS=10000 VISITS=2 node tools/film.mjs ...      VISITS=2: the second visit finds its files in the cache
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -13,7 +13,9 @@ if (!dir) throw new Error('Where should the frames go?');
 const [width, height] = (process.env.SIZE ?? '1280x800').split('x').map(Number);
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 }, build: { outDir: process.env.DIST ?? 'dist' }, logLevel: 'silent' });
 const browser = await chromium.launch({ args: WEBGPU });
-const context = await browser.newContext({ viewport: { width, height }, colorScheme: process.env.THEME === 'dark' ? 'dark' : 'light' });
+const context = await browser.newContext({ viewport: { width, height } });
+// As if chosen on an earlier visit; without that the page is dark.
+if (process.env.THEME === 'light') await context.addInitScript(() => localStorage.setItem('avbd.theme', 'day'));
 
 for (let visit = 1; visit <= Number(process.env.VISITS ?? 1); visit++) {
   const page = await context.newPage();

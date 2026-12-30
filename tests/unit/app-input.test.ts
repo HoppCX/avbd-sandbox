@@ -258,6 +258,39 @@ describe('fingers', () => {
   });
 });
 
+describe('a mouse', () => {
+  const press = (canvas: EventTarget, more: object): void => {
+    canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, offsetX: 400, offsetY: 300, ...more }));
+  };
+  const drag = (canvas: EventTarget): void => void canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerId: 1, pointerType: 'mouse', buttons: 1, offsetX: 460, offsetY: 300 }));
+
+  it('orbits with the right button or with Alt, and moves the view with Shift, whatever lies under it', () => {
+    for (const how of [{ button: 2 }, { altKey: true }, { ctrlKey: true }]) {
+      for (const shiftKey of [false, true]) {
+        const { canvas, camera, tools } = page(), before = camera.describe();
+        press(canvas, { ...how, shiftKey });
+        drag(canvas);
+        expect(tools.begin).not.toHaveBeenCalled();
+        const { yaw, target } = camera.describe();
+        expect(yaw !== before.yaw).toBe(!shiftKey);
+        expect(target[0] !== before.target[0] || target[2] !== before.target[2]).toBe(shiftKey);
+      }
+    }
+  });
+
+  it('orbits on empty space, and moves the view there with Shift', async () => {
+    for (const shiftKey of [false, true]) {
+      const { canvas, camera, tools } = page(), before = camera.describe();
+      tools.begin.mockResolvedValue(false);
+      press(canvas, { shiftKey });
+      drag(canvas);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(tools.begin).toHaveBeenCalledTimes(1);
+      expect(camera.describe().yaw !== before.yaw).toBe(!shiftKey);
+    }
+  });
+});
+
 describe('a held body', () => {
   const mouse = (canvas: EventTarget, type: string, offsetX: number, offsetY: number, buttons: number): void => {
     canvas.dispatchEvent(Object.assign(new Event(`pointer${type}`), { pointerId: 1, pointerType: 'mouse', button: 0, buttons, offsetX, offsetY }));
@@ -322,6 +355,25 @@ describe('keys', () => {
     expect(key('ArrowRight')).toBe(false);
     input.update(0.1);
     expect(camera.describe().target).not.toEqual(start);
+  });
+
+  it('fly with the letters, up and down as well, and leave E and Q to a piece that is about to be set', () => {
+    const { input, state, camera, key, canvas } = page();
+    const { target } = camera.describe();
+    expect(key('w')).toBe(false);
+    input.update(0.1);
+    expect(camera.describe().target).not.toEqual(target);
+    key('w', canvas, 'keyup');
+    expect(key('e')).toBe(false);
+    input.update(0.1);
+    key('e', canvas, 'keyup');
+    const [, height] = camera.describe().target;
+    expect(height).toBeGreaterThan(target[1]);
+    state.tool.value = 'spawn';
+    // Heard by the shortcuts, which turn the piece.
+    expect(key('e')).toBe(true);
+    input.update(0.1);
+    expect(camera.describe().target[1]).toBe(height);
   });
 
   it('steer a scene even when a slider was touched last, and leave the space bar to buttons', () => {

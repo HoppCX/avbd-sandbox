@@ -6,6 +6,7 @@ import { readWorld, writeWorld, type Origin, type SavedWorld } from '../../src/s
 import type { SceneDesc, SceneRuntime, Vec3 } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import type { Snapshot } from '../../src/sim/types.ts';
+import { FIXTURES } from '../fixtures.ts';
 
 const run = <T>(job: Generator<void, T>): T => {
   for (;;) {
@@ -29,7 +30,7 @@ const kept = (world: SavedWorld): SavedWorld => run(readWorld(run(writeWorld(wor
 
 describe('a world that is saved while it runs', () => {
   it('is where the bodies are now, and as fast', () => {
-    const scene = build('stack'), s = snapshotOf(scene);
+    const scene = FIXTURES['a stack']!(), s = snapshotOf(scene);
     s.poses.set([1, 2, 3, 0, 0, 0, 0.6, 0.8], 8);
     s.velocities.set([4, 0, 0, 0, 0, 5, 0], 12);
     const { bodies } = kept(run(freeze(s, view(scene)))).scene;
@@ -99,7 +100,7 @@ describe('a world that is saved while it runs', () => {
   });
 
   it('remembers the shape of a soft body that is squeezed at the moment', () => {
-    const scene = build('jelly'), s = snapshotOf(scene);
+    const scene = FIXTURES['soft blocks']!(), s = snapshotOf(scene);
     for (let i = 0; i < scene.bodies.length; i++) s.poses[8 * i + 1]! *= 0.5;
     const twice = kept(run(freeze(snapshotOf(kept(run(freeze(s, view(scene)))).scene), view(scene)))).scene;
     const before = scene.tets[7]!, after = twice.tets[7]!;

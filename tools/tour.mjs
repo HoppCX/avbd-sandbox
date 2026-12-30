@@ -1,6 +1,6 @@
-// Visits every plate of the catalogue in one sitting, as somebody leafing through them would: each is loaded as it stands, runs for a few ticks
+// Visits every scene of the catalogue in one sitting, as somebody going through them would: each is loaded as it stands, runs for a few ticks
 // and has to stay finite and free of errors. Fails after the last one, so that one broken scene does not hide the next.
-//   node tools/tour.mjs [n/count] [id ...]      "2/3": every third plate, beginning with the second
+//   node tools/tour.mjs [n/count] [id ...]      "2/3": every third scene, beginning with the second
 import { withApp } from './browser.mjs';
 
 const args = process.argv.slice(2);
@@ -11,10 +11,10 @@ const MOST_BODIES = 6000;
 
 const broken = [];
 await withApp({ width: 640, height: 400, renderScale: 0.5 }, async (open) => {
-  let page = await open('scene=stack');
+  let page = await open('scene=cards');
   const catalog = await page.evaluate(() => window.__avbd.state.catalog.value.map((d) => ({ id: d.id, options: (d.options ?? []).map(({ id, value }) => ({ id, value })) })));
   const chosen = args.length > 0 ? catalog.filter((d) => args.includes(d.id)) : catalog.filter((_, i) => i % count === turn - 1);
-  if (chosen.length === 0) throw new Error('There is no such plate.');
+  if (chosen.length === 0) throw new Error('There is no such scene.');
   for (const { id, options } of chosen) {
     const start = Date.now();
     const full = options.find((o) => o.id === 'count' && o.value > MOST_BODIES);
@@ -53,9 +53,9 @@ await withApp({ width: 640, height: 400, renderScale: 0.5 }, async (open) => {
     if (ok) continue;
     for (const p of new Set(problems)) console.log(`      ${p}`);
     broken.push(id);
-    // The next plate should not have to answer for this one.
+    // The next scene should not have to answer for this one.
     await page.close();
-    page = await open('scene=stack');
+    page = await open('scene=cards');
   }
 });
 if (broken.length > 0) throw new Error(`Broken: ${broken.join(', ')}`);

@@ -280,7 +280,9 @@ describe('traced lighting', () => {
     expect(at([cx, 0, cz]).sun).toBeLessThan(0.05);
     const edge = 0.25 * (1 + Math.abs(sun[0] / sun[1])); // a box throws its own height as well
     expect(at([cx - edge + 0.1, 0, cz]).sun).toBeLessThan(0.3);
-    expect(at([cx + edge + 0.15, 0, cz]).sun).toBeGreaterThan(0.85);
+    // Behind it the light comes back over half a penumbra, which the size of the sun decides, and the frame and a half that the shadow lags.
+    const penumbra = (sunTan * 0.85) / sun[1] ** 2;
+    expect(at([cx + edge + penumbra + 0.07, 0, cz]).sun).toBeGreaterThan(0.85);
     expect(at([cx + edge + 0.25, 0, cz]).sun).toBeGreaterThan(0.97);
 
     // Rays behind the averages: many on the box itself, whose light did not change, although it travels across the screen.

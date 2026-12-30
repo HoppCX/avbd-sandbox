@@ -56,10 +56,11 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
   const height = () => page.evaluate(() => document.querySelector('.inspector')?.clientHeight ?? 0);
   await step('a sheet scrolls past its sliders, grows and closes', async () => {
     await page.touchscreen.tap(...(await middleOf('.transport-panels .icon-button:last-child')));
+    await page.touchscreen.tap(...(await middleOf('#tab-solver')));
     await page.waitForSelector('.inspector .slider');
     await pause(500);
     assert.equal(await page.evaluate(() => document.querySelector('.masthead').clientWidth), 390, 'the title keeps its room above a sheet');
-    const low = await height(), options = () => page.evaluate(() => JSON.stringify(window.__avbd.state.options.value)), before = await options();
+    const low = await height(), options = () => page.evaluate(() => JSON.stringify([window.__avbd.state.options.value, window.__avbd.state.params.value])), before = await options();
     const slider = await middleOf('.inspector .slider');
     await drag(slider, [slider[0], slider[1] - 120], 8, 100);
     await until(() => document.querySelector('.inspector .scroll').scrollTop > 50);
@@ -84,7 +85,7 @@ await withPaperGpu({ width: 390, height: 844, touch: true }, async (open) => {
       await page.setViewportSize({ width, height });
       await pause(400);
       const wrong = await page.evaluate(() => {
-        const mine = [...document.querySelectorAll('.drive-pad, .drive-action, .drive .lever-names')], others = [...document.querySelectorAll('.transport, .instruments, .caption, .colophon > *, .masthead-nav')];
+        const mine = [...document.querySelectorAll('.drive-pad, .drive-action, .drive .lever-names')], others = [...document.querySelectorAll('.transport, .instruments, .caption, .corner-view > *, .masthead-bar')];
         const box = (e) => e.getBoundingClientRect(), meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         return mine.flatMap((e, i) => {
           const r = box(e), out = r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight, small = !e.matches('.lever-names') && Math.min(r.width, r.height) < 44;
@@ -150,7 +151,7 @@ for (const touch of [true, false]) {
         await page.setViewportSize({ width, height: 800 });
         await pause(60);
         const overlaps = await page.evaluate(() => {
-          const boxes = ['.transport', '.instruments', '.scale-bar', '.colophon .icon-button', '.masthead', '.tabs [role=tab]']
+          const boxes = ['.transport', '.instruments', '.corner-view', '.masthead', '.toolbar']
             .flatMap((name) => [...document.querySelectorAll(name)].map((e) => ({ name, box: e.getBoundingClientRect() }))).filter(({ box }) => box.width > 0);
           const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
           return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.name !== b.name && !apart(a.box, b.box)).map((b) => `${a.name} and ${b.name}`));

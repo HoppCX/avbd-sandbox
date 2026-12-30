@@ -5,7 +5,7 @@ import type { SceneDef, Vec3 } from '../types.ts';
 import { createRng, type Rng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
-import { PIGMENT, countOption, floor, integerOption, paint, read } from './common.ts';
+import { RAMP, countOption, floor, integerOption, paint, read, shadeOf } from './common.ts';
 
 const BODIES = countOption('count', 'Bodies', 500, 35_000, 2000, 6000);
 const CLOTH = integerOption('cloth', 'Cloth vertices per side', 30, 150, 100);
@@ -30,17 +30,13 @@ function jack(b: SceneBuilder, at: Vec3, rng: Rng, material: number): void {
 }
 
 /** Across the shower, from left to right. */
-const SWEEP = [PIGMENT.oxblood, PIGMENT.vermilion, PIGMENT.ochre, PIGMENT.sage, PIGMENT.verdigris, PIGMENT.prussian];
 const TONES = 11;
-const tone = (i: number): Vec3 => {
-  const t = (i / TONES) * (SWEEP.length - 1), k = Math.floor(t);
-  return v3.lerp([...SWEEP[k]!], [...SWEEP[k + 1]!], t - k);
-};
+const tone = (i: number): Vec3 => shadeOf(RAMP.ember, i / (TONES - 1));
 
 export const clothrain: SceneDef = {
   id: 'clothrain',
-  title: 'Rain on a sheet',
-  category: 'paper',
+  title: 'Ragdolls on cloth',
+  category: 'soft',
   figure: 'Fig. 14',
   caption: 'Thousands of jointed bodies fall on a sheet of 10,000 vertices pinned at its corners. Cloth, joints and contacts are solved together.',
   hint: 'Raise the body count toward the figure, or cut a corner free.',
@@ -51,7 +47,7 @@ export const clothrain: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(14);
     floor(b, [0.66, 0.68, 0.66]);
-    const sheet = paint(b, [0.42, 0.5, 0.56], { roughness: 0.8 });
+    const sheet = paint(b, [0.2, 0.25, 0.31], { roughness: 0.7 });
     const tones = Array.from({ length: TONES }, (_, i) => paint(b, tone(i), { roughness: 0.45 }));
 
     const spacing = SPAN / (side - 1);

@@ -5,7 +5,7 @@ import { transformWithOxc, type HtmlTagDescriptor, type Plugin } from 'vite';
 import { renderStills } from './still.ts';
 
 /** The faces of the first screen. */
-const FACES = ['serif-latin-700-normal', 'serif-latin-400-italic', 'serif-latin-400-normal', 'sans-latin-400-normal', 'mono-latin-400-normal'];
+const FACES = ['serif-latin-400-normal', 'geist-latin-wght-normal'];
 
 /**
  * The request for the device as a script. It waits for the first paint, because the graphics process of the browser does one thing after another,

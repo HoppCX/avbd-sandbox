@@ -11,7 +11,7 @@ const COUNT = countOption('count', 'Blocks', 2000, 110_000, 6000, 40_000);
 export const pile: SceneDef = {
   id: 'pile',
   title: 'Ring wall',
-  category: 'paper',
+  category: 'contact',
   figure: 'Fig. 1',
   caption: 'A thick circular wall of blocks held only by contact and friction, hit by a sphere weighing many tonnes. The paper runs this at 4 iterations per step.',
   hint: 'Raise the block count, then throw more weight at what is left standing.',
@@ -21,8 +21,8 @@ export const pile: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(11);
     floor(b);
-    const sand = paints(b, [[0.76, 0.66, 0.52], [0.7, 0.59, 0.45], [0.8, 0.72, 0.6], [0.64, 0.52, 0.39]], { roughness: 0.8, pattern: 2 });
-    const glazed = paints(b, ['teal', 'verdigris', [0.16, 0.5, 0.5]], { roughness: 0.5, pattern: 2 });
+    const sand = paints(b, [[0.8, 0.765, 0.7], [0.74, 0.7, 0.63], [0.85, 0.82, 0.76], [0.67, 0.625, 0.555]], { roughness: 0.8, pattern: 2 });
+    const glazed = paints(b, ['teal', 'prussian', [0.13, 0.27, 0.32]], { roughness: 0.4, pattern: 2 });
 
     // Proportions of the figure: the height grows with the radius, so the count fixes both.
     const rows = target < 12_000 ? 2 : target < 40_000 ? 3 : 5;
@@ -63,7 +63,7 @@ export const pile: SceneDef = {
       spin: rollingSpin([...velocity], radius),
       density: 2000,
       friction: 0.6,
-      material: paint(b, 'vermilion', { roughness: 0.4, pattern: 5 }),
+      material: paint(b, 'steel', { roughness: 0.2, metalness: 1 }),
     });
 
     b.params({ iterations: 4 });

@@ -19,7 +19,7 @@ const SLATS = 10;
 
 export const avalanche: SceneDef = {
   id: 'avalanche',
-  title: 'Hopper',
+  title: 'Hopper flow',
   category: 'scale',
   caption: 'Thousands of mixed blocks jam, arch and pour through the throat of a square hopper.',
   hint: 'Throw a ball into the hopper to break an arch over the throat.',
@@ -31,7 +31,7 @@ export const avalanche: SceneDef = {
     floor(b);
     const hopper = paint(b, 'slate', { roughness: 0.45, metalness: 0.5 });
     const tray = paint(b, 'umber', { roughness: 0.8, pattern: 1 });
-    const mats = paints(b, ['vermilion', 'ochre', 'bone', 'verdigris', 'prussian', 'blush'], { roughness: 0.6 });
+    const mats = paints(b, ['bone', 'slate', 'chalk', 'copper', 'charcoal', 'vermilion'], { roughness: 0.5 });
 
     const slope = Math.atan2(TOP - BOTTOM, MOUTH - THROAT);
     const length = Math.hypot(TOP - BOTTOM, MOUTH - THROAT);

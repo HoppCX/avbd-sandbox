@@ -53,7 +53,7 @@ export function createFrameStruct() {
     voidLow: 'vec4f',
     voidHigh: 'vec4f',
     ground: 'vec4f', // w = height
-    heart: 'vec4f',
+    heart: 'vec4f', // w = strip light behind the scene, in multiples of sky
     pool: 'vec4f', // inner, outer radius; haze start, haze end
     ink: 'vec4f', // w = grid strength
     /** Where the ramp for load or error begins, and 1 / its length. See scale.ts. */
@@ -150,7 +150,7 @@ export function writeFrame(out: FrameStruct, input: FrameInput, s: FrameState): 
   out.set('voidLow', [...bg.low, 0]);
   out.set('voidHigh', [...bg.high, 0]);
   out.set('ground', [...light.ground, s.groundY ?? 0]);
-  out.set('heart', [...light.heart, 0]);
+  out.set('heart', [...light.heart, light.strip]);
   out.set('pool', [light.pool[0] * stage, light.pool[1] * stage, cam.focus * 2, Math.max(60, cam.focus * 14)]);
   out.set('ink', [...hexToLinear(theme.ink), light.grid]);
   out.set('span', [...(s.span ?? [0, 1]), 0, 0]);

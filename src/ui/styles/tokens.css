@@ -1,5 +1,6 @@
-/* The page: paper, ink and one second colour. Everything else is spacing and rules.
-   --page equals the background of the 3D view (THEMES in src/render/theme.ts), so that the two are one sheet. */
+/* The two studios, the light one and the dark one: a backdrop, glass, ink, and one signal colour that is used where something has been changed or is
+   being touched. --page equals the background of the 3D view (THEMES in src/render/theme.ts), and the canvases take their inks from here
+   (src/ui/palette.ts). */
 
 @font-face {
   font-family: 'Avbd Math';
@@ -8,46 +9,61 @@
 }
 
 :root {
-  --page: #f4f1ea;
-  --slip: #fbf9f4;
-  --ink: #1c1b18;
-  --ink-2: #5c5850;
-  --ink-3: #6b665c;
-  --rule: #dcd6c9;
-  --rule-strong: #b9b2a3;
+  --page: #eceef0;
+  --slip: #fafbfc;
+  --ink: #16181b;
+  --ink-2: #555b63;
+  --ink-3: #636971;
+  --rule: #d8dce0;
+  --rule-strong: #b4bac1;
   /* Lines that are a control, such as a slider's track. */
-  --control: #8f8878;
-  --accent: #c9341a;
-  --on-accent: #fffaf3;
+  --control: #7f858d;
+  --accent: #c4361a;
+  --on-accent: #ffffff;
+  --glass: rgb(250 251 252 / 0.84);
+  /* Under the pointer, and chosen. */
+  --hover: rgb(20 24 30 / 0.06);
+  --chosen: rgb(20 24 30 / 0.1);
+  --edge-light: rgb(255 255 255 / 0.7);
+  --shadow: 0 0 0 1px rgb(20 24 30 / 0.07), 0 10px 30px rgb(20 24 30 / 0.1);
   color-scheme: light;
 
   --serif: 'Libertinus Serif', 'Linux Libertine O', 'Palatino Linotype', serif;
-  --sans: 'Libertinus Sans', 'Linux Biolinum O', Optima, sans-serif;
-  --mono: 'Libertinus Mono', ui-monospace, monospace;
+  --sans: 'Geist Variable', system-ui, sans-serif;
 
-  /* Libertinus has a small x-height, so these run a step larger than they would in a grotesque. */
-  --t-small: 0.875rem;
-  --t-body: 0.9375rem;
-  --t-text: 1.0625rem;
-  --t-title: 1.25rem;
+  --t-small: 0.75rem;
+  --t-body: 0.8125rem;
+  --t-text: 0.875rem;
+  --t-title: 1.875rem;
 
-  --edge: 20px;
-  --dock: 52px;
+  --edge: 16px;
+  --bar: 40px;
+  --dock: 56px;
+  /* The panel on the right, and the list of scenes on the left. */
+  --side: 328px;
+  --drawer: 376px;
+  --round: 14px;
+  --round-small: 8px;
   /** The height of a control under a mouse; grows for fingers. */
   --hit: 28px;
 }
 
 :root[data-theme='night'] {
-  --page: #10172a;
-  --slip: #161e33;
-  --ink: #ece7da;
-  --ink-2: #a9a696;
-  --ink-3: #9a988c;
-  --rule: #303a54;
-  --rule-strong: #56627f;
-  --control: #6b7899;
-  --accent: #ff6b4a;
-  --on-accent: #10172a;
+  --page: #0b0c0e;
+  --slip: #14161a;
+  --ink: #ecebe6;
+  --ink-2: #a8a8a3;
+  --ink-3: #888983;
+  --rule: #2a2d33;
+  --rule-strong: #454a52;
+  --control: #747a83;
+  --accent: #ff6a3d;
+  --on-accent: #14100e;
+  --glass: rgb(20 22 26 / 0.8);
+  --hover: rgb(255 255 255 / 0.06);
+  --chosen: rgb(255 255 255 / 0.11);
+  --edge-light: rgb(255 255 255 / 0.06);
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 14px 40px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }
 
@@ -60,10 +76,11 @@ body {
   overscroll-behavior: none;
   background: var(--page);
   color: var(--ink);
-  font: 400 var(--t-body) / 1.4 var(--sans);
+  font: 400 var(--t-body) / 1.45 var(--sans);
   /* Every figure in a column has the same width, so numbers need no typewriter face. */
   font-variant-numeric: lining-nums tabular-nums;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -72,7 +89,7 @@ body {
 .sketch { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: set-up 0.45s cubic-bezier(0.3, 0, 0.3, 1); }
 .sketch.is-done { opacity: 0; transition: opacity 0.6s; }
 @keyframes set-up { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
-/* While the next plate is set up, this one fades into the paper. */
+/* While the next scene is set up, this one fades into the backdrop. */
 #view { transition: opacity 0.25s ease-out; }
 .is-leafing #view { opacity: 0.2; transition-delay: 0.1s; }
 ::view-transition-group(root) { animation-duration: 0.35s; }
@@ -82,13 +99,14 @@ body {
 h1, h2, h3, p, ul, dl, dd, figure { margin: 0; padding: 0; }
 h1, h2, h3 { font: inherit; }
 ul { list-style: none; }
-button, input, select { font: inherit; color: inherit; }
+hr { margin: 6px 0; border: 0; border-top: 1px solid var(--rule); }
+button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 button:disabled { cursor: default; }
 kbd { font: inherit; }
 
-math { font-family: 'Avbd Math', 'Libertinus Math', math; font-size: 1.06em; }
-b { font-weight: 700; }
+math { font-family: 'Avbd Math', 'Libertinus Math', math; font-size: 1.15em; }
+b { font-weight: 600; }
 .accent { color: var(--accent); }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -100,18 +118,23 @@ b { font-weight: 700; }
   clip-path: inset(50%); white-space: nowrap;
 }
 
-/* A slip of paper laid on the plate: heavy rule above, hairlines around, like a table float. */
-.slip { background: var(--slip); border: 1px solid var(--rule); border-top: 2px solid var(--ink); }
+/* A pane of dark or light glass over the scene. The bright line along its upper edge is where the light catches it. */
+.slip { border-radius: var(--round); background: var(--glass); box-shadow: inset 0 1px 0 var(--edge-light), var(--shadow); backdrop-filter: blur(20px) saturate(1.5); -webkit-backdrop-filter: blur(20px) saturate(1.5); }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root, :root[data-theme='night'] { --glass: var(--slip); }
 }
 
 /* Readers who have asked for more contrast get one ink and stronger rules; those with colours of their own get those. */
 @media (prefers-contrast: more) {
-  :root, :root[data-theme='night'] { --ink-2: var(--ink); --ink-3: var(--ink); --rule: var(--control); --rule-strong: var(--ink); --control: var(--ink); }
+  :root, :root[data-theme='night'] { --ink-2: var(--ink); --ink-3: var(--ink); --rule: var(--control); --rule-strong: var(--ink); --control: var(--ink); --glass: var(--slip); --shadow: 0 0 0 1px var(--ink); }
 }
 @media (forced-colors: active) {
-  :root, :root[data-theme='night'] { --page: Canvas; --slip: Canvas; --ink: CanvasText; --ink-2: CanvasText; --ink-3: CanvasText; --rule: GrayText; --rule-strong: CanvasText; --control: CanvasText; --accent: Highlight; --on-accent: HighlightText; }
-  .slider > div, .check-box, .key-line, .swatch, .ramp, .cost-bar, .loading-rule, .transport-tools::after { forced-color-adjust: none; }
+  :root, :root[data-theme='night'] { --page: Canvas; --slip: Canvas; --glass: Canvas; --ink: CanvasText; --ink-2: CanvasText; --ink-3: CanvasText; --rule: GrayText; --rule-strong: CanvasText; --control: CanvasText; --accent: Highlight; --on-accent: HighlightText; }
+  .slip { border: 1px solid CanvasText; }
+  .icon-button[aria-pressed='true'], .choice.is-on { outline: 2px solid Highlight; }
+  .slider > div, .check-box, .key-line, .swatch, .ramp, .cost-bar, .loading-rule { forced-color-adjust: none; }
 }

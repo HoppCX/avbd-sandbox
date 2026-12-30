@@ -1,19 +1,21 @@
 // The parts of the interface that quote the paper or promise something: algorithm listing, parameters, shortcuts, index.
 import { describe, expect, it, vi } from 'vitest';
-import type { AppActions } from '../../src/app/state.ts';
+import type { AppActions, AppState } from '../../src/app/state.ts';
 import { createState, presentScene, SPAWN_MATERIALS, stateActions } from '../../src/app/state.ts';
+import { findDef } from '../../src/app/catalog.ts';
 import { FIGURES } from '../../src/lab/figures.ts';
 import { SCENES } from '../../src/scene/catalog.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import { ALGORITHM, ALGORITHM_GROUPS } from '../../src/ui/algorithm.tsx';
-import { MOCK_CATALOG } from '../../src/ui/mock/catalog.ts';
+import { MOCK_CATALOG } from './ui-catalog.ts';
 import { PARAMS, SWITCHES } from '../../src/ui/params.tsx';
-import { filterKept, filterScenes, neighbourEntry, sectionOf } from '../../src/ui/plates.ts';
+import { filterKept, filterScenes, neighbourEntry } from '../../src/ui/sections.ts';
 import { loadNeighbour, matchShortcut, SHORTCUTS, type KeyPress } from '../../src/ui/shortcuts.ts';
+import { TOOLS } from '../../src/ui/tools.ts';
 
 const actionStub = (): AppActions => ({
   loadScene: vi.fn(), prepareScene: vi.fn(), setOption: vi.fn(), setParam: vi.fn(), resetParams: vi.fn(), setView: vi.fn(), setTool: vi.fn(), setToolOptions: vi.fn(),
-  togglePlay: vi.fn(), step: vi.fn(), slowDown: vi.fn(), rewind: vi.fn(), scrub: vi.fn(), stepBack: vi.fn(), undo: vi.fn(), retry: vi.fn(), saveReplay: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), tour: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
+  togglePlay: vi.fn(), step: vi.fn(), slowDown: vi.fn(), rewind: vi.fn(), scrub: vi.fn(), stepBack: vi.fn(), undo: vi.fn(), retry: vi.fn(), saveReplay: vi.fn(), reset: vi.fn(), setSpeed: vi.fn(), setSound: vi.fn(), resetCamera: vi.fn(), lookFrom: vi.fn(), orbit: vi.fn(), tour: vi.fn(), shareLink: vi.fn(), saveImage: vi.fn(),
   toggleRecording: vi.fn(), drive: vi.fn(), restart: vi.fn(), holdWorld: vi.fn(), releaseWorld: vi.fn(), saveWorld: vi.fn(), copyWorld: vi.fn(), openWorld: vi.fn(),
   openKept: vi.fn(), removeKept: vi.fn(), renameWorld: vi.fn(), turnPiece: vi.fn(), copyPiece: vi.fn(), compare: vi.fn(), moveDivider: vi.fn(),
 });
@@ -71,9 +73,10 @@ describe('shortcuts', () => {
     expect(matchShortcut(press(' '), 'other', [])?.group).toBe('Time');
   });
   it('leave keys to scenes that take them', () => {
-    expect(matchShortcut(press('s'), 'other', [])?.what).toBe('Spawn a body');
-    expect(matchShortcut(press('s'), 'other', ['w', 'a', 's', 'd'])).toBeNull();
-    expect(matchShortcut(press('t'), 'other', ['w', 'a', 's', 'd'])).not.toBeNull();
+    expect(matchShortcut(press('t'), 'other', [])?.what).toBe('Throw a ball');
+    expect(matchShortcut(press('t'), 'other', ['t'])).toBeNull();
+    // The letters that fly the camera or steer a scene are never shortcuts.
+    for (const key of 'wasd') expect(matchShortcut(press(key), 'other', []), key).toBeNull();
     // Space can be taken too, but pausing stays possible.
     expect(matchShortcut(press(' '), 'other', [' '])).toBeNull();
     expect(matchShortcut(press('k'), 'other', [' '])?.what).toBe('Pause or continue');
@@ -93,6 +96,49 @@ describe('shortcuts', () => {
     run();
     expect(state.ui.toolOptionsOpen.value).toBe(false);
   });
+  it('say nothing about a tool that has been used', () => {
+    const state = createState(), actions = { ...actionStub(), ...stateActions(state) };
+    state.used.value = new Set(['blast']);
+    matchShortcut(press('3'), 'other', [])!.run(state, actions, '3');
+    expect(state.tool.value).toBe('blast');
+    expect(state.notice.value).toBeNull();
+  });
+  it('number the tools as the dock does', () => {
+    const state = createState(), actions = { ...actionStub(), ...stateActions(state) };
+    TOOLS.forEach(({ id, shortcut }, i) => {
+      expect(shortcut).toBe(String(i + 1));
+      matchShortcut(press(shortcut), 'other', [])!.run(state, actions, shortcut);
+      expect(state.tool.value).toBe(id);
+    });
+  });
+  it('turn a piece only while one is about to be set', () => {
+    const state = createState(), actions = { ...actionStub(), ...stateActions(state) }, run = (key: string) => matchShortcut(press(key), 'other', [])!.run(state, actions, key);
+    run('e');
+    expect(actions.turnPiece).not.toHaveBeenCalled();
+    state.tool.value = 'spawn';
+    run('e');
+    run('q');
+    expect(vi.mocked(actions.turnPiece).mock.calls).toEqual([[false], [true]]);
+  });
+  it('step through the speeds and stop at either end', () => {
+    const state = createState(), actions = { ...actionStub(), ...stateActions(state) }, run = (key: string) => matchShortcut(press(key), 'other', [])!.run(state, actions, key);
+    run('-');
+    expect(state.speed.value).toBe(0.5);
+    for (let i = 0; i < 9; i++) run('=');
+    expect(state.speed.value).toBe(2);
+  });
+  it('close one thing after another with Escape', () => {
+    const { ui } = createState(), state = { ui } as AppState, run = () => matchShortcut(press('Escape'), 'other', [])!.run(state, actionStub(), 'Escape');
+    ui.inspector.value = 'scene';
+    ui.browser.value = true;
+    ui.toolOptionsOpen.value = true;
+    run();
+    expect([ui.toolOptionsOpen.value, ui.browser.value, ui.inspector.value]).toEqual([false, true, 'scene']);
+    run();
+    expect([ui.browser.value, ui.inspector.value]).toEqual([false, 'scene']);
+    run();
+    expect(ui.inspector.value).toBeNull();
+  });
   it('find nothing to open for a tool without options', () => {
     const state = createState();
     const actions = { ...actionStub(), ...stateActions(state) };
@@ -100,7 +146,7 @@ describe('shortcuts', () => {
     expect(state.tool.value).toBe('cut');
     expect(state.ui.toolOptionsOpen.value).toBe(false);
   });
-  it('count from the plate that has been asked for, so that every press of an arrow moves on by one', () => {
+  it('count from the scene that has been asked for, so that every press of an arrow moves on by one', () => {
     const state = createState();
     state.catalog.value = MOCK_CATALOG;
     state.scene.value = MOCK_CATALOG[2]!;
@@ -108,7 +154,17 @@ describe('shortcuts', () => {
     for (let i = 0; i < 9; i++) loadNeighbour(state, actions, 1);
     expect(state.coming.value).toBe(MOCK_CATALOG[11]);
   });
-  it('walk through the plates and wrap around', () => {
+  it('do not leaf from the scenes into the exercises', () => {
+    const state = createState(), actions = actionStub(), exercise = { ...MOCK_CATALOG[0]!, id: 'ex-1', category: 'exercises' as const };
+    state.catalog.value = [...MOCK_CATALOG, exercise, { ...exercise, id: 'ex-2' }];
+    state.scene.value = MOCK_CATALOG.at(-1)!;
+    loadNeighbour(state, actions, 1);
+    expect(actions.loadScene).toHaveBeenLastCalledWith(MOCK_CATALOG[0]!.id);
+    state.scene.value = exercise;
+    loadNeighbour(state, actions, -1);
+    expect(actions.loadScene).toHaveBeenLastCalledWith('ex-2');
+  });
+  it('walk through the scenes and wrap around', () => {
     const state = createState();
     const actions = actionStub();
     state.catalog.value = MOCK_CATALOG;
@@ -124,7 +180,7 @@ describe('shortcuts', () => {
   });
 });
 
-describe('index of plates', () => {
+describe('list of scenes', () => {
   const ids = (q: string) => filterScenes(MOCK_CATALOG, q).map((d) => d.id);
   it('filters by number, title, caption and category, all words required', () => {
     expect(ids('fig. 13')).toEqual(['wall']);
@@ -136,12 +192,12 @@ describe('index of plates', () => {
   it('keeps side-by-side figures apart from the scenes with the same number', () => {
     const numbers = SCENES.map((d) => d.figure).filter(Boolean);
     expect(new Set(numbers).size).toBe(numbers.length);
-    expect(FIGURES.every((f) => sectionOf({ id: f.id, category: 'paper' }) === 'lab')).toBe(true);
+    expect(FIGURES.every((f) => findDef(f.id)?.category === 'lab')).toBe(true);
   });
   it('finds the worlds of the visitor by their titles', () => {
     const worlds = [{ title: 'Tall tower' }, { title: 'Bridge no. 2' }];
     expect(filterKept(worlds, 'TOWER')).toEqual([worlds[0]]);
-    expect(filterKept(worlds, 'your plates')).toEqual(worlds);
+    expect(filterKept(worlds, 'your scenes')).toEqual(worlds);
     expect(filterKept(worlds, '')).toEqual(worlds);
   });
   it('moves by rows and columns', () => {

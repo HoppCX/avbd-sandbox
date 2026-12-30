@@ -7,7 +7,7 @@ bytes. `src/scene/serial.ts` writes and reads them, `src/scene/serial-bytes.ts` 
 
 Bodies with their poses and velocities, their shapes and materials, joints and springs that still hold, soft bodies with their shape at rest, cloth without
 the triangles that have been torn out, the solver parameters and the camera. A scene of the catalogue also keeps its name, its options and the time, so
-that its script goes on: a rover still drives, a flag still blows.
+that its script goes on: a crane still obeys, a flag still blows.
 
 Not kept: the multipliers and stiffnesses of the last step. A loaded world finds them again as every scene does when it starts, within a few steps.
 
@@ -20,7 +20,7 @@ returns it, so that loading, reset, camera and options work as for any other. `r
 and `recall` gives it back its notes (`SceneDesc.memory`, stored as JSON): a value counts only if the script has one of the same kind in the same place.
 
 Worlds of the category `own` are kept without being asked for: 1.2 seconds after the last change, before time starts to run, and when the page is hidden.
-They go to IndexedDB (`src/app/shelf.ts`), the last twelve of them, and to the index of plates. `#mine=` in the address names one in this browser. A
+They go to IndexedDB (`src/app/shelf.ts`), the last twelve of them, and to the list of scenes. `#mine=` in the address names one in this browser. A
 world that came by a link keeps the link in the address until something is built on it.
 
 ## Placing pieces

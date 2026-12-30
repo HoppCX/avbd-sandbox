@@ -29,7 +29,7 @@ const STRETCH = 12;
 const PATIENCE = 180_000;
 
 await withApp({ width: 1000, height: 620, renderScale: 0.5 }, async (open) => {
-  let page = await open('scene=stack');
+  let page = await open('scene=cards');
   const catalog = await page.evaluate(() => window.__avbd.state.catalog.value.map((d) => ({ id: d.id, options: (d.options ?? []).map(({ id, min, max, value }) => ({ id, min, max, value })) })));
   const done = [];
   const size = () => page.viewportSize();
@@ -136,7 +136,7 @@ await withApp({ width: 1000, height: 620, renderScale: 0.5 }, async (open) => {
         done.push(await /** @type {() => Promise<string>} */ (trick)());
         count++;
         if (page.problems.length > 0) break;
-        // A click may have led to the article or to another plate; the old page is then taken down under the question.
+        // A click may have led to the article or to another scene; the old page is then taken down under the question.
         const here = await page.evaluate(() => document.querySelector('#view') !== null).catch(() => null);
         if (here) continue;
         await page.waitForLoadState();

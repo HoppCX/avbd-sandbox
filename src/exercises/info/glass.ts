@@ -11,5 +11,4 @@ export const GLASS: ExerciseInfo = {
   building: true,
   still: true,
   score: { of: 'moves', unit: ['move', 'moves'], three: 5, two: 8 },
-  fits: ['bridge', 'tensegrity'],
 };

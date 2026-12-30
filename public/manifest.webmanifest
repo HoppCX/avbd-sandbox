@@ -1,14 +1,14 @@
 {
   "name": "AVBD Sandbox",
   "short_name": "AVBD",
-  "description": "A physics laboratory: Augmented Vertex Block Descent, running on your graphics card.",
+  "description": "A real-time physics laboratory for Augmented Vertex Block Descent, on your graphics card.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f4f1ea",
-  "theme_color": "#f4f1ea",
+  "background_color": "#0b0c0e",
+  "theme_color": "#0b0c0e",
   "categories": ["education", "simulation"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

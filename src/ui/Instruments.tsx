@@ -49,13 +49,15 @@ export function Instruments(): JSX.Element | null {
   if (small && !open) return null;
   const toggle = () => void (state.ui.instrumentsOpen.value = !open);
   const lab = state.lab.value;
-  // Zeros and an empty chart say nothing. From the first measured tick on it stays, also from plate to plate.
+  // Zeros say nothing. From the first measured tick on they stay, also from scene to scene.
   if (state.stats.value.tick > 0) measured.current = true;
+  // A figure is about its curve, and so is a comparison. Otherwise one line will do until somebody asks for more.
+  if (!open && !lab && !state.compare.value) return <Metrics blank={!measured.current} onOpen={toggle} />;
   return (
     <section class={`instruments slip${open ? ' is-open' : ''}${lab ? ' is-lab' : ''}${leaving && small ? ' is-leaving' : ''}${open || measured.current ? '' : ' is-blank'}`} aria-label="Measurements" ref={sheet}>
       <SheetGrip />
       <IconButton class="corner" icon={small ? 'close' : open ? 'shrink' : 'expand'} label={open ? 'Smaller' : 'Larger'} shortcut={small ? undefined : 'M'} expanded={open} onClick={toggle} />
-      <Readouts />
+      {open && <Readouts />}
       <div class="scroll">
         {lab ? <LabPanel model={lab} tall={open} /> : open ? <Recorder /> : <CompactStrip />}
       </div>
@@ -63,11 +65,31 @@ export function Instruments(): JSX.Element | null {
   );
 }
 
+const Full = (): JSX.Element => <p class="warning" role="alert">A GPU buffer is full, so some contacts are being skipped. Try fewer bodies.</p>;
+
+/** What is being solved and how fast, in one line. */
+function Metrics({ blank, onOpen }: { blank: boolean; onOpen(): void }): JSX.Element {
+  const { state } = useUi(), { tick, bodies, contacts, gpu, overflow } = state.stats.value, ms = gpuTotals(gpu), fps = Math.round(state.fps.value);
+  const count = (n: number): string => (tick > 0 ? formatCount(n) : '\u2013');
+  return (
+    <div class={`instruments is-line${blank ? ' is-blank' : ''}`}>
+      {overflow && <Full />}
+      <button type="button" class="metrics tip-above" aria-label="Measurements" aria-expanded={false} aria-keyshortcuts="M" onClick={onOpen}>
+        <span><b>{count(bodies)}</b> bodies</span>
+        <span><b>{count(contacts)}</b> contacts</span>
+        {ms && <span><b>{formatMs(ms.solver)}</b> ms</span>}
+        {fps > 0 && <span class="is-last"><b>{fps}</b> fps</span>}
+        <span class="tip" aria-hidden="true">Measurements<kbd>M</kbd></span>
+      </button>
+    </div>
+  );
+}
+
 function Readouts(): JSX.Element {
   const { state } = useUi();
   const stats = state.stats.value;
   const ms = gpuTotals(stats.gpu);
-  /** Between two plates there is nothing to count. */
+  /** Between two scenes there is nothing to count. */
   const count = (n: number): string => (stats.tick > 0 ? formatCount(n) : '\u2013');
   const cells: readonly (readonly [string, string, string?])[] = [
     ['bodies', count(stats.bodies)],
@@ -83,16 +105,16 @@ function Readouts(): JSX.Element {
           <div key={name} title={title}><dt>{name}</dt><dd>{value}</dd></div>
         ))}
       </dl>
-      {stats.overflow && <p class="warning" role="alert">A GPU buffer is full, so some contacts are being skipped. Try fewer bodies.</p>}
+      {stats.overflow && <Full />}
     </>
   );
 }
 
 /** Two worlds side by side are told apart by the kind of line, so there is room for one quantity only: the one that their titles give. */
-function CompactStrip(): JSX.Element {
+function CompactStrip(): JSX.Element | null {
   const { state } = useUi();
   const names = state.compare.value?.names;
-  if (!names) return <Strip strip="length" series={['jointError', 'penetration']} height={92} xLabels aside={<CompactKey />} />;
+  if (!names) return null;
   const series: HistorySeries = state.readings.value.kind === 'joints' ? 'jointError' : 'penetration';
   const { color } = SERIES[series], sameMethod = names[0].method === names[1].method;
   const aside = (
@@ -102,15 +124,6 @@ function CompactStrip(): JSX.Element {
     </ul>
   );
   return <Strip strip="length" series={[series]} height={92} xLabels aside={aside} />;
-}
-
-function CompactKey(): JSX.Element {
-  return (
-    <ul class="key">
-      <li><Swatch color={SERIES.jointError.color} />joints</li>
-      <li><Swatch color={SERIES.penetration.color} />penetration</li>
-    </ul>
-  );
 }
 
 /** Reads the ring buffer into arrays that are reused from one redraw to the next. */
@@ -183,7 +196,7 @@ function Recorder(): JSX.Element {
   const log = useSignal(false);
   const on = chosen.value;
   const strips = STRIP_ORDER.map((id) => ({ id, series: HISTORY_SERIES.filter((s) => SERIES[s].strip === id && on[s]) })).filter((s) => s.series.length > 0);
-  // As tall as fits between the caption and the dock.
+  // As tall as fits between the title and the dock.
   const height = Math.round(Math.min(120, Math.max(56, (window.innerHeight - 645) / Math.max(1, strips.length))));
   return (
     <>

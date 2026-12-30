@@ -1,10 +1,8 @@
 import type { JSX } from 'preact';
 import type { ColorMode, Quality, ViewSettings } from '../render/types.ts';
 import { effectiveView, type ColorLegend } from '../app/state.ts';
-import { CaptureButtons } from './Colophon.tsx';
 import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider, type Choice } from './controls.tsx';
-import { narrow } from './media.ts';
 import { linearScale, logScale } from './scales.ts';
 import { setTheme } from './theme.ts';
 
@@ -42,7 +40,7 @@ export function ViewTab(): JSX.Element {
       <section class="section">
         <div class="setting">
           <h3>Theme</h3>
-          <Choices label="Theme" value={view.theme} choices={[{ value: 'day', label: 'Day' }, { value: 'night', label: 'Night' }]} onChange={(v) => setTheme(actions, v)} />
+          <Choices label="Theme" value={view.theme} choices={[{ value: 'night', label: 'Dark' }, { value: 'day', label: 'Light' }]} onChange={(v) => setTheme(actions, v)} />
         </div>
         <div class="setting">
           <h3>Lighting</h3>
@@ -50,7 +48,7 @@ export function ViewTab(): JSX.Element {
         </div>
         <p class="aside">
           {lab ? 'Figures with several solvers run on the processor, so there is no collision tree on the GPU to trace rays through.'
-            : twins ? 'Rays go through one world at a time. They are back when the comparison ends.' : view.lighting === 'traced'
+            : twins ? 'Rays go through one scene at a time. They are back when the comparison ends.' : view.lighting === 'traced'
             ? 'Sun shadows and ambient occlusion follow rays through the solver\u2019s own collision tree, as in the paper. Slower.'
             : 'Shadow map and screen-space occlusion. Fast on any GPU.'}
         </p>
@@ -64,14 +62,14 @@ export function ViewTab(): JSX.Element {
       </section>
 
       <section class="section">
-        <h3>Draw over the scene</h3>
+        <h3>Overlays</h3>
         <div class="checks">{toggles(OVERLAYS)}</div>
       </section>
 
       <section class="section">
         <h3>Picture</h3>
         <div class="checks is-pairs">{toggles(QUALITY)}</div>
-        <Check label="Keep it smooth" checked={state.adaptive.value} onChange={(v) => void (state.adaptive.value = v)} />
+        <Check label="Adapt to the graphics card" checked={state.adaptive.value} onChange={(v) => void (state.adaptive.value = v)} />
         <p class="aside">{smoothness(state.adaptive.value, state.quality.value)}</p>
         <div class="field">
           <span class="field-name">Resolution</span>
@@ -83,24 +81,16 @@ export function ViewTab(): JSX.Element {
           <Slider label="Exposure" value={view.exposure} scale={EXPOSURE} mark={1} onChange={(v) => actions.setView('exposure', v)} />
           <NumberField label="Exposure" value={view.exposure} scale={EXPOSURE} unit="×" onChange={(v) => actions.setView('exposure', v)} />
         </div>
-        <button type="button" class="link" onClick={() => actions.resetCamera()}>Return the view</button>
       </section>
-
-      {narrow.value && (
-        <section class="section">
-          <h3>Take it with you</h3>
-          <CaptureButtons />
-        </section>
-      )}
     </div>
   );
 }
 
 function smoothness(adaptive: boolean, quality: Readonly<Quality>): string {
-  if (!adaptive) return 'Everything as set above, however long a picture takes.';
-  if (quality.scale < 1) return `Drawn at ${Math.round(100 * quality.scale)} % of the resolution at the moment, so that pictures come on time. What you set by hand stays.`;
-  if (quality.shadows < 1 || quality.occlusion < 1) return 'Shadows take fewer samples at the moment, so that pictures come on time.';
-  return 'Nothing had to be given up. Where the graphics card falls behind, resolution goes down in small steps.';
+  if (!adaptive) return 'Everything as set above, however long a frame takes.';
+  if (quality.scale < 1) return `Drawn at ${Math.round(100 * quality.scale)} % of the resolution at the moment, to hold the frame rate. What you set by hand stays.`;
+  if (quality.shadows < 1 || quality.occlusion < 1) return 'Shadows take fewer samples at the moment, to hold the frame rate.';
+  return 'Full quality at the moment. If the graphics card falls behind, resolution goes down in small steps.';
 }
 
 function Legend({ legend }: { legend: ColorLegend }): JSX.Element {

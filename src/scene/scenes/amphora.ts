@@ -11,10 +11,11 @@ export const MARBLES = integerOption('marbles', 'Marbles', 0, 190, 150);
 export const amphora: SceneDef = {
   id: 'amphora',
   title: 'Broken amphora',
-  category: 'structures',
+  category: 'fracture',
   caption: 'A clay jar full of glass marbles, glued together from sherds. A wooden ball bounces off. An iron one does not, and every crack that opens is one between two sherds.',
   hint: 'Press Space to throw another iron ball. With stronger clay the jar falls off its plinth almost whole.',
   keys: [' '],
+  controls: { action: 'Throw an iron ball' },
   options: [SHERDS, STRENGTH, MARBLES],
   ...late(() => import('./amphora-build.ts')),
 };

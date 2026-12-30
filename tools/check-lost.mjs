@@ -95,7 +95,7 @@ const CASES = [
 
 await withPaperGpu({ width: 800, height: 500 }, async (open) => {
   for (const [name, run] of CASES) {
-    const page = await open('scene=jenga');
+    const page = await open('scene=cards');
     await run(page);
     await page.close();
     console.log(`ok  ${name}`);

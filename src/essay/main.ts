@@ -25,19 +25,25 @@ const FIGURES: Readonly<Record<string, (s: Stage) => Figure>> = {
 };
 
 const root = document.documentElement;
-const dark = window.matchMedia('(prefers-color-scheme: dark)');
 const themeButton = document.querySelector<HTMLButtonElement>('#theme')!;
 
+/** The sandbox goes by the same choice, see src/ui/theme.ts. */
 function setTheme(night: boolean): void {
   root.dataset.theme = night ? 'night' : 'day';
-  themeButton.textContent = night ? 'Day' : 'Night';
-  themeButton.setAttribute('aria-label', night ? 'Read by day' : 'Read by night');
-  document.querySelector('meta[name="theme-color"]')!.setAttribute('content', night ? '#10172a' : '#f4f1ea');
+  themeButton.textContent = night ? 'Light' : 'Dark';
+  themeButton.setAttribute('aria-label', night ? 'Light page' : 'Dark page');
+  document.querySelector('meta[name="theme-color"]')!.setAttribute('content', night ? '#0b0c0e' : '#eceef0');
   repaintAll();
 }
-setTheme(dark.matches);
-dark.addEventListener('change', () => setTheme(dark.matches));
-themeButton.addEventListener('click', () => setTheme(root.dataset.theme !== 'night'));
+setTheme(root.dataset.theme !== 'day');
+themeButton.addEventListener('click', () => {
+  setTheme(root.dataset.theme !== 'night');
+  try {
+    localStorage.setItem('avbd.theme', root.dataset.theme!);
+  } catch {
+    // Then it is dark again next time.
+  }
+});
 
 // The first figure at once, the others when the reader comes near them.
 const near = new IntersectionObserver((entries) => {

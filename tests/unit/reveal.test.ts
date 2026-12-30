@@ -4,7 +4,7 @@ import { SCENES, defaultOptions } from '../../src/scene/catalog.ts';
 
 describe('the arrival of a scene', () => {
   it('knows how far every scene of the catalogue reaches', () => {
-    for (const id of ['wall', 'domino', 'flag', 'jelly', 'stack']) {
+    for (const id of ['wall', 'domino', 'flag', 'mangle', 'cards']) {
       const def = SCENES.find((s) => s.id === id)!, scene = def.build(defaultOptions(def));
       const { origin, length, radius } = extentOf(scene);
       expect([...origin, length, radius].every(Number.isFinite)).toBe(true);

@@ -8,7 +8,7 @@ import {
 import { decodeHash, encodeHash } from '../../src/app/hash.ts';
 import { TwinPast, TwinWorld, meanDistance } from '../../src/app/twin.ts';
 import { SCENES, defaultOptions, findScene } from '../../src/scene/catalog.ts';
-import type { SceneDef, SolverParams, Vec3 } from '../../src/scene/types.ts';
+import type { SceneDef, SceneDesc, SolverParams, Vec3 } from '../../src/scene/types.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import type { Mark, Past, SimWorld } from '../../src/sim/types.ts';
 
@@ -106,8 +106,8 @@ describe('readings', () => {
 
   it('speak of what the scene consists of', () => {
     expect(errorKind(findScene('pendulum')!.build({}))).toBe('joints');
-    expect(errorKind(findScene('stack')!.build({}))).toBe('contacts');
-    expect(errorKind(findScene('springs')!.build({}))).toBeNull();
+    expect(errorKind(findScene('cards')!.build({}))).toBe('contacts');
+    expect(errorKind({ joints: [], springs: [{ mode: 'spring' }] } as unknown as SceneDesc)).toBeNull();
     expect(readingLines({ kind: 'joints', errors: [0.004, 0.03], apart: 0.5 })).toEqual([['joints off by up to 4 mm'], ['joints off by up to 30 mm', '500 mm apart on average']]);
     expect(readingLines({ kind: null, errors: null, apart: null })).toEqual([[], []]);
   });

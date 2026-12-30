@@ -9,9 +9,8 @@
 
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef } from '../types.ts';
-import { createRng } from '../../math/rng.ts';
 import * as quat from '../../math/quat.ts';
-import { floor, integerOption, paint, paints, read } from './common.ts';
+import { floor, integerOption, paint, read } from './common.ts';
 
 const SIDE = integerOption('side', 'Rings per side', 7, 19, 13);
 const RING = 0.16;
@@ -22,7 +21,7 @@ const HEIGHT = 3.2;
 export const chainmail: SceneDef = {
   id: 'chainmail',
   title: 'Chain mail',
-  category: 'paper',
+  category: 'soft',
   figure: 'Fig. 12',
   caption: 'Hundreds of rings linked by contact alone, pinned at the four corners, catch a ball hundreds of times heavier than a ring.',
   hint: 'Grab a ring and pull, or raise the ring count. The thin wire needs small steps, so each frame takes three.',
@@ -30,23 +29,22 @@ export const chainmail: SceneDef = {
   build(options) {
     const side = read(options, SIDE);
     const b = new SceneBuilder();
-    const rng = createRng(5);
     floor(b, [0.74, 0.77, 0.8]);
-    const mats = paints(b, ['plum', 'verdigris', 'ochre', 'slate', 'rose', 'sage'], { roughness: 0.3, metalness: 0.75 });
-    const pinned = paint(b, 'iron', { roughness: 0.4, metalness: 0.8 });
+    const steel = paint(b, 'steel', { roughness: 0.24, metalness: 1 }), brass = paint(b, 'brass', { roughness: 0.26, metalness: 1 });
+    const pinned = paint(b, 'iron', { roughness: 0.45, metalness: 1 });
 
     const x = (i: number): number => (i - (side - 1) / 2) * SPACING;
     const ring = { radius: RING, tube: WIRE, segments: 8, density: 500 };
     for (let i = 0; i < side; i++) {
       for (let k = 0; k < side; k++) {
         const corner = (i === 0 || i === side - 1) && (k === 0 || k === side - 1);
-        b.ring({ ...ring, at: [x(i), HEIGHT, x(k)], motion: corner ? 'static' : 'dynamic', material: corner ? pinned : rng.pick(mats) });
+        b.ring({ ...ring, at: [x(i), HEIGHT, x(k)], motion: corner ? 'static' : 'dynamic', material: corner ? pinned : steel });
         // Upright connectors toward +x (standing in the XY plane) and toward +z (in the YZ plane).
         if (i + 1 < side) {
-          b.ring({ ...ring, at: [x(i) + SPACING / 2, HEIGHT, x(k)], rot: quat.fromAxisAngle([1, 0, 0], Math.PI / 2), material: rng.pick(mats) });
+          b.ring({ ...ring, at: [x(i) + SPACING / 2, HEIGHT, x(k)], rot: quat.fromAxisAngle([1, 0, 0], Math.PI / 2), material: brass });
         }
         if (k + 1 < side) {
-          b.ring({ ...ring, at: [x(i), HEIGHT, x(k) + SPACING / 2], rot: quat.fromAxisAngle([0, 0, 1], Math.PI / 2), material: rng.pick(mats) });
+          b.ring({ ...ring, at: [x(i), HEIGHT, x(k) + SPACING / 2], rot: quat.fromAxisAngle([0, 0, 1], Math.PI / 2), material: brass });
         }
       }
     }
@@ -56,7 +54,7 @@ export const chainmail: SceneDef = {
       // Just clear of the tops of the upright rings.
       at: [0, HEIGHT + RING + WIRE + radius + 0.01, 0],
       density: 500,
-      material: paint(b, 'sage', { roughness: 0.3 }),
+      material: paint(b, 'vermilion', { roughness: 0.16 }),
     });
 
     const span = (side - 1) * SPACING;

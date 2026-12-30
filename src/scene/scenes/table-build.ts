@@ -97,7 +97,7 @@ export const build: SceneDef['build'] = (options) => {
   const b = new SceneBuilder();
   floor(b, [0.8, 0.75, 0.68], 0.8);
   const wood = paint(b, 'umber', { roughness: 0.55, pattern: 1 });
-  const linen = paint(b, [0.17, 0.33, 0.5], { roughness: 0.9 });
+  const linen = paint(b, [0.1, 0.19, 0.29], { roughness: 0.85 });
   const w = tableware(b);
 
   const { x, z } = FLAT;

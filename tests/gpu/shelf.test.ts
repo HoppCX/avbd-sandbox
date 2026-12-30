@@ -86,7 +86,7 @@ describe('worlds of a visitor', () => {
     place(2);
     await worlds.keep();
     expect(scene.def).not.toBe(blank);
-    expect(scene.def).toMatchObject({ category: 'own', title: 'Untitled world' });
+    expect(scene.def).toMatchObject({ category: 'own', title: 'Untitled scene' });
     place(3);
     await worlds.keep();
     await worlds.rename('A row');
@@ -104,7 +104,7 @@ describe('worlds of a visitor', () => {
   it('are not saved while there is nothing to save', async () => {
     expect(await worlds.hold()).toBe(0);
     await worlds.copyLink();
-    expect(state.notice.value!.text).toBe('There is nothing on this plate yet.');
+    expect(state.notice.value!.text).toBe('There is nothing in this scene yet.');
     worlds.release();
     expect(copied).toEqual([]);
     worlds.built();
@@ -137,7 +137,7 @@ describe('worlds of a visitor', () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => { files.push(file as Blob); return 'blob:test'; });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
     state.notice.value!.action!.run();
-    await vi.waitFor(() => expect(names).toEqual(['untitled-world.avbd']));
+    await vi.waitFor(() => expect(names).toEqual(['untitled-scene.avbd']));
     const again = await decodeWorld(new Uint8Array(await files[0]!.arrayBuffer()));
     expect(again.scene.bodies).toHaveLength(desc.bodies.length);
   });
@@ -165,7 +165,7 @@ describe('worlds of a visitor', () => {
       return type === 'paste' ? new ClipboardEvent(type, { clipboardData: dataTransfer, cancelable: true }) : new DragEvent(type, { dataTransfer, cancelable: true });
     };
     scene = { def: blank, options: {} };
-    state.ui.overlay.value = 'plates';
+    state.ui.overlay.value = 'help';
     target.dispatchEvent(drop('paste', (d) => d.setData('text/plain', copied[0]!)));
     await vi.waitFor(() => expect(scene.def).not.toBe(blank));
     expect(state.ui.overlay.value).toBeNull();

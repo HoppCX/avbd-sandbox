@@ -1,4 +1,4 @@
-// One set of line icons on a 24-unit grid: 1.5 stroke, round joins, drawn like the small diagrams in a mechanics text.
+// One set of line icons on a 24-unit grid: 1.5 stroke, round joins.
 // Filled dots mark bodies and points of contact; dashes mark motion or something that is about to go.
 import type { ComponentChildren, JSX } from 'preact';
 
@@ -9,9 +9,8 @@ const art = {
   rewind: <><path d="M12.4 6.2 5 12l7.4 5.8z" /><path d="M20 6.2 12.6 12l7.4 5.8z" /></>,
   reset: <><path d="M5.2 13.2a7 7 0 1 0 1.9-6" /><path d="M6.6 3.2 6.8 7.6l4.3-.4" /></>,
 
-  // A tuning fork that rings, and one that does not.
-  sound: <><path d="M9.2 3.6v6.6a2.8 2.8 0 0 0 5.6 0V3.6M12 13v7.4" /><path d="M5.8 4.8c-.9 1.6-.9 3.6 0 5.2M18.2 4.8c.9 1.6.9 3.6 0 5.2M3.2 3.6c-1.5 2.4-1.5 5.2 0 7.6M20.8 3.6c1.5 2.4 1.5 5.2 0 7.6" /></>,
-  silence: <><path d="M9.2 3.6v6.6a2.8 2.8 0 0 0 5.6 0V3.6M12 13v7.4" /><path d="M4.6 19.4 19.4 4.6" /></>,
+  sound: <><path d="M4 9.6h3.4L12 5.6v12.8l-4.6-4H4z" /><path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" /></>,
+  silence: <><path d="M4 9.6h3.4L12 5.6v12.8l-4.6-4H4z" /><path d="m15.6 9.6 4.8 4.8M20.4 9.6l-4.8 4.8" /></>,
 
   // An open hand, seen from the back.
   grab: <path d="M8.2 13.4V6.6a1.45 1.45 0 0 1 2.9 0v4.6M11.1 10.8V5a1.45 1.45 0 0 1 2.9 0v5.9M14 10.9V6.2a1.4 1.4 0 0 1 2.8 0v5.2M16.8 11V8.6a1.3 1.3 0 0 1 2.6 0v5.6c0 4-2.5 6.6-6.2 6.6-2.9 0-4.6-1.2-6-3.6l-2.6-4.6c-.9-1.6 1-2.9 2.2-1.5l1.4 1.7" />,
@@ -45,7 +44,13 @@ const art = {
   rope: <><circle cx="5" cy="7" r="1.7" class="dot" /><circle cx="19" cy="7" r="1.7" class="dot" /><path d="M5.6 8.4c2 9.4 10.8 9.4 12.8 0" /></>,
   spring: <path d="M3 12h2.6l1.5-4.2 3 8.4 3-8.4 3 8.4 1.6-4.2H21" />,
 
-  plates: <path d="M4 5h6.6v6H4zM4 14.4h6.6M4 17h6.6M4 19.6h4.2M13.4 5H20v6h-6.6zM13.4 14.4H20M13.4 17H20M13.4 19.6h4.2" />,
+  grid: <path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z" />,
+  more: <><circle cx="5.6" cy="12" r="1.5" class="dot" /><circle cx="12" cy="12" r="1.5" class="dot" /><circle cx="18.4" cy="12" r="1.5" class="dot" /></>,
+  day: <><circle cx="12" cy="12" r="4" /><path d="M12 3.4v2.2M12 18.4v2.2M3.4 12h2.2M18.4 12h2.2M5.9 5.9l1.6 1.6M16.5 16.5l1.6 1.6M18.1 5.9l-1.6 1.6M7.5 16.5l-1.6 1.6" /></>,
+  night: <path d="M19.4 14.2A7.8 7.8 0 0 1 9.8 4.6a7.8 7.8 0 1 0 9.6 9.6z" />,
+  hide: <><path d="M9.6 5.9A9.6 9.6 0 0 1 12 5.6c5 0 8 4 9 6.4a12 12 0 0 1-2.4 3.5M14.2 14.3a3.2 3.2 0 0 1-4.5-4.5M6.4 7.3A12.2 12.2 0 0 0 3 12c1 2.4 4 6.4 9 6.4a9 9 0 0 0 4.2-1M4 4l16 16" /></>,
+  book: <path d="M12 6.8C10.4 5.4 7.600 5 4 5.200v12.600c3.600-.2 6.4.2 8 1.600 1.600-1.400 4.400-1.800 8-1.600V5.200c-3.600-.2-6.4.2-8 1.600zM12 6.8v12.600" />,
+  info: <><circle cx="12" cy="12" r="8" /><path d="M12 11.2v5" /><circle cx="12" cy="8" r="1.1" class="dot" /></>,
   plot: <><path d="M4.4 4.6v14.8h15.2" /><path d="m7.4 15.4 3.6-5.2 3 2.6 5-7" /></>,
   tune: <><path d="M4 7.4h8.2M17 7.4h3M4 16.6h3M11.8 16.6H20" /><circle cx="14.6" cy="7.4" r="2.3" /><circle cx="9.4" cy="16.6" r="2.3" /></>,
   share: <><path d="M13 5.2h6v6M18.6 5.6l-8 8" /><path d="M10.4 6.6H5.2v12.2h12.2v-5.2" /></>,

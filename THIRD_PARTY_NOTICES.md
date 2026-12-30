@@ -7,7 +7,7 @@ third parties. Vite, TypeScript, Vitest, Playwright and oxlint are used to build
 | --- | --- | --- |
 | [Preact](https://github.com/preactjs/preact) | panels | MIT |
 | [@preact/signals and @preact/signals-core](https://github.com/preactjs/signals) | interface state | MIT |
-| Libertinus Serif, Sans and Mono, as packaged by [Fontsource](https://fontsource.org) | text | SIL Open Font License 1.1 |
+| [Geist](https://github.com/vercel/geist-font) and Libertinus Serif, as packaged by [Fontsource](https://fontsource.org) | text | SIL Open Font License 1.1 |
 | `avbd-math.woff2`, a renamed subset of [Libertinus Math](https://github.com/alerque/libertinus) 7.051 | formulas | SIL Open Font License 1.1 |
 
 ## Preact
@@ -62,16 +62,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Libertinus fonts
+## Fonts
 
 Copyright notices, as each file or package states them:
 
 ```
-Libertinus Serif, Libertinus Mono (Fontsource packages): Google Inc.
+Geist (Fontsource package): Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
-Copyright 2025 The Libertinus Sans Project Authors (https://github.com/googlefonts/libertinus)
-LibertinusSans-Italic.ttf: Copyright 2025 The Libertinus Sans Project Authors (https://github.com/googlefonts/libertinus)
-LibertinusSans-Bold.ttf: Copyright 2025 The Libertinus Sans Project Authors (https://github.com/googlefonts/libertinus)
+Libertinus Serif (Fontsource package): Google Inc.
 
 Libertinus Math, from which avbd-math.woff2 is cut:
 Copyright © 2012-2024 The Libertinus Project Authors,

@@ -13,7 +13,6 @@ export const EXERCISES: readonly ExerciseInfo[] = [ONE_BALL, RIGHT_THREAD, DOMIN
 
 export const findExercise = (id: string | undefined): ExerciseInfo | undefined => EXERCISES.find((e) => e.id === id);
 export const exerciseNumber = (id: string): number => EXERCISES.findIndex((e) => e.id === id) + 1;
-export const exercisesFor = (scene: string): readonly ExerciseInfo[] => EXERCISES.filter((e) => e.fits.includes(scene));
 
 let works: Readonly<Record<string, ExerciseWork>> | null = null;
 let coming: Promise<void> | null = null;

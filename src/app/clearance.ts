@@ -47,7 +47,7 @@ export function measureInsets(port: { width: number; height: number }): Insets {
   const [dock] = boxes('.transport');
   // On small screens the dock spans the window and what opens above it is a sheet. Elsewhere that is a slip for a moment.
   const spans = dock !== undefined && dock.right - dock.left > 0.9 * port.width;
-  const panels = [...boxes('.inspector.is-open'), ...(spans ? boxes('.tool-slip') : []), ...boxes('.instruments.is-open')];
+  const panels = [...boxes('.browser'), ...boxes('.inspector.is-open'), ...(spans ? boxes('.tool-slip') : []), ...boxes('.instruments.is-open')];
   const work = panels.map(({ left, top, right, bottom }) => ({ left, right, bottom, top: isAcross({ left, top, right, bottom }, port.width) ? Math.max(top, HIGHEST * port.height) : top }));
   const insets = sceneInsets(port, work, boxes('.masthead, .instruments:not(.is-open)'));
   return dock ? { ...insets, bottom: Math.max(insets.bottom, port.height - dock.top) } : insets;

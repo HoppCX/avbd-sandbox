@@ -105,7 +105,7 @@ describe('the course of a figure', () => {
 
   it('gives the catalogue a scene to show', () => {
     const def = testFigure(), entry = labScene(def);
-    expect(entry).toMatchObject({ id: def.id, figure: 'Fig. 7', category: 'paper' });
+    expect(entry).toMatchObject({ id: def.id, figure: 'Fig. 7', category: 'lab' });
     expect(entry.build({}).bodies).toHaveLength(3 * chainScene({ color: [1, 1, 1] }).scene.bodies.length);
   });
 });

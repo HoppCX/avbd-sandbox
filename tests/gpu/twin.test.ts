@@ -4,9 +4,9 @@ import { rivalParams } from '../../src/app/compare.ts';
 import { TwinWorld, meanDistance } from '../../src/app/twin.ts';
 import { GpuWorld } from '../../src/gpu/world.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
-import { defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import type { SceneDesc } from '../../src/scene/types.ts';
 import type { SimWorld } from '../../src/sim/types.ts';
+import { springs } from '../fixtures.ts';
 import { trackMemory } from './helpers.ts';
 import { guardDevice, testGpu } from './worldRig.ts';
 
@@ -60,7 +60,7 @@ describe('two worlds side by side', () => {
   });
 
   it('go back in time together, and on from there', async () => {
-    const def = findScene('springs')!, world = await twins(def.build(defaultOptions(def)), { by: 'method' });
+    const world = await twins(springs(), { by: 'method' });
     await run(world, 20);
     const { past } = world, mark = past!.mark();
     const then = await Promise.all([world.first.readState(), world.second.readState()]);
@@ -85,7 +85,7 @@ describe('two worlds side by side', () => {
   });
 
   it('come apart where plain VBD fails, and say by how much', async () => {
-    const def = findScene('springs')!, scene = def.build(defaultOptions(def)), world = await twins(scene, { by: 'method' });
+    const scene = springs(), world = await twins(scene, { by: 'method' });
     expect([world.first.params.method, world.second.params.method]).toEqual(['avbd', 'vbd']);
     await run(world, 60);
     const moving = scene.bodies.flatMap((d, i) => (d.motion === 'dynamic' ? [i] : []));
@@ -97,7 +97,7 @@ describe('two worlds side by side', () => {
   });
 
   it('leave nothing behind when they part', async () => {
-    const gpu = await testGpu(), def = findScene('springs')!, scene = def.build(defaultOptions(def));
+    const gpu = await testGpu(), scene = springs();
     const memory = trackMemory(gpu.device);
     try {
       const first = await GpuWorld.create(gpu, scene);

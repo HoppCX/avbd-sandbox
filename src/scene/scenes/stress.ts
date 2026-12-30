@@ -3,7 +3,7 @@
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
-import { countOption, floor, paint, paints, read } from './common.ts';
+import { RAMP, countOption, floor, paint, read, shadeOf } from './common.ts';
 
 const COUNT = countOption('count', 'Boxes', 1000, 200_000, 10_000, 50_000);
 const CELL = 0.5;
@@ -11,17 +11,17 @@ const HALF = 0.17;
 
 export const stress: SceneDef = {
   id: 'stress',
-  title: 'N boxes',
+  title: 'Scaling test',
   category: 'scale',
-  caption: 'As many boxes as you ask for, dropped into a yard. Use it to see what your GPU can do.',
-  hint: 'Open the statistics and raise the count. The count slider is logarithmic.',
+  caption: 'As many boxes as you ask for, dropped into a walled yard, to measure what your graphics card can do.',
+  hint: 'Open the measurements with M and raise the count. The slider is logarithmic.',
   options: [COUNT],
   build(options) {
     const count = read(options, COUNT);
     const b = new SceneBuilder();
     const rng = createRng(91);
     floor(b, [0.78, 0.76, 0.73]);
-    const mats = paints(b, ['bone', 'sage', 'verdigris', 'teal', 'prussian', 'ochre', 'vermilion', 'blush'], { roughness: 0.6 });
+    const mats = Array.from({ length: 9 }, (_, i) => paint(b, shadeOf(RAMP.tide, 1 - Math.abs(i - 4) / 4), { roughness: 0.45 }));
     const kerb = paint(b, 'charcoal', { roughness: 0.8 });
 
     // A block about half as tall as it is wide.

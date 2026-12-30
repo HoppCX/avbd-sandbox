@@ -34,7 +34,7 @@ export const drum: SceneDef = {
     const back = paint(b, [0.29, 0.31, 0.35], { roughness: 0.85 });
     const frame = paint(b, 'umber', { roughness: 0.8, pattern: 1 });
     const paddle = paint(b, 'ochre', { roughness: 0.6 });
-    const mats = paints(b, ['vermilion', 'blush', 'bone', 'verdigris', 'prussian', 'ochre', 'sage'], { roughness: 0.55, pattern: 5 });
+    const mats = paints(b, ['bone', 'slate', 'copper', 'chalk', 'verdigris', 'charcoal', 'vermilion'], { roughness: 0.4 });
 
     const wall = 0.12;
     const half = (RADIUS + wall) * Math.tan(Math.PI / SIDES);

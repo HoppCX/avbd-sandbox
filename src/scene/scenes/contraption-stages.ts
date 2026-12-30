@@ -27,15 +27,15 @@ export function palette(b: SceneBuilder) {
     plinth: paint(b, [0.8, 0.71, 0.56], { roughness: 0.85, pattern: 1 }),
     timber: paint(b, [0.6, 0.45, 0.31], { roughness: 0.8, pattern: 1 }),
     dark: paint(b, 'umber', { roughness: 0.8, pattern: 1 }),
-    brass: paint(b, [0.8, 0.63, 0.33], { roughness: 0.3, metalness: 0.85 }),
-    iron: paint(b, 'slate', { roughness: 0.35, metalness: 0.7 }),
-    marble: paint(b, 'chalk', { roughness: 0.2, pattern: 5 }),
+    brass: paint(b, 'brass', { roughness: 0.28, metalness: 1 }),
+    iron: paint(b, 'iron', { roughness: 0.32, metalness: 1 }),
+    marble: paint(b, 'steel', { roughness: 0.16, metalness: 1 }),
     crank: paint(b, 'prussian', { roughness: 0.45 }),
     lift: paint(b, 'sage', { roughness: 0.45 }),
     sheet: paint(b, 'ochre', { roughness: 0.6, pattern: 5 }),
     wheel: paint(b, 'vermilion', { roughness: 0.4 }),
-    jelly: paint(b, 'rose', { roughness: 0.25 }),
-    latch: paint(b, 'plum', { roughness: 0.45 }),
+    jelly: paint(b, 'vermilion', { roughness: 0.25 }),
+    latch: paint(b, 'oxblood', { roughness: 0.45 }),
   };
 }
 export type Palette = ReturnType<typeof palette>;
@@ -490,7 +490,7 @@ export function tower(b: SceneBuilder, p: Palette, count: number): { post: numbe
   // Clear of the corner posts.
   const inner = [hx - 0.032, hz - 0.032] as const;
   const nx = Math.floor((2 * inner[0]) / cell), nz = Math.floor((2 * inner[1]) / cell);
-  const sweep = paints(b, ['cerulean', 'verdigris', 'sage', 'ochre', 'vermilion', 'rose', 'plum'], { roughness: 0.3 });
+  const sweep = paints(b, ['bone', 'copper', 'slate', 'chalk', 'vermilion', 'ochre', 'verdigris'], { roughness: 0.3 });
   for (let n = 0; n < count; n++) {
     const i = n % nx, k = Math.floor(n / nx) % nz, j = Math.floor(n / (nx * nz));
     b.sphere(radius, {

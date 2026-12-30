@@ -1,5 +1,4 @@
 import type { JSX } from 'preact';
-import { exerciseNumber, exercisesFor } from '../exercises/list.ts';
 import { scoreText } from '../exercises/score.ts';
 import { useUi } from './context.ts';
 
@@ -45,17 +44,3 @@ const ASTERISK = Array.from({ length: 6 }, (_, i) => {
   const at = (r: number, a: number): string => `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`, a = (i * Math.PI) / 3;
   return `M${at(1.2, a)}C${at(4.5, a - 0.5)} ${at(8.6, a - 0.42)} ${at(9, a)}C${at(8.6, a + 0.42)} ${at(4.5, a + 0.5)} ${at(1.2, a)}Z`;
 }).join('');
-
-/** Below the caption of a scene that an exercise is made of. */
-export function ExerciseLinks({ scene }: { scene: string }): JSX.Element | null {
-  const { state, actions } = useUi(), list = exercisesFor(scene);
-  if (list.length === 0) return null;
-  // One that has not been solved yet, if there is one.
-  const chosen = list.find((e) => !state.results.value[e.id]) ?? list[0]!;
-  return (
-    <p class="caption-exercise">
-      <button type="button" class="link" onPointerEnter={() => actions.prepareScene(chosen.id)} onClick={() => actions.loadScene(chosen.id)}>Exercise {exerciseNumber(chosen.id)}</button>{' '}
-      {chosen.goal}.
-    </p>
-  );
-}

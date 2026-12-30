@@ -3,6 +3,7 @@ import './styles/tokens.css';
 import './styles/controls.css';
 import './styles/layout.css';
 import './styles/panels.css';
+import './styles/browser.css';
 import './styles/time.css';
 import './styles/pages.css';
 import './styles/compare.css';
@@ -16,7 +17,7 @@ import { effect } from '@preact/signals';
 import { render, type JSX } from 'preact';
 import type { AppActions, AppState } from '../app/state.ts';
 import { CompareView } from './Compare.tsx';
-import { Colophon, ReturnView } from './Colophon.tsx';
+import { Corner, ReturnView } from './Corner.tsx';
 import { installCaption } from './caption.ts';
 import { UiProvider, useUi } from './context.ts';
 import { DrivePad } from './DrivePad.tsx';
@@ -28,14 +29,15 @@ import { Instruments } from './Instruments.tsx';
 import { later } from './later.tsx';
 import { useLinger } from './linger.ts';
 import { LabLabels } from './Lab.tsx';
-import { Masthead } from './Masthead.tsx';
-import { coarsePointer, narrow, roomy } from './media.ts';
+import { coarsePointer, narrow } from './media.ts';
+import { SceneHeader } from './SceneHeader.tsx';
 import { installShortcuts } from './shortcuts.ts';
 import { Tag } from './TimeBar.tsx';
+import { Toolbar } from './Toolbar.tsx';
 import { TOOLS } from './tools.ts';
 import { Transport } from './Transport.tsx';
 
-const PlateIndex = later(() => import('./PlateIndex.tsx').then((m) => m.PlateIndex));
+const SceneBrowser = later(() => import('./SceneBrowser.tsx').then((m) => m.SceneBrowser));
 const KeepSheet = later(() => import('./Keep.tsx').then((m) => m.KeepSheet));
 const HelpSheet = later(() => import('./Sheets.tsx').then((m) => m.HelpSheet));
 const AboutSheet = later(() => import('./Sheets.tsx').then((m) => m.AboutSheet));
@@ -48,14 +50,14 @@ const Failed = later(() => import('./Unsupported.tsx').then((m) => m.Failed));
 
 export function App(): JSX.Element {
   const { state, actions } = useUi();
-  const [overlay, closing] = useLinger(state.ui.overlay.value);
+  const [overlay, closing] = useLinger(state.ui.overlay.value), [browser, browsed] = useLinger(state.ui.browser.value || null);
   const status = state.status.value;
   if (status.kind === 'unsupported') return <Unsupported reason={status.reason} />;
   if (status.kind === 'failed') return <Failed reason={status.reason} onRestart={() => actions.restart()} />;
   if (state.bench.value) return <><Bench report={state.bench.value} /><NoticeLine /></>;
   /** On a small screen, a panel leaves no room for anything else that floats. */
   const sheet = narrow.value && (state.ui.inspector.value !== null || state.ui.instrumentsOpen.value || state.ui.toolOptionsOpen.value);
-  const controls = state.controls.value;
+  const controls = state.controls.value, small = narrow.value;
   /** Whoever takes up a gamepad has no use for pads on the glass, until a finger comes down again. */
   const fingers = coarsePointer.value && state.sceneKeys.value.length > 0 && state.device.value === 'keys';
   return (
@@ -65,17 +67,19 @@ export function App(): JSX.Element {
         <CompareView />
         {state.ui.visible.value && (
           <>
-            <Masthead />
+            {browser && !small && <SceneBrowser leaving={browsed} />}
+            <SceneHeader />
+            {!small && <Toolbar />}
             <Inspector />
             <div class="footer">
               <Instruments />
               <Transport />
-              {!narrow.value && <Colophon />}
+              {!small && <Corner />}
             </div>
             {state.exercise.value && !sheet && <ExerciseSlip />}
-            {narrow.value && !sheet && <ReturnView named />}
+            {small && !sheet && <ReturnView named />}
             {fingers && !sheet && <DrivePad />}
-            {!fingers && !sheet && steers(controls) && <Helm line={narrow.value} />}
+            {!fingers && !sheet && steers(controls) && <Helm line={small} />}
           </>
         )}
         {state.tour.value && <TourCaption />}
@@ -83,8 +87,8 @@ export function App(): JSX.Element {
         <Tag />
       </div>
       <NoticeLine />
-      <div class={`overlay${closing ? ' is-leaving' : ''}`}>
-        {overlay === 'plates' && <PlateIndex />}
+      <div class={`overlay${closing || browsed ? ' is-leaving' : ''}`}>
+        {browser && small && <SceneBrowser />}
         {overlay === 'keep' && <KeepSheet />}
         {overlay === 'help' && <HelpSheet />}
         {overlay === 'about' && <AboutSheet />}
@@ -130,7 +134,7 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
     effect(() => {
       const { theme } = state.view.value;
       document.documentElement.dataset.theme = theme;
-      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', theme === 'day' ? '#f4f1ea' : '#10172a');
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', theme === 'day' ? '#eceef0' : '#0b0c0e');
     }),
 
     effect(() => {
@@ -145,11 +149,14 @@ export function mountUi(root: HTMLElement, state: AppState, actions: AppActions)
       return () => clearTimeout(timer);
     }),
 
-    // The next plate has been asked for: this one steps back.
+    // The next scene has been asked for: this one steps back.
     effect(() => void document.documentElement.classList.toggle('is-leafing', state.coming.value !== null)),
 
-    // The options of a tool lie where a panel opens, or beside it.
-    effect(() => { if (ui.instrumentsOpen.value || (ui.inspector.value && !roomy.value)) ui.toolOptionsOpen.value = false; }),
+    // The large plot opens where the options of a tool lie.
+    effect(() => { if (ui.instrumentsOpen.value) ui.toolOptionsOpen.value = false; }),
+
+    // An empty scene is there to be filled.
+    effect(() => void (ui.building.value = state.scene.value?.category === 'own')),
 
     // Small screens have room for one sheet: whichever opened last closes the others.
     ...[ui.inspector, ui.instrumentsOpen, ui.toolOptionsOpen].map((opened, _, all) =>

@@ -1,46 +1,43 @@
-/* Small screens: one column. Running head and title above, the dock along the lower edge, and between them nothing but the scene. What else there
-   is to say lies over the scene for a moment or stands on the dock as a sheet, see sheet.tsx. */
+/* Small screens: one column. Name and title above, the dock along the lower edge, and between them nothing but the scene. What else there is to say
+   lies over the scene for a moment or stands on the dock as a sheet, see sheet.tsx. */
 
 @media (max-width: 720px), (max-height: 520px) {
   :root {
-    --edge: 14px;
+    --edge: 16px;
     --row: 52px;
-    --dock: calc(2 * var(--row) + 3px + env(safe-area-inset-bottom));
+    --dock: calc(2 * var(--row) + 6px + env(safe-area-inset-bottom));
     --edge-left: max(var(--edge), env(safe-area-inset-left));
     --edge-right: max(var(--edge), env(safe-area-inset-right));
+    --t-title: 1.375rem;
   }
 
   /* ---------------------------------------------------------------- above */
 
-  .masthead { top: 0; left: 0; right: 0; width: auto; padding: env(safe-area-inset-top) var(--edge-right) 0 var(--edge-left); }
-  .masthead-name { display: flex; align-items: center; justify-content: space-between; height: 44px; pointer-events: none; }
-  .masthead h1 { font-size: 1.1875rem; white-space: nowrap; }
+  .masthead { z-index: 4; top: 0; left: 0; right: 0; width: auto; padding: env(safe-area-inset-top) var(--edge-right) 0 var(--edge-left); }
+  .masthead-bar { display: flex; justify-content: space-between; height: 48px; padding: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none; }
   .masthead-tools { display: flex; align-items: center; min-width: 0; margin-right: -11px; }
-  .running-head { display: flex; gap: 10px; padding-right: 4px; overflow: hidden; color: var(--ink-2); font-size: 0.8125rem; white-space: nowrap; }
-  .running-head b { color: var(--ink); font-weight: 400; }
-  .caption { margin-top: 0; padding-top: 0; }
-  .caption-title { min-height: 44px; padding: 5px 0; align-items: center; font-size: 1.125rem; }
-  .caption-title .icon { margin-top: 0; }
+  .running-head { display: flex; gap: 10px; padding-right: 6px; overflow: hidden; color: var(--ink-3); font-size: var(--t-small); white-space: nowrap; }
+  .running-head b { color: var(--ink-2); font-weight: 500; }
+  .caption { margin-top: 0; }
+  .caption-title { margin-top: 0; }
+  .caption-title button { min-height: 36px; }
+  .menu { top: calc(100% + 4px); right: 6px; }
 
-  /* Lies over the scene, so that nothing has to move when it goes. */
-  .masthead-below { position: absolute; z-index: 1; top: 100%; left: var(--edge-left); right: var(--edge-right); }
-  /* On paper of its own, which nobody sees where the scene is empty, and which keeps words off the drawing where it is not. */
-  .caption-body { margin: 0 calc(-1 * var(--edge-right)) 0 calc(-1 * var(--edge-left)); padding: 6px var(--edge-right) 30px var(--edge-left); background: linear-gradient(to top, transparent, var(--page) 30px); transition: opacity 0.35s, visibility 0.35s, translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  /* It lies over the scene, on a veil of its own, so that nothing has to move when it goes. */
+  .caption-body { position: absolute; z-index: 1; top: 100%; left: 0; right: 0; padding: 2px var(--edge-right) 34px var(--edge-left); background: linear-gradient(to top, transparent, var(--page) 34px); text-shadow: none; transition: opacity 0.35s, visibility 0.35s, translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .caption-body.is-folded { visibility: hidden; opacity: 0; translate: 0 -8px; }
-  .caption-text, .caption-hint { display: block; }
-  .caption-text { margin-top: 0; font-size: 1.0625rem; }
-  .loading { position: static; margin-top: 2px; }
-  .loading span { margin: 0 0 5px; text-align: left; }
+  .caption-text { max-width: none; margin-top: 4px; }
+  .caption-hint { margin-top: 8px; color: var(--ink-2); font-size: var(--t-text); line-height: 1.5; text-wrap: pretty; }
+  .loading span { top: calc(48px + env(safe-area-inset-top)); left: var(--edge-left); }
 
   /* --------------------------------------------------------------- sheets */
 
-  .inspector, .inspector.is-algorithm, .instruments, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
-    position: absolute; top: auto; left: 0 !important; right: 0; bottom: var(--dock); width: auto; max-height: clamp(260px, 100dvh - var(--dock) - 300px, 440px);
-    display: flex; flex-direction: column; overflow: hidden; border-left: 0; border-right: 0; border-bottom: 0; animation: raise 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
+  .inspector, .inspector.is-algorithm, .instruments:not(.is-line), .instruments.is-open, .tool-slip {
+    position: absolute; z-index: 1; top: auto; left: 0 !important; right: 0; bottom: var(--dock); width: auto; max-height: clamp(260px, 100dvh - var(--dock) - 300px, 440px);
+    display: flex; flex-direction: column; overflow: hidden; border-radius: 18px 18px 0 0; animation: raise 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
   @keyframes raise { from { translate: 0 100%; } }
   .inspector.is-leaving, .instruments.is-leaving, .tool-slip.is-leaving { animation: lower 0.16s ease-in forwards; }
-  .inspector.is-leaving .inspector-panel { animation: none; }
   @keyframes lower { to { translate: 0 100%; } }
   .tool-slip { bottom: 100%; }
   /* Whatever rises or sinks does so behind the dock. */
@@ -48,46 +45,39 @@
   .transport::before { content: ''; position: absolute; z-index: 1; inset: 0; background: var(--slip); pointer-events: none; }
   .transport > :not(.tool-slip, .time-bar) { position: relative; z-index: 2; }
 
-  /* Where a sheet is held. Its short rule is the one that sets off footnotes. */
+  /* Where a sheet is held. */
   .sheet-hold { touch-action: none; }
   .sheet-grip { flex: none; position: relative; display: block; width: 100%; height: 18px; }
-  .sheet-grip::before { content: ''; position: absolute; top: 8px; left: 50%; width: 44px; margin-left: -22px; border-top: 2px solid var(--rule-strong); }
+  .sheet-grip::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--rule-strong); }
   /* Easier to meet than to see. */
   .sheet-grip::after { content: ''; position: absolute; inset: -14px 0 0; }
 
-  .inspector.is-open { background: var(--slip); border-top: 2px solid var(--ink); }
-  .inspector .tabs { flex: none; height: 45px; padding-left: var(--edge); gap: 22px; text-shadow: none; border-bottom: 1px solid var(--rule); }
-  .inspector .tabs .icon { filter: none; }
-  .inspector .tabs .icon-button { margin-right: 3px; }
-  .inspector-panel { flex: 1; border: 0; animation: none; }
+  .inspector .tabs { padding: 0 6px 6px 10px; }
+  .inspector-panel { flex: 1; animation: none; }
   .section { padding-inline: var(--edge); }
   /* No room for the equation next to the sliders; the Algorithm tab has it. */
   .footnote { height: 84px; padding-inline: var(--edge); }
   .inspector:not(.is-high) .footnote { display: none; }
   .footnote .equation { display: none; }
-  .footnote p { font-size: var(--t-small); }
   .algorithm, .algorithm-title { margin-inline: 12px; }
   .algorithm-title { font-size: min(1rem, 4vw); white-space: nowrap; }
   .algorithm { grid-template-columns: minmax(0, 1fr) 44px; font-size: 0.8125rem; }
   .line-body { padding-left: calc(var(--depth) * 7px); }
   .line-number { width: 20px; margin-right: 4px; }
-  .cost { padding-left: 6px; font-size: 0.75rem; }
+  .cost { padding-left: 6px; }
 
   .tool-slip { padding: 0; }
   .tool-slip > :not(.sheet-grip) { margin-inline: var(--edge); }
-  .tool-slip > :last-child { margin-bottom: 10px; }
+  .tool-slip > :last-child { margin-bottom: 14px; }
 
   .plate .instruments.is-open { width: auto; padding: 0; }
-  .instruments .corner { z-index: 1; top: 8px; right: 3px; }
-  .instruments .readouts { flex: none; gap: 18px; margin: 0 var(--edge); padding: 0 44px 8px 0; }
-  .instruments .scroll { padding: 0 var(--edge) 14px; }
-  .instruments .strip { margin-top: 9px; }
-  .instruments .strip figcaption { font-size: var(--t-body); }
-  .x-label { font-size: var(--t-small); }
+  .instruments .corner { top: 8px; right: 3px; }
+  .instruments .readouts { flex: none; gap: 20px; margin: 0 var(--edge); padding: 0 44px 9px 0; }
+  .instruments .scroll { padding: 0 var(--edge) 16px; }
   .recorder-key { grid-template-columns: 1fr 1fr; }
   /* The value under the name: two to a line. */
   .recorder-key .check { display: grid; grid-template-columns: auto auto 1fr; gap: 0 8px; align-content: center; }
-  .recorder-key .series-value { grid-column: 3; margin-left: 0; font-size: 0.8125rem; line-height: 1.2; }
+  .recorder-key .series-value { grid-column: 3; margin-left: 0; line-height: 1.2; }
   .lab-key li { min-height: 28px; }
 
   /* ----------------------------------------------------------------- dock */
@@ -95,92 +85,68 @@
   .footer { display: contents; }
   .plate > .footer > * { pointer-events: auto; }
   .transport {
-    position: absolute; left: 0; right: 0; bottom: 0; justify-self: auto; height: var(--dock); translate: none; display: grid; grid-template: var(--row) var(--row) / 5fr 3fr; padding: 0 max(3px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(3px, env(safe-area-inset-left));
-    border-left: 0; border-right: 0; border-bottom: 0;
+    position: absolute; left: 0; right: 0; bottom: 0; justify-self: auto; height: var(--dock); translate: none; display: grid; grid-template: var(--row) var(--row) / 4fr 3fr; padding: 3px max(4px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    border-radius: 0; background: var(--slip); box-shadow: 0 -1px 0 var(--rule); backdrop-filter: none; -webkit-backdrop-filter: none;
   }
-  .transport-tools { grid-area: 1 / 1 / 2 / 3; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .transport-tools { grid-area: 1 / 1 / 2 / 3; margin: 0; padding: 0; box-shadow: none; }
   .transport-time { grid-area: 2 / 1; }
-  .transport-panels { grid-area: 2 / 2; border-left: 1px solid var(--rule); }
-  .transport-time, .transport-tools, .transport-panels { display: flex; align-items: center; height: var(--row); padding: 0; }
-  /* Nine in a row are a little narrower than a finger on the smallest phones, and higher. */
-  .transport .icon-button { flex: 1 1 0; min-width: 0; }
-  .transport-tools .icon-button, .transport-panels .icon-button { flex-direction: column; gap: 1px; }
-  .tool-name { display: block; font-size: 0.75rem; line-height: 1.1; }
-  .transport-tools::after { left: 0; bottom: 0; width: calc(100% / var(--count)); }
-  .transport-panels [aria-expanded='true'] { color: var(--accent); }
+  .transport-panels { grid-area: 2 / 2; margin-left: 4px; padding-left: 4px; box-shadow: -1px 0 0 var(--rule); }
+  .transport-time, .transport-tools, .transport-panels { display: flex; align-items: center; gap: 0; height: var(--row); }
+  .transport-panels { height: calc(var(--row) - 12px); align-self: center; }
+  .transport-tools .icon-button.is-building:not(.is-building ~ .is-building) { margin-left: 0; }
+  .transport-tools .icon-button.is-building:not(.is-building ~ .is-building)::before { left: 0; }
+  /* Seven in a row are a little narrower than a finger on the smallest phones, and higher. */
+  .transport .icon-button:not(.is-primary) { flex: 1 1 0; min-width: 0; height: 48px; }
+  .transport .is-primary { flex: none; }
+  .transport-panels .icon-button { flex-direction: column; gap: 2px; border-radius: 12px; }
+  .transport-panels .icon-button > .icon { width: 20px; height: 20px; }
+  .time-bar { left: 0; right: 0; }
 
   /* ------------------------------------------------------------ over the scene */
 
-  .colophon { display: none; }
-  .notice { left: 0; bottom: calc(var(--dock) + 12px); }
-  .notice p { font-size: 1rem; }
+  .notice { left: 0; right: 0; bottom: calc(var(--dock) + 14px); }
   /* What is said while a sheet is open is said above it. */
-  .plate:has(.inspector.is-open, .instruments.is-open, .tool-slip) + .notice { top: calc(100px + env(safe-area-inset-top)); bottom: auto; }
-  .return-view { position: absolute; left: var(--edge-left); bottom: calc(var(--dock) + 12px); min-height: 44px; }
-
+  .plate:has(.inspector, .instruments.is-open, .tool-slip) + .notice { top: calc(100px + env(safe-area-inset-top)); bottom: auto; }
+  .return-view { position: absolute; left: var(--edge-left); bottom: calc(var(--dock) + 14px); min-height: 44px; }
 }
 @media (max-width: 429px), (max-height: 520px) {
   .running-bodies { display: none; }
 }
-@media (max-height: 520px) and (min-width: 640px) and (max-width: 800px) {
-  .running-head { display: none; }
-}
-
-/* Nine buttons in a row have to do with less. */
-@media (max-width: 359px) {
-  .transport .icon-button { min-width: 38px; }
-}
 
 /* On its side: the dock is one row again, the title stands in the left corner, and a panel takes the right side from top to bottom. */
 @media (max-height: 520px) and (min-width: 640px) {
-  :root { --dock: calc(var(--row) + 2px + env(safe-area-inset-bottom)); }
+  :root { --dock: calc(var(--row) + 6px + env(safe-area-inset-bottom)); }
   .transport { display: flex; justify-content: space-between; }
-  .transport-tools { order: 1; border-bottom: 0; }
-  .transport-panels { border-left: 0; }
-  .transport .icon-button { flex: 0 1 50px; min-width: min(44px, (100vw - 8px) / 16); }
+  .transport-tools { order: 1; }
+  .transport-panels { margin: 0; padding: 0; box-shadow: none; }
+  .transport .icon-button:not(.is-primary) { flex: 0 1 50px; min-width: min(44px, (100vw - 8px) / 16); }
   .masthead { right: auto; width: calc(clamp(304px, 44vw, 380px) + var(--edge-left)); padding-right: 0; }
-  .masthead-below { right: 0; }
-  .inspector, .inspector.is-algorithm, .instruments.is-open, .instruments.is-lab.is-open, .tool-slip {
-    left: auto !important; width: calc(min(400px, 50vw) + env(safe-area-inset-right)); max-height: calc(100dvh - var(--dock)); padding-right: env(safe-area-inset-right) !important; border-left: 1px solid var(--rule);
+  .caption-body { right: 0; }
+  .inspector, .inspector.is-algorithm, .instruments.is-open, .tool-slip {
+    z-index: 5; left: auto !important; width: calc(min(400px, 50vw) + env(safe-area-inset-right)); max-height: calc(100dvh - var(--dock)); padding-right: env(safe-area-inset-right) !important; border-radius: 18px 0 0 18px;
     animation-name: slide;
   }
   .inspector, .instruments.is-open { top: 0; }
+  .inspector .tabs { padding-top: 6px; }
   @keyframes slide { from { translate: 40px 0; opacity: 0; } }
-  .plate .instruments.is-open { width: calc(min(400px, 50vw) + env(safe-area-inset-right)); padding-top: 8px; }
-  .tool-slip { padding-top: 8px !important; }
-
-  .page { padding: 0 max(20px, env(safe-area-inset-right)) 32px max(20px, env(safe-area-inset-left)); }
-  .index-head { padding-block: 4px; }
-  .index-section { grid-template-columns: 1fr; padding-top: 14px; }
-  .index-section-head { position: static; padding-bottom: 0; }
-  .index-section ul { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); padding-top: 12px; }
-  .help-columns:has(> :only-child) { grid-template-columns: 1fr; }
+  .plate .instruments.is-open { width: calc(min(400px, 50vw) + env(safe-area-inset-right)); padding-top: 10px; }
+  .tool-slip { padding-top: 10px !important; }
 }
 
 /* ----------------------------------------------------------------- full pages */
 
 @media (max-width: 720px) {
-  .page { padding: 0 var(--edge) 48px; }
-  .index-head { flex-wrap: wrap; gap: 0 12px; margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge) 6px; }
-  .index-head h2 { font-size: 1.375rem; }
-  .index-head .icon-button { margin: 0 -11px 0 auto; }
-  .filter { order: 1; flex: 1 0 100%; margin: 0; }
-  .filter input { height: 44px; }
-  .index-section { grid-template-columns: 1fr; padding: 16px 0 4px; }
-  .index-section-head { position: static; padding-bottom: 0; }
-  .index-section ul { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; padding: 12px 0 14px; }
   .help-columns { grid-template-columns: 1fr; }
+  .notice-page .page, .notice-page .page.is-wide { padding-inline: var(--edge); }
   .notice-page .columns { grid-template-columns: 1fr; }
   .notice-page .gallery { grid-template-columns: repeat(2, 1fr); gap: 18px 14px; }
 }
 @media (max-width: 720px) and (min-height: 521px), (max-width: 639px) {
   /* Sheets as well, high enough for a page and low enough to show what is behind. */
-  .modal, .modal.sheet { display: flex; flex-direction: column; width: 100vw; height: calc(100dvh - 44px - env(safe-area-inset-top)); max-height: none; margin: auto 0 0; overflow: hidden; border-top: 2px solid var(--ink); animation: raise 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .modal, .modal.sheet { display: flex; flex-direction: column; width: 100vw; height: calc(100dvh - 44px - env(safe-area-inset-top)); max-height: none; margin: auto 0 0; overflow: hidden; border-radius: 18px 18px 0 0; animation: raise 0.28s cubic-bezier(0.2, 0.8, 0.3, 1); }
   .is-leaving > .modal, .is-leaving > .modal.sheet { animation: lower 0.16s ease-in forwards; }
   .modal-body { display: block; padding-bottom: env(safe-area-inset-bottom); overflow-x: hidden; }
   .modal.sheet { height: auto; max-height: calc(100dvh - 44px - env(safe-area-inset-top)); }
-  .modal .page, .sheet .page { padding: 0 var(--edge) 32px; }
-  .sheet-head { margin-right: -11px; }
-  .sheet-head h2 { font-size: 1.375rem; }
-  .modal::backdrop { background: rgb(0 0 0 / 0.35); }
+  .sheet .page { padding: 0 var(--edge) 32px; }
+  .modal::backdrop { background: rgb(0 0 0 / 0.4); }
 }

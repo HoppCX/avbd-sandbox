@@ -9,5 +9,4 @@ export const THREE_BLOCKS: ExerciseInfo = {
   touch: 'Pull slowly and straight, along the block. A second finger moves it closer or away.',
   tools: { grab: Infinity },
   score: { of: 'seconds', unit: ['second', 'seconds'], three: 30, two: 60 },
-  fits: ['jenga'],
 };

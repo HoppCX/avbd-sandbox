@@ -35,7 +35,7 @@ export interface ExerciseInfo {
   tools: Partial<Record<ToolId, number>>;
   /** Settings of these tools. They cannot be changed. */
   options?: { [T in keyof ToolOptions]?: Partial<ToolOptions[T]> };
-  /** While time stands still pieces may be set and moved, as on a blank plate. Otherwise the hand can do nothing then. */
+  /** While time stands still pieces may be set and moved, as in the empty scene. Otherwise the hand can do nothing then. */
   building?: boolean;
   /** Opens with time standing still. */
   still?: boolean;
@@ -44,10 +44,6 @@ export interface ExerciseInfo {
   /** As in SceneDef. */
   keys?: readonly string[];
   score: Score;
-  /** Scenes that send their visitors here. */
-  fits: readonly string[];
-  /** Under the stamp: something was to be done, or to be shown. */
-  shown?: boolean;
 }
 
 /** What a judge gets to see, a few ticks after it was so. */

@@ -149,8 +149,10 @@ fn applyPattern(s: ptr<function, Surface>, pattern: u32, shape: u32, p: vec3f, d
         let r = max(length(p.xz), 1e-5);
         wave = squareWave(atan2(p.z, p.x) / PI * 3.0, px / r / PI * 3.0);
       }
-      let paper = vec3f(0.86, 0.83, 0.76);
-      (*s).albedo = mix(mix((*s).albedo, paper, 0.88), (*s).albedo, 0.5 + 0.5 * wave);
+      // Tone on tone: two shades of one colour, and the darker one a little rougher.
+      let on = 0.5 + 0.5 * wave;
+      (*s).albedo *= mix(0.42, 1.0, on);
+      (*s).roughness = saturate((*s).roughness + 0.14 * (1.0 - on));
     }
     default: {}
   }

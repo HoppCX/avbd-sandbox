@@ -10,5 +10,4 @@ export const DOMINOES: ExerciseInfo = {
   building: true,
   still: true,
   score: { of: 'value', unit: ['domino', 'dominoes'], three: 3, two: 4 },
-  fits: ['domino', 'contraption'],
 };

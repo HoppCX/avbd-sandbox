@@ -27,7 +27,7 @@ const POLE_STIFFNESS = 25_000;
 export const flag: SceneDef = {
   id: 'flag',
   title: 'Flag on a bending pole',
-  category: 'paper',
+  category: 'soft',
   figure: 'Fig. 5',
   caption: 'A flag of 1,500 vertices and nearly 6,000 springs, tied at two points to a pole of 20 segments. Hard joints, soft cloth and a springy pole share one solve, and the wind pushes on every triangle.',
   hint: 'Raise the wind while it blows, let it die down, or cut the flag loose with the knife.',

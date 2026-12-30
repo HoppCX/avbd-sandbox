@@ -7,9 +7,11 @@ import { GpuWorld } from '../../src/gpu/world.ts';
 import { SceneBuilder } from '../../src/scene/builder.ts';
 import { defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import type { SceneDesc } from '../../src/scene/types.ts';
+import { FIXTURES } from '../fixtures.ts';
 import { guardDevice, makeWorld, run, settledStats, snapshot, testGpu, wentBack, type Snapshot } from './worldRig.ts';
 
 const build = (id: string, options: Record<string, number> = {}): SceneDesc => {
+  if (id in FIXTURES) return FIXTURES[id]!();
   const def = findScene(id)!;
   return def.build({ ...defaultOptions(def), ...options });
 };
@@ -36,7 +38,7 @@ describe('the past', () => {
   guardDevice();
 
   it('is shown to a hair as it was', async () => {
-    const scene = build('jenga');
+    const scene = build('a tower');
     const world = await makeWorld(scene);
     const states = await record(world, 1, 50);
     const { past } = world;
@@ -56,12 +58,12 @@ describe('the past', () => {
   });
 
   const cases: [string, () => SceneDesc, number, { p95: number }][] = [
-    ['a stack of blocks at rest', () => build('jenga'), 61, { p95: 2e-4 }],
+    ['a stack of blocks at rest', () => build('a tower'), 61, { p95: 2e-4 }],
     ['a wall while it breaks', () => build('wall'), 45, { p95: 0.02 }],
     ['a heavy pendulum', () => build('pendulum'), 53, { p95: 0.005 }],
-    ['ragdolls', () => build('ragdolls'), 61, { p95: 0.05 }],
+    ['jointed bodies on a sheet', () => build('clothrain', { count: 300 }), 61, { p95: 0.05 }],
     ['a flag', () => build('flag'), 53, { p95: 0.03 }],
-    ['jelly', () => build('jelly'), 54, { p95: 0.02 }],
+    ['soft bodies', () => build('soft blocks'), 54, { p95: 0.02 }],
   ];
   it.each(cases)('runs again like the first time: %s', async (_name, make, tick, limit) => {
     const scene = make(), bodies = dynamic(scene);
@@ -240,7 +242,7 @@ describe('the past', () => {
   });
 
   it('takes back the very first action, also in a world that was opened without waiting for all of it', async () => {
-    const gpu = await testGpu(), world = await GpuWorld.open(gpu, build('stack'));
+    const gpu = await testGpu(), world = await GpuWorld.open(gpu, build('a stack'));
     await world.ready;
     await compiled(gpu.device);
     await world.remembers;
@@ -254,7 +256,7 @@ describe('the past', () => {
   });
 
   it('loses its oldest seconds and not all of them when the graphics card is late to confirm a buffer', async () => {
-    const world = await makeWorld(build('stack')), { past } = world, { device } = await testGpu();
+    const world = await makeWorld(build('a stack')), { past } = world, { device } = await testGpu();
     await run(world, 40);
     expect(past.first).toBe(0);
     let confirm = (): void => {};
@@ -280,7 +282,7 @@ describe('the past', () => {
   });
 
   it('also begins after things have come to touch, as in the application, where what records it is compiled last', async () => {
-    const world = await makeWorld(build('jenga'));
+    const world = await makeWorld(build('a tower'));
     Object.defineProperty(world, 'recording', { configurable: true, get: () => false });
     await run(world, 20);
     expect(world.past.last).toBeLessThan(world.past.first);
@@ -296,7 +298,7 @@ describe('the past', () => {
   });
 
   it('is as long as the memory allows', async () => {
-    const world = await makeWorld(build('jenga'));
+    const world = await makeWorld(build('a tower'));
     await run(world, 100);
     expect(world.past.first).toBe(0);
     expect(world.past.last).toBe(100);

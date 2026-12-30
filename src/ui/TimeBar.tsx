@@ -64,7 +64,7 @@ export function TimeBar(): JSX.Element | null {
   );
 }
 
-/** Runs the world backwards while it is pressed, like the key. */
+/** Runs the world backwards while it is pressed, like the key. For hands without one. */
 export function RewindButton(): JSX.Element {
   const { state, actions } = useUi();
   const press = (e: { preventDefault(): void }): void => {

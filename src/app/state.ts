@@ -260,21 +260,24 @@ export class StatsHistory {
 
 // ----------------------------------------------------------------------------------------------------------------------- state
 
-export type InspectorTab = 'solver' | 'view' | 'algorithm';
-export type Overlay = 'plates' | 'keep' | 'help' | 'about';
+export type InspectorTab = 'scene' | 'solver' | 'view' | 'algorithm';
+export type Overlay = 'keep' | 'help' | 'about';
 
 /** Owned by the interface. The app may read it, for example to keep the subject clear of an open panel. */
 export interface UiState {
   overlay: Signal<Overlay | null>;
+  /** The list of all scenes. In a large window it stands beside the scene and stays while one looks around. */
+  browser: Signal<boolean>;
   /** Null when the inspector is closed. */
   inspector: Signal<InspectorTab | null>;
   /** Options popover of the current tool. */
   toolOptionsOpen: Signal<boolean>;
   /** The large plot. */
   instrumentsOpen: Signal<boolean>;
+  /** On a small screen the caption lies over the scene, for as long as it takes to read. */
   captionOpen: Signal<boolean>;
-  /** Only what to do, because there is no room for more. */
-  captionBrief: Signal<boolean>;
+  /** The tools for building are out. */
+  building: Signal<boolean>;
   /** The keys of the scene in full, or in one line. */
   helmOpen: Signal<boolean>;
   /** False hides every panel, for a clean picture. */
@@ -294,7 +297,7 @@ export interface AppState {
 
   catalog: Signal<readonly SceneDef[]>;
   scene: Signal<SceneDef | null>;
-  /** The plate that has been asked for, while another one is still on the page. */
+  /** The scene that has been asked for, while another one is still on the page. */
   coming: Signal<SceneDef | null>;
   options: Signal<Readonly<Record<string, number>>>;
   /** The last few worlds of the visitor, latest first. */
@@ -303,7 +306,7 @@ export interface AppState {
   sizedOption: Signal<string | null>;
 
   params: Signal<Readonly<SolverParams>>;
-  /** What "Return to this plate's values" returns to: DEFAULT_PARAMS with this scene's overrides. Marked on every slider. */
+  /** What "Return to this scene's values" returns to: DEFAULT_PARAMS with this scene's overrides. Marked on every slider. */
   plateParams: Signal<Readonly<SolverParams>>;
 
   view: Signal<Readonly<ViewSettings>>;
@@ -341,6 +344,8 @@ export interface AppState {
   pixelsPerMetre: Signal<number>;
   /** What the tool has to say about the stroke under way, "12 kg · 85 N", and where the pointer is, in CSS pixels on the canvas. */
   tag: Signal<Readonly<{ x: number; y: number; text: string }> | null>;
+  /** Where the eye is, seen from what it looks at, radians: around the vertical, and up. For the axes in the corner. */
+  heading: Signal<Readonly<{ yaw: number; pitch: number }>>;
   /** The view is not the scene's opening one any more. */
   strayed: Signal<boolean>;
   /** Where the Enter key applies the tool, in CSS pixels on the canvas, while the canvas has the focus of the keyboard. */
@@ -422,6 +427,10 @@ export interface AppActions {
   saveReplay(): void;
 
   resetCamera(): void;
+  /** Swings around what is in the middle until it is seen from there. A `pitch` of null stays as it is. */
+  lookFrom(yaw: number | null, pitch: number | null): void;
+  /** Turns the view by CSS pixels, as a drag on the scene does. */
+  orbit(dx: number, dy: number): void;
 
   /** Starts the scene again, twice: as it is, and beside it with this change. Null goes back to one, which goes on. */
   compare(rival: Rival | null): void;
@@ -471,7 +480,7 @@ export function effectiveView(state: AppState): Readonly<ViewSettings> {
   return { ...view, lighting: 'raster', overlayContacts: false, overlayBvh: false, colorMode: view.colorMode === 'solver-color' ? 'material' : view.colorMode };
 }
 
-export function createState(theme: ViewSettings['theme'] = 'day', results: ReadonlySignal<Results> = signal({})): AppState {
+export function createState(theme: ViewSettings['theme'] = 'night', results: ReadonlySignal<Results> = signal({})): AppState {
   const scene = signal<SceneDef | null>(null), sceneKeys = signal<readonly string[]>([]);
   return {
     status: signal<AppStatus>({ kind: 'starting' }),
@@ -505,6 +514,7 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
     rivalHistory: new StatsHistory(),
     pixelsPerMetre: signal(0),
     tag: signal<Readonly<{ x: number; y: number; text: string }> | null>(null),
+    heading: signal<Readonly<{ yaw: number; pitch: number }>>({ yaw: 0, pitch: 0.3 }),
     strayed: signal(false),
     aim: signal<Readonly<{ x: number; y: number }> | null>(null),
     bench: signal<BenchReport | null>(null),
@@ -523,11 +533,12 @@ export function createState(theme: ViewSettings['theme'] = 'day', results: Reado
     device: signal<'keys' | PadFamily>('keys'),
     ui: {
       overlay: signal<Overlay | null>(null),
+      browser: signal(false),
       inspector: signal<InspectorTab | null>(null),
       toolOptionsOpen: signal(false),
       instrumentsOpen: signal(false),
       captionOpen: signal(true),
-      captionBrief: signal(false),
+      building: signal(false),
       helmOpen: signal(true),
       visible: signal(true),
     },

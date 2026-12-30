@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { SPAWN_MATERIALS, SPEEDS, type ConfigurableTool, type SpawnMaterialId, type Speed, type ToolOptions, usableTools } from '../app/state.ts';
+import { SPAWN_MATERIALS, SPEEDS, type ConfigurableTool, type SpawnMaterialId, type Speed, type ToolId, type ToolOptions, usableTools } from '../app/state.ts';
 import { useUi } from './context.ts';
 import { Check, Choices, IconButton, NumberField, Slider, type Choice } from './controls.tsx';
 import type { IconName } from './icons.tsx';
@@ -17,52 +17,54 @@ export function SpeedLabel({ speed }: { speed: Speed }): JSX.Element {
   return <><span class="fraction"><sup>1</sup>⁄<sub>{1 / speed}</sub></span><span class="times">×</span></>;
 }
 
+/** What builds a scene rather than plays with it. In a large window these tools wait behind a button of their own. */
+const BUILDING: readonly ToolId[] = ['spawn', 'link', 'remove'];
+
 export function Transport(): JSX.Element {
   const { state, actions } = useUi();
   const { ui } = state;
-  const playing = state.playing.value;
-  const usable = usableTools(state);
-  /** A figure of the Lab has only the tools that work in it. What an exercise does without has sunk into the dock. */
-  const tools = state.lab.value ? TOOLS.filter((t) => usable?.includes(t.id) ?? true) : TOOLS;
-  const tool = state.tool.value;
+  const playing = state.playing.value, small = narrow.value;
+  const usable = usableTools(state), tool = state.tool.value;
+  /** A figure of the Lab has only the tools that work in it, and an exercise those that it may be solved with, used up or not. */
+  const given = state.exercise.value?.info.tools, offered = given ? TOOLS.filter((t) => t.id in given) : usable ? TOOLS.filter((t) => usable.includes(t.id)) : TOOLS;
+  const folded = !small && !usable && !ui.building.value && !BUILDING.includes(tool);
+  const tools = folded ? offered.filter((t) => !BUILDING.includes(t.id)) : offered;
   const open = ui.toolOptionsOpen.value;
   const [options, leaving] = useLinger(open && hasOptions(state, tool) ? tool : null);
   const dock = useRef<HTMLDivElement>(null);
+  const build = (): void => {
+    ui.building.value = true;
+    chooseTool(state, actions, 'spawn');
+    ui.toolOptionsOpen.value = true;
+    state.notice.value = null;
+  };
 
   return (
     <div class="transport slip" ref={dock}>
       <TimeBar />
       <div class="transport-time" role="group" aria-label="Time">
-        <RewindButton />
+        {small && <RewindButton />}
+        <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
         <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} shortcut={state.sceneKeys.value.includes(' ') ? 'K' : 'Space'} class="is-primary" onClick={() => actions.togglePlay()} />
         {/* A thumb asks for the way back rather than for a sixtieth of a second. */}
-        {!narrow.value && <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />}
-        <IconButton icon="reset" label="Reset" shortcut="R" onClick={() => actions.reset()} />
+        {!small && <IconButton icon="step" label="Single step" shortcut="." onClick={() => actions.step()} />}
         <SpeedControl />
-        {!narrow.value && <SoundButton />}
       </div>
-      {narrow.value && <PanelButtons />}
-      <div class="transport-tools" role="group" aria-label="Tools" style={{ '--count': tools.length, '--at': tools.findIndex((t) => t.id === tool) }}>
+      {small && <PanelButtons />}
+      <div class="transport-tools" role="group" aria-label="Tools">
         {tools.map((t) => (
           <IconButton
             key={t.id} icon={t.id === 'blast' ? state.toolOptions.value.blast.kind : t.id} label={t.name} shortcut={t.shortcut} hint={t.id === tool && hasOptions(state, t.id) ? `${t.name} options` : undefined}
-            class={usable?.includes(t.id) === false ? 'is-away' : ''} disabled={usable?.includes(t.id) === false}
-            pressed={t.id === tool} expanded={t.id === tool && hasOptions(state, t.id) ? open : undefined} onClick={() => chooseTool(state, actions, t.id)}
+            class={BUILDING.includes(t.id) ? 'is-building' : ''} disabled={usable?.includes(t.id) === false} pressed={t.id === tool} expanded={t.id === tool && hasOptions(state, t.id) ? open : undefined} onClick={() => chooseTool(state, actions, t.id)}
           >
             <span class="tool-name">{t.name}</span>
           </IconButton>
         ))}
+        {folded && <IconButton icon="spawn" label="Build" hint="Set, link and remove bodies" class="is-building" onClick={build}><span class="tool-name">Build</span></IconButton>}
       </div>
       {options && <ToolSlip key={options} tool={options} leaving={leaving} dock={dock} />}
     </div>
   );
-}
-
-/** Off until it is asked for. On a small screen the dock has no room for it, and it stands above. */
-export function SoundButton({ tip }: { tip?: 'below' }): JSX.Element {
-  const { state, actions } = useUi();
-  const on = state.sound.value;
-  return <IconButton icon={on ? 'sound' : 'silence'} label={on ? 'Sound off' : 'Sound on'} shortcut="U" pressed={on} {...(tip && { tip })} onClick={() => actions.setSound(!on)} />;
 }
 
 /** Small screens: the ways to everything that is not on the page, where the thumb is. */
@@ -70,9 +72,9 @@ function PanelButtons(): JSX.Element {
   const { ui } = useUi().state;
   return (
     <nav class="transport-panels" aria-label="Panels">
-      <IconButton icon="plates" label="Index of plates" onClick={() => void (ui.overlay.value = 'plates')}><span class="tool-name">Index</span></IconButton>
+      <IconButton icon="grid" label="Scenes" onClick={() => void (ui.browser.value = true)}><span class="tool-name">Scenes</span></IconButton>
       <IconButton icon="plot" label="Measurements" expanded={ui.instrumentsOpen.value} onClick={() => void (ui.instrumentsOpen.value = !ui.instrumentsOpen.value)}><span class="tool-name">Plots</span></IconButton>
-      <IconButton icon="tune" label="Inspector" expanded={ui.inspector.value !== null} onClick={() => void (ui.inspector.value = ui.inspector.value ? null : 'solver')}><span class="tool-name">Solver</span></IconButton>
+      <IconButton icon="tune" label="Scene, solver and view" expanded={ui.inspector.value !== null} onClick={() => void (ui.inspector.value = ui.inspector.value ? null : 'scene')}><span class="tool-name">Adjust</span></IconButton>
     </nav>
   );
 }
@@ -100,21 +102,21 @@ function SpeedControl(): JSX.Element {
 
 function ToolSlip({ tool, leaving, dock }: { tool: ConfigurableTool; leaving: boolean; dock: { current: HTMLDivElement | null } }): JSX.Element {
   const info = TOOLS.find((t) => t.id === tool)!;
-  const { state } = useUi(), inspecting = state.ui.inspector.value !== null;
+  const { state } = useUi();
   const ref = useSheet<HTMLDivElement>(true, () => void (state.ui.toolOptionsOpen.value = false));
-  // At the right edge, because what one works on is in the middle. Where a panel is open there, above the tool's own button.
+  // Above the tool's own button, and never off the window.
   useLayoutEffect(() => {
     const place = (): void => {
       const button = dock.current?.querySelector<HTMLElement>('.transport-tools [aria-pressed="true"]'), slip = ref.current;
       if (!button || !slip || !dock.current) return;
       const box = dock.current.getBoundingClientRect(), target = button.getBoundingClientRect(), width = slip.offsetWidth;
-      const centred = target.left + target.width / 2 - box.left - width / 2, margin = window.innerHeight - box.bottom;
-      slip.style.left = `${inspecting ? Math.max(-1, Math.min(centred, box.width - width - 1)) : window.innerWidth - margin - width - box.left}px`;
+      const margin = window.innerHeight - box.bottom, centred = target.left + target.width / 2 - width / 2;
+      slip.style.left = `${Math.max(margin, Math.min(centred, window.innerWidth - margin - width)) - box.left}px`;
     };
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [inspecting]);
+  }, []);
   return (
     <div class={`tool-slip slip${leaving ? ' is-leaving' : ''}`} ref={ref} role="group" aria-label={`${info.name} options`}>
       <SheetGrip />
@@ -176,9 +178,9 @@ function ToolForm({ tool }: { tool: ConfigurableTool }): JSX.Element {
           <Field label="Size" value={all.spawn.size} scale={SIZE_SCALE} unit="m" onChange={(size) => actions.setToolOptions('spawn', { size })} />
           <Field label="Density" value={all.spawn.density} scale={DENSITY_SCALE} unit="kg/m³" onChange={(density) => actions.setToolOptions('spawn', { density })} />
           <div class="piece-row">
-            <Check label="Fixed in place" checked={all.spawn.fixed} onChange={(fixed) => actions.setToolOptions('spawn', { fixed })} />
+            <Check label="Fixed" checked={all.spawn.fixed} onChange={(fixed) => actions.setToolOptions('spawn', { fixed })} />
             <button type="button" class="link" onClick={() => actions.turnPiece(false)}>Turn <kbd>E</kbd></button>
-            <button type="button" class="link" onClick={() => actions.turnPiece(true)}>Tip <kbd>Shift E</kbd></button>
+            <button type="button" class="link" onClick={() => actions.turnPiece(true)}>Tip <kbd>Q</kbd></button>
           </div>
         </>
       );

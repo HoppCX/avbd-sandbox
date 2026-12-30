@@ -10,5 +10,4 @@ export const SLAB: ExerciseInfo = {
   tools: { throw: 3 },
   options: { throw: { speed: 14, mass: 4.5 } },
   score: { of: 'moves', unit: ['ball', 'balls'], three: 1, two: 2 },
-  fits: ['stack', 'friction'],
 };

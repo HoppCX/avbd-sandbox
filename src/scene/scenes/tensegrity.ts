@@ -24,12 +24,13 @@ export const tensegrity: SceneDef = {
   caption: 'Struts and ropes: nothing is bolted rigid, yet the tower stands and springs back when pushed.',
   hint: 'Space blows at it once more. Pull the top aside and let go, or cut a single rope and watch its storey give way.',
   keys: [' '],
+  controls: { action: 'Gust of wind' },
   options: [STOREYS],
   build(options) {
     const storeys = read(options, STOREYS);
     const b = new SceneBuilder();
     floor(b);
-    const struts = paints(b, ['vermilion', 'ochre', 'verdigris', 'prussian'], { roughness: 0.35, metalness: 0.4 });
+    const struts = paints(b, ['steel', 'brass', 'copper', 'iron'], { roughness: 0.28, metalness: 1 });
     const cord = paint(b, 'bone', { roughness: 0.9 });
     const lantern = paint(b, 'blush', { roughness: 0.3, emissive: 0.15 });
 

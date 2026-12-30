@@ -121,7 +121,7 @@ export function stacks(series: readonly PlotSeries[], same: (a: number, b: numbe
 /** Length of the strokes in which curves that coincide take turns, CSS pixels. */
 const TURN = 8;
 const DASH = [5, 3];
-const FONT = '12px "Libertinus Sans", sans-serif';
+const FONT = '11px "Geist Variable", sans-serif';
 /** Room for tick labels. The left margin is fixed so that stacked plots share one vertical axis line. */
 export const PLOT_MARGIN = { left: 38, right: 10, top: 8, bottom: 21 } as const;
 
