@@ -1,6 +1,6 @@
 # AVBD Sandbox
 
-![An amphora, fired into forty shards, bursts on its marble plinth](docs/images/hero.webp)
+![The sandbox: a painted amphora breaks open beside its plinth, and glass marbles spill out](docs/images/hero.webp)
 
 A real-time physics laboratory for **Augmented Vertex Block Descent** (Giles, Diaz and Yuksel, SIGGRAPH 2025), in the browser. Rigid bodies, joints,
 contacts with friction, cloth and soft bodies share one solver. Collision detection, solving and rendering all run on the graphics card through WebGPU,

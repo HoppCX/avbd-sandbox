@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "A GPU-driven Augmented Vertex Block Descent physics laboratory in the browser, built on WebGPU.",
+  "description": "Real-time Augmented Vertex Block Descent in the browser: rigid bodies, joints, cloth and soft bodies, solved and rendered on the GPU with WebGPU.",
+  "homepage": "https://hoppcx.github.io/avbd-sandbox/",
+  "repository": { "type": "git", "url": "git+https://github.com/HoppCX/avbd-sandbox.git" },
   "engines": {
     "node": ">=22"
   },

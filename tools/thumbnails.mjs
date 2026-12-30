@@ -29,9 +29,11 @@ await withApp(SIZE, async (open) => {
     const start = Date.now();
     const chosen = options.map((o) => `o.${o.id}=${o.id === 'count' ? Math.min(o.value, MOST_BODIES) : o.value}`);
     const page = await open([`scene=${id}`, ...chosen].join('&'));
-    await page.evaluate(() => { window.__avbd.state.ui.visible.value = false; });
+    // Nobody looks at the way there.
+    await page.evaluate(() => { window.__avbd.state.ui.visible.value = false; window.__avbd.actions.setView('renderScale', 0.25); });
     const end = await page.evaluate(() => { const world = /** @type {any} */ (window.__avbd.app.world); return world.lab ? Math.round((0.7 * world.lab.figure.def.duration) / world.params.dt) : null; });
     await advance(page, MOMENTS[id] ?? end ?? (id.startsWith('ex-') ? EXERCISE_TICK : DEFAULT_TICK));
+    await page.evaluate(() => window.__avbd.actions.setView('renderScale', 1));
     await settled(page);
     const picture = await page.evaluate(async ([{ width, height }, quality]) => {
       const bitmap = await createImageBitmap(await window.__avbd.app.capture(), { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
