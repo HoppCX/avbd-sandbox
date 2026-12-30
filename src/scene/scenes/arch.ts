@@ -22,6 +22,7 @@ export const arch: SceneDef = {
   caption: 'Wedge-shaped stones without mortar or joints. When the wooden centring sinks away, their own weight holds them up.',
   hint: 'Pull the red keystone out, or press Space to drop a weight on one side: the arch folds where a hinge opens.',
   keys: [' '],
+  controls: { action: 'Drop a weight' },
   options: [STONES],
   build(options) {
     // An odd count puts a keystone at the crown.

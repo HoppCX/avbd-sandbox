@@ -4,7 +4,7 @@ import { SceneBuilder } from '../builder.ts';
 import type { SceneDef, SceneRuntime, Vec3 } from '../types.ts';
 import * as quat from '../../math/quat.ts';
 import * as v3 from '../../math/vec.ts';
-import { PIGMENT, countOption, floor, onAction, paint, read, rollingSpin } from './common.ts';
+import { RAMP, countOption, floor, onAction, paint, read, rollingSpin, shadeOf } from './common.ts';
 
 const COUNT = countOption('count', 'Dominoes', 60, 3000, 420);
 
@@ -23,19 +23,15 @@ export const domino: SceneDef = {
   caption: 'Dominoes on a spiral, set off from the outer end by a rolling ball.',
   hint: 'Take one domino out before the wave arrives, or knock one over in the middle and let two waves meet. Space pushes the ball again.',
   keys: [' '],
+  controls: { action: 'Push the ball' },
   options: [COUNT],
   build(options) {
     const count = read(options, COUNT);
     const b = new SceneBuilder();
     floor(b, [0.84, 0.79, 0.72], 0.8);
-    // From where they start, outside, to the heart. The dark end is where they stand longest, and closest together.
-    const sweep = [PIGMENT.vermilion, PIGMENT.ochre, PIGMENT.sage, PIGMENT.verdigris, PIGMENT.teal, PIGMENT.prussian, PIGMENT.plum, PIGMENT.rose];
+    // From where they start, outside, to the heart, where they glow.
     const bands = 48;
-    const mats = Array.from({ length: bands }, (_, i) => {
-      const t = (i / bands) * (sweep.length - 1);
-      const k = Math.floor(t);
-      return paint(b, v3.lerp([...sweep[k]!], [...sweep[k + 1]!], t - k), { roughness: 0.4 });
-    });
+    const mats = Array.from({ length: bands }, (_, i) => paint(b, shadeOf(RAMP.ember, 1 - i / (bands - 1)), { roughness: 0.32 }));
 
     // Walk the spiral r = START + TURN theta / 2 pi in equal arc steps, from the outside in.
     const growth = TURN / (2 * Math.PI);
@@ -69,7 +65,7 @@ export const domino: SceneDef = {
     const ball = b.sphere(BALL, {
       at: v3.addScaled(at(first, BALL + 0.001), direction, -0.55),
       density: 1500,
-      material: paint(b, 'chalk', { roughness: 0.2 }),
+      material: paint(b, 'steel', { roughness: 0.16, metalness: 1 }),
     });
     const velocity = v3.scale(direction, 2.2);
     const push = (rt: SceneRuntime): void => rt.setBodyVelocity(ball, velocity, rollingSpin(velocity, BALL));

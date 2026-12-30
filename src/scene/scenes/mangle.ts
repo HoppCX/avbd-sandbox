@@ -28,15 +28,16 @@ export const mangle: SceneDef = {
   caption: 'Two pairs of rollers squeeze blocks of jelly to two thirds of their width, and then to half. Friction draws them in, and below they take their shape again.',
   hint: 'Turn the rollers faster, or backwards, while a block is between them. Space reverses them for as long as you hold it.',
   keys: [' '],
+  controls: { action: 'Hold to reverse' },
   options: [SPEED, SOFTNESS, COUNT],
   build(options) {
     const mu = read(options, SOFTNESS) * 1000;
     const count = read(options, COUNT);
     const b = new SceneBuilder();
     floor(b);
-    const jellies = paints(b, ['rose', 'verdigris', 'ochre', 'plum', 'vermilion'], { roughness: 0.18 });
-    const steel = paint(b, 'slate', { roughness: 0.35, metalness: 0.5, pattern: 5 });
-    const brass = paint(b, 'ochre', { roughness: 0.35, metalness: 0.6 });
+    const jellies = paints(b, ['bone', 'copper', 'vermilion', 'ochre', 'oxblood'], { roughness: 0.2 });
+    const steel = paint(b, 'steel', { roughness: 0.28, metalness: 1, pattern: 5 });
+    const brass = paint(b, 'brass', { roughness: 0.3, metalness: 1 });
     const timber = paint(b, 'umber', { roughness: 0.8, pattern: 1 });
 
     const spin = (turns: number, side: number): Vec3 => [0, 0, (side * turns * 2 * Math.PI) / 60];

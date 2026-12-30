@@ -47,13 +47,14 @@ export const curtain: SceneDef = {
   caption: 'A curtain hung from rings. Its threads break when pulled too hard, and the knife parts them cleanly.',
   hint: 'Choose the cut tool and slice across the cloth. Space rolls a heavy ball through it.',
   keys: [' '],
+  controls: { action: 'Roll a ball through' },
   options: [DETAIL],
   build(options) {
     const columns = read(options, DETAIL);
     const b = new SceneBuilder();
     floor(b);
     const cloth = paint(b, 'oxblood', { roughness: 0.75, pattern: 5 });
-    const brass = paint(b, 'ochre', { roughness: 0.3, metalness: 0.9 });
+    const brass = paint(b, 'brass', { roughness: 0.28, metalness: 1 });
     const toys = paints(b, ['verdigris', 'bone', 'prussian'], { roughness: 0.5, pattern: 5 });
 
     const step = (WIDTH * FULLNESS) / (columns - 1);

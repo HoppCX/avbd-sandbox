@@ -170,7 +170,7 @@ fn classColor(v: Varyings, px: vec3f) -> vec3f {
   return vec4f(toPicture(haze(color, v.pos)), 1.0);
 }
 
-/// Patterns in texture space: checks and bands for woven cloth, and noise for the rest. UVs run 0..1 over the sheet.
+/// Patterns in texture space: checks and bands of two shades for woven cloth, and noise for the rest. UVs run 0..1 over the sheet.
 fn clothPattern(s: ptr<function, Surface>, pattern: u32, uv: vec2f, px: f32) {
   switch pattern {
     case 4u: {
@@ -180,7 +180,7 @@ fn clothPattern(s: ptr<function, Surface>, pattern: u32, uv: vec2f, px: f32) {
       let paper = vec3f(0.9, 0.87, 0.8);
       (*s).albedo = mix(paper, (*s).albedo, 0.12 + 0.42 * (a + b));
     }
-    case 5u: { (*s).albedo = mix((*s).albedo, vec3f(0.88, 0.85, 0.78), 0.5 + 0.5 * squareWave(uv.x * 12.0, px * 12.0)); }
+    case 5u: { (*s).albedo *= mix(0.5, 1.0, 0.5 + 0.5 * squareWave(uv.x * 12.0, px * 12.0)); }
     default: { (*s).albedo *= 1.0 + 0.4 * noise(vec3f(uv * 40.0, 0.0), px * 40.0, 3); }
   }
 }

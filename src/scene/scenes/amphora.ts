@@ -15,6 +15,7 @@ export const amphora: SceneDef = {
   caption: 'A clay jar full of glass marbles, glued together from sherds. A wooden ball bounces off. An iron one does not, and every crack that opens is one between two sherds.',
   hint: 'Press Space to throw another iron ball. With stronger clay the jar falls off its plinth almost whole.',
   keys: [' '],
+  controls: { action: 'Throw an iron ball' },
   options: [SHERDS, STRENGTH, MARBLES],
   ...late(() => import('./amphora-build.ts')),
 };

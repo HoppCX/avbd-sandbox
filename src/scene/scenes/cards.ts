@@ -22,6 +22,7 @@ export const cards: SceneDef = {
   caption: 'Thin, light cards stand only by friction, at 5 substeps of 5 iterations. A ball thrown in from the side knocks the tower down.',
   hint: 'The ball is thrown after three and a half seconds. Press Space to throw another.',
   keys: [' '],
+  controls: { action: 'Throw a ball' },
   options: [LEVELS],
   build(options) {
     const levels = read(options, LEVELS);

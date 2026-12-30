@@ -14,6 +14,7 @@ export const table: SceneDef = {
   caption: 'Dinner is laid, and somebody pulls the cloth away. Pull fast, and friction has no time to take the dishes along. Pull slowly, and it has.',
   hint: 'Space pulls the cloth, and once it is gone lets the chandelier down on what is left. At a speed of 1 everything comes along. Or take the rod in the hem and try your own hand.',
   keys: [' '],
+  controls: { action: 'Pull the cloth' },
   options: [SPEED, GUESTS],
   ...late(() => import('./table-build.ts')),
 };

@@ -25,8 +25,8 @@ export const pendulum: SceneDef = {
     const angle = (read(options, ANGLE) * Math.PI) / 180;
     const b = new SceneBuilder();
     floor(b);
-    const link = paint(b, 'vermilion', { roughness: 0.35, metalness: 0.4 });
-    const weight = paint(b, 'oxblood', { roughness: 0.25, metalness: 0.3, pattern: 5 });
+    const link = paint(b, 'steel', { roughness: 0.3, metalness: 1 });
+    const weight = paint(b, 'brass', { roughness: 0.18, metalness: 1 });
     const post = paint(b, 'charcoal', { roughness: 0.6 });
 
     const pivot: Vec3 = [0, LINKS * LINK + 2 * RADIUS + 0.4, 0];

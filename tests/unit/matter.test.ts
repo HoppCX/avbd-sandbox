@@ -12,8 +12,8 @@ const found = (id: string): Set<Matter> => {
 describe('what bodies are made of', () => {
   it('follows from the look and the density that scenes give', () => {
     const expected: Record<string, Matter[]> = {
-      wall: ['brick', 'stone', 'floor'], jenga: ['wood', 'floor'], cards: ['card', 'floor'], chainmail: ['metal', 'wood', 'floor'],
-      curtain: ['cloth', 'metal', 'rubber', 'floor'], jelly: ['jelly', 'wood', 'floor'], drum: ['rubber', 'floor'],
+      wall: ['brick', 'stone', 'floor'], arch: ['stone', 'wood', 'floor'], cards: ['card', 'floor'], chainmail: ['metal', 'wood', 'floor'],
+      curtain: ['cloth', 'metal', 'rubber', 'floor'], mangle: ['jelly', 'metal', 'floor'],
     };
     for (const [id, matters] of Object.entries(expected)) expect([...found(id)], id).toEqual(expect.arrayContaining(matters));
     expect(found('wall').has('rubber')).toBe(false);

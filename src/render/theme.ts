@@ -42,6 +42,8 @@ export interface Lighting {
   gloss: number;
   /** Strength of the ink grid. */
   grid: number;
+  /** Brightness of the strip light behind the scene, which only shows in what shines, as a multiple of `sky`. */
+  strip: number;
   bloom: number;
 }
 
@@ -50,52 +52,56 @@ const sunDir = (azimuthDeg: number, elevationDeg: number): Vec3 => {
   return normalize([Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
 };
 
-const DAY_BACKGROUND = '#f4f1ea';
-const NIGHT_BACKGROUND = '#10172a';
+const DAY_BACKGROUND = '#eceef0';
+const NIGHT_BACKGROUND = '#0b0c0e';
 
 export const THEMES: Readonly<Record<ThemeName, Theme>> = {
+  /** A white gallery on an overcast day. */
   day: {
     background: DAY_BACKGROUND,
-    backgroundTop: '#e9e6df',
-    ink: '#3a4256',
-    accent: '#c9341a',
+    backgroundTop: '#dfe2e6',
+    ink: '#39404a',
+    accent: '#c4361a',
     lighting: {
-      sun: sunDir(-42, 47),
-      sunTan: 0.055,
-      sunColor: [1.0, 0.925, 0.815],
-      sky: [0.43, 0.455, 0.5],
-      side: [0.33, 0.34, 0.365],
-      counter: 0.2,
-      bounce: [0.37, 0.35, 0.315],
+      sun: sunDir(-42, 50),
+      sunTan: 0.07,
+      sunColor: [1.02, 0.97, 0.9],
+      sky: [0.42, 0.45, 0.49],
+      side: [0.32, 0.335, 0.36],
+      counter: 0.35,
+      bounce: [0.35, 0.35, 0.345],
       ground: toneMapInverse(hexToLinear(DAY_BACKGROUND)),
       heart: [0, 0, 0],
-      dust: [0.6, 0.57, 0.52],
+      dust: [0.58, 0.58, 0.57],
       pool: [9, 32],
-      gloss: 0.4,
-      grid: 0.42,
+      gloss: 0.6,
+      grid: 0.3,
+      strip: 0.5,
       bloom: 0.05,
     },
   },
+  /** A photographer's studio: black walls, a dark satin floor, one large soft key and a strip light behind. */
   night: {
     background: NIGHT_BACKGROUND,
-    backgroundTop: '#0a0f1e',
-    ink: '#8fa3cc',
-    accent: '#ff6b4a',
+    backgroundTop: '#060708',
+    ink: '#aeb6c2',
+    accent: '#ff6a3d',
     lighting: {
-      sun: sunDir(-58, 44),
-      sunTan: 0.05,
-      sunColor: [1.42, 1.06, 0.68],
-      sky: [0.085, 0.12, 0.205],
-      side: [0.07, 0.095, 0.165],
-      counter: 1.6,
-      bounce: [0.1, 0.088, 0.085],
-      ground: [0.044, 0.056, 0.098],
-      heart: [0.75, 0.45, 0.2],
-      dust: [0.4, 0.4, 0.44],
-      pool: [0.6, 4.2],
-      gloss: 1,
-      grid: 0.2,
-      bloom: 0.09,
+      sun: sunDir(-52, 50),
+      sunTan: 0.075,
+      sunColor: [1.62, 1.5, 1.34],
+      sky: [0.115, 0.128, 0.148],
+      side: [0.062, 0.07, 0.084],
+      counter: 1.9,
+      bounce: [0.05, 0.05, 0.052],
+      ground: [0.03, 0.0315, 0.035],
+      heart: [0.62, 0.56, 0.48],
+      dust: [0.36, 0.36, 0.36],
+      pool: [0.5, 3.6],
+      gloss: 2.6,
+      grid: 0.13,
+      strip: 5,
+      bloom: 0.11,
     },
   },
 };

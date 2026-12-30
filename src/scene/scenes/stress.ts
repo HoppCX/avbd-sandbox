@@ -3,7 +3,7 @@
 import { SceneBuilder } from '../builder.ts';
 import type { SceneDef } from '../types.ts';
 import { createRng } from '../../math/rng.ts';
-import { countOption, floor, paint, paints, read } from './common.ts';
+import { RAMP, countOption, floor, paint, read, shadeOf } from './common.ts';
 
 const COUNT = countOption('count', 'Boxes', 1000, 200_000, 10_000, 50_000);
 const CELL = 0.5;
@@ -21,7 +21,7 @@ export const stress: SceneDef = {
     const b = new SceneBuilder();
     const rng = createRng(91);
     floor(b, [0.78, 0.76, 0.73]);
-    const mats = paints(b, ['bone', 'sage', 'verdigris', 'teal', 'prussian', 'ochre', 'vermilion', 'blush'], { roughness: 0.6 });
+    const mats = Array.from({ length: 9 }, (_, i) => paint(b, shadeOf(RAMP.tide, 1 - Math.abs(i - 4) / 4), { roughness: 0.45 }));
     const kerb = paint(b, 'charcoal', { roughness: 0.8 });
 
     // A block about half as tall as it is wide.
