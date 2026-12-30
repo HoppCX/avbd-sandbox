@@ -10,7 +10,7 @@ import { IconButton, Modal } from './controls.tsx';
 import { figureLabel, formatCount } from './format.ts';
 import { Icon } from './icons.tsx';
 import { calm, coarsePointer } from './media.ts';
-import { SECTIONS, filterKept, filterScenes, neighbourEntry, sectionOf } from './plates.ts';
+import { SECTIONS, filterKept, filterScenes, neighbourEntry } from './plates.ts';
 
 /** Milliseconds. */
 const LAUNCH = 420;
@@ -75,14 +75,14 @@ export function PlateIndex(): JSX.Element {
         </header>
         <p class="visually-hidden" role="status">{found.length + kept.length} plates</p>
         {SECTIONS.map((section) => {
-          const scenes = found.filter((d) => sectionOf(d) === section.id);
+          const scenes = found.filter((d) => d.category === section.id);
           const own = section.id === 'own';
           if (scenes.length === 0 && !(own && kept.length > 0)) return null;
           return (
             <section key={section.id} class="index-section">
               <div class="index-section-head">
                 <h3>{section.title}</h3>
-                <p>{section.note}</p>
+                {section.note && <p>{section.note}</p>}
                 {section.id === 'exercises' && solved > 0 && <p class="index-tally">{solved} of {EXERCISES.length} solved</p>}
                 {own && <button type="button" class="link" onClick={() => { close(); actions.openWorld(); }}>Open a file</button>}
               </div>

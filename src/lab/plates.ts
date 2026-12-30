@@ -12,11 +12,6 @@ const PAPER_UNITS = 'These four figures count stiffness as the paper does, in on
 /** In the order of the index. */
 export const LAB_PLATES: readonly LabPlate[] = [
   {
-    id: 'lab-fig2', figure: 'Fig. 2', title: 'Two springs, one stiff, one soft',
-    caption: 'Three blocks on two springs whose stiffnesses differ 10,000 times. The soft upper one should hardly stretch, and with five iterations of AVBD it does not. VBD needs thirty substeps to come close.',
-    hint: 'VBD walks the blocks toward equilibrium one at a time, and the stiff spring between them holds each back. The numbers are the longest stretch so far.',
-  },
-  {
     id: 'lab-fig4', figure: 'Fig. 4', title: 'A bridge of stiff and soft springs',
     caption: 'Eight blocks strung between two fixed ones, on springs alternating 10,000:1. The bridge should hang almost level: with AVBD it does after 5 iterations, with VBD not after 100.',
     hint: 'The reference is AVBD with 300 iterations per step, which agrees with 10,000 of VBD. The numbers are the deepest sag so far.',
@@ -38,10 +33,6 @@ export const LAB_PLATES: readonly LabPlate[] = [
   {
     id: 'lab-fig10', figure: 'Fig. 10', title: 'A stack that grows upward',
     caption: 'Each box is 1.7 times the size of the one below, so the smallest carries thousands of times its own weight. Sequential impulse crushes it, and the stack comes down. With AVBD it stands.',
-  },
-  {
-    id: 'lab-fig11', figure: 'Fig. 11', title: 'Friction, side by side',
-    caption: 'Blocks leave a line at 5 m/s with friction from 0.15 to 0.8. Here the methods agree: both stop each block in the same place.',
   },
   {
     id: 'lab-fig15-beta', figure: 'Fig. 15', title: 'Parameter test: β',
@@ -67,7 +58,7 @@ export const LAB_PLATES: readonly LabPlate[] = [
 
 /** A figure as an entry of the scene catalogue. */
 export function labEntry({ id, title, caption, figure, hint }: LabPlate, build: SceneDef['build']): SceneDef {
-  return { id, title, caption, figure, category: 'paper', ...(hint ? { hint } : {}), build };
+  return { id, title, caption, figure, category: 'lab', ...(hint ? { hint } : {}), build };
 }
 
 export function plate(id: string): LabPlate {

@@ -11,7 +11,7 @@ const MOST_BODIES = 6000;
 
 const broken = [];
 await withApp({ width: 640, height: 400, renderScale: 0.5 }, async (open) => {
-  let page = await open('scene=stack');
+  let page = await open('scene=cards');
   const catalog = await page.evaluate(() => window.__avbd.state.catalog.value.map((d) => ({ id: d.id, options: (d.options ?? []).map(({ id, value }) => ({ id, value })) })));
   const chosen = args.length > 0 ? catalog.filter((d) => args.includes(d.id)) : catalog.filter((_, i) => i % count === turn - 1);
   if (chosen.length === 0) throw new Error('There is no such plate.');
@@ -55,7 +55,7 @@ await withApp({ width: 640, height: 400, renderScale: 0.5 }, async (open) => {
     broken.push(id);
     // The next plate should not have to answer for this one.
     await page.close();
-    page = await open('scene=stack');
+    page = await open('scene=cards');
   }
 });
 if (broken.length > 0) throw new Error(`Broken: ${broken.join(', ')}`);

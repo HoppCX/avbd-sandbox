@@ -10,9 +10,8 @@ const DEFAULT_TICK = 90;
 const EXERCISE_TICK = 4;
 /** When to press the button, in ticks. */
 const MOMENTS = {
-  letters: 95, mangle: 250, suspension: 455, pile: 70, piles: 60, springs: 230, flag: 210, table: 6, cards: 60, pendulum: 30, chains: 60, stack: 30, friction: 240, chainmail: 100, wall: 70, clothrain: 80, arch: 105,
-  bridge: 60, jenga: 170, demolition: 100, siege: 178, amphora: 212, domino: 150, contraption: 1752, rover: 325, walker: 75, trebuchet: 185, drum: 150, tensegrity: 74, jelly: 80, trampoline: 70, curtain: 190,
-  ragdolls: 85, avalanche: 150, stress: 60, 'lab-fig7': 245, 'lab-fig8': 300,
+  amphora: 212, wall: 70, siege: 178, cards: 60, pile: 70, arch: 105, piles: 60, domino: 150, chainmail: 100, clothrain: 80, table: 6, curtain: 190, mangle: 250, flag: 210,
+  walker: 75, suspension: 455, crane: 90, contraption: 1752, tensegrity: 74, drum: 150, pendulum: 30, avalanche: 150, stress: 60, 'lab-fig7': 245, 'lab-fig8': 300,
 };
 /** A picture this small does not need the largest scenes, and a computer without a graphics card would take all night. */
 const MOST_BODIES = 4000;
@@ -22,7 +21,7 @@ const directory = new URL('../public/plates/', import.meta.url);
 await mkdir(directory, { recursive: true });
 
 await withApp(SIZE, async (open) => {
-  const first = await open('scene=stack');
+  const first = await open('scene=cards');
   const catalog = await first.evaluate(() => window.__avbd.state.catalog.value.filter((d) => d.category !== 'own').map((d) => ({ id: d.id, options: (d.options ?? []).map((o) => ({ id: o.id, value: o.value })) })));
   await first.close();
   for (const { id, options } of catalog) {

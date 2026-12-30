@@ -22,7 +22,7 @@ const HEIGHT = 3.2;
 export const chainmail: SceneDef = {
   id: 'chainmail',
   title: 'Chain mail',
-  category: 'paper',
+  category: 'soft',
   figure: 'Fig. 12',
   caption: 'Hundreds of rings linked by contact alone, pinned at the four corners, catch a ball hundreds of times heavier than a ring.',
   hint: 'Grab a ring and pull, or raise the ring count. The thin wire needs small steps, so each frame takes three.',

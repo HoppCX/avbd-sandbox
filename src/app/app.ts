@@ -20,7 +20,7 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import type { RenderWorld, SimWorld } from '../sim/types.ts';
 import type { BenchCase } from './bench.ts';
 import { DESIGN_ASPECT, OrbitCamera, type Insets } from './camera.ts';
-import { CATALOG, FIRST_SCENE, findDef, isFigure } from './catalog.ts';
+import { CATALOG, FIRST_SCENE, findDef, isFigure, successorOf } from './catalog.ts';
 import { measureInsets } from './clearance.ts';
 import { MOST_BODIES, offeredRival, type Rival } from './compare.ts';
 import { Chase } from './chase.ts';
@@ -28,7 +28,7 @@ import { Director } from './director.ts';
 import { trim } from './framing.ts';
 import { Governor, type Setting } from './governor.ts';
 import { Grips } from './grips.ts';
-import { changed, decodeHash, encodeHash, snap } from './hash.ts';
+import { changed, decodeHash, encodeHash, snap, type HashState } from './hash.ts';
 import { Clock } from './clock.ts';
 import { RewindHint, browserStore, hintText } from './hint.ts';
 import { Input } from './input.ts';
@@ -273,7 +273,7 @@ export class App {
     }
     const connecting = this.connect();
     connecting.catch(() => {}); // heard below
-    const link = decodeHash(location.hash), saved = worldInHash(location.hash);
+    const link = readLink(), saved = worldInHash(location.hash);
     const own = saved && await this.worlds.read(saved), def = own ?? (link.scene === null ? undefined : findDef(link.scene));
     const request = def ? this.requestFor(def, link.options, link.params, this.sides.follow(link.compare), rivalInHash(location.hash)) : this.requestFor(findDef(FIRST_SCENE)!, {}, {});
     if (!def) link.camera = null;
@@ -1413,7 +1413,7 @@ export class App {
     return encodeHash({
       scene: request.def.id, options, params: request.overrides,
       camera: withCamera && !this.referee.active ? this.camera.describe() : null, compare: request.rival && { rival: request.rival, at: this.sides.at },
-    }, request.def.options?.filter((o) => o.kind === 'word').map((o) => o.id)) + (beat === null ? '' : rivalHash(beat));
+    }) + (beat === null ? '' : rivalHash(beat));
   }
 
   /**
@@ -1443,7 +1443,7 @@ export class App {
       if (location.hash !== this.link(false)) void this.worlds.openHash(saved).then((found) => { if (!found) this.remember(true); });
       return;
     }
-    const link = decodeHash(location.hash);
+    const link = readLink();
     const def = link.scene === null ? undefined : findDef(link.scene);
     if (link.scene !== null && !def) {
       this.missing(link.scene);
@@ -1454,8 +1454,14 @@ export class App {
   }
 
   private missing(id: string): void {
-    this.state.notice.value = { text: `There is no plate called \u201c${id.slice(0, 40)}\u201d. The index has all of them.`, tone: 'warning' };
+    this.state.notice.value = { text: `There is no scene called \u201c${id.slice(0, 40)}\u201d.`, tone: 'warning' };
   }
+}
+
+/** The address bar. A link to a scene that is gone leads to its successor, which has other options and stands elsewhere. */
+function readLink(): HashState {
+  const link = decodeHash(location.hash), next = link.scene === null ? undefined : successorOf(link.scene);
+  return next === undefined ? link : { scene: next, options: {}, params: {}, camera: null, compare: null };
 }
 
 const keyOf = ({ def, options, overrides, rival }: Request): string => JSON.stringify([def.id, options, overrides, rival ?? null]);

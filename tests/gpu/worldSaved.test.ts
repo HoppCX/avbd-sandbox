@@ -106,7 +106,7 @@ describe('a saved world', () => {
   });
 
   it('goes on with its script', async () => {
-    const def = findScene('demolition')!, options = { ...defaultOptions(def), floors: 2 }, start = def.build(options);
+    const def = findScene('arch')!, options = defaultOptions(def), start = def.build(options);
     const world = await makeWorld(start);
     await run(world, 4);
     const origin = { scene: def.id, options, tick: 4, bodies: start.bodies.map((_, i) => i), joints: start.joints.map((_, i) => i), memory: '[]' };
@@ -115,7 +115,7 @@ describe('a saved world', () => {
     const before = await snapshot(again);
     await run(again, 2, { x: 0, y: 0, action: true });
     const after = await snapshot(again);
-    // The action throws the ball.
+    // The action drops the weight.
     const speeds = file.scene.bodies.map((_, i) => v3.distance(before.vel(i), after.vel(i)));
     expect(Math.max(...speeds)).toBeGreaterThan(4);
   });

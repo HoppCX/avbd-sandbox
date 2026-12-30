@@ -16,7 +16,7 @@ const RADIUS = 0.4;
 export const pendulum: SceneDef = {
   id: 'pendulum',
   title: 'Heavy pendulum',
-  category: 'paper',
+  category: 'machines',
   figure: 'Fig. 7',
   caption: 'Fifty light links joined by ball sockets carry a ball 50,000 times heavier than one link. The chain should not visibly stretch.',
   hint: 'Set the start angle to 0 to hang it still, as in the figure. Compare 5 and 30 iterations.',

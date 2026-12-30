@@ -11,7 +11,7 @@ const PER_PYRAMID = (BASE * (BASE + 1) * (2 * BASE + 1)) / 6;
 export const piles: SceneDef = {
   id: 'piles',
   title: 'Rows of pyramids',
-  category: 'paper',
+  category: 'contact',
   figure: 'Fig. 3',
   caption: 'Rows of block pyramids and two heavy spheres rolling through them. Each pyramid stays put until something reaches it.',
   hint: 'Roll a ball of your own through what is left, or raise the count for a larger field.',

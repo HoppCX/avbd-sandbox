@@ -11,7 +11,7 @@ const COUNT = countOption('count', 'Blocks', 2000, 110_000, 6000, 40_000);
 export const pile: SceneDef = {
   id: 'pile',
   title: 'Ring wall',
-  category: 'paper',
+  category: 'contact',
   figure: 'Fig. 1',
   caption: 'A thick circular wall of blocks held only by contact and friction, hit by a sphere weighing many tonnes. The paper runs this at 4 iterations per step.',
   hint: 'Raise the block count, then throw more weight at what is left standing.',

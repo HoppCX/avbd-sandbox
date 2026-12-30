@@ -1,11 +1,11 @@
 // The paper's comparisons as data: what each variant builds, which solver runs it and what is measured.
 //
 // The paper gives no dimensions or masses for these scenes, so they are chosen here; only the counts and ratios it does
-// state (two springs at 10,000:1, a chain of 50 bodies at 50,000:1, ten blocks, the parameter values of Fig. 15) are
+// state (springs at 10,000:1, a chain of 50 bodies at 50,000:1, ten blocks, the parameter values of Fig. 15) are
 // taken over. Scenes are built by functions so that every variant gets its own colour.
 import { SceneBuilder } from '../scene/builder.ts';
 import { floor } from '../scene/scenes/common.ts';
-import type { Quat, SolverParams, Vec3 } from '../scene/types.ts';
+import type { SolverParams, Vec3 } from '../scene/types.ts';
 import { row } from './framing.ts';
 import { plate } from './plates.ts';
 import type { FigureDef, VariantDef, VariantLook, VariantScene } from './types.ts';
@@ -30,55 +30,6 @@ const inDepth = (spacing: number, variants: readonly Omit<VariantDef, 'offset'>[
 
 const surface = (b: SceneBuilder, color: Vec3, roughness = 0.45): number => b.material({ color, roughness, metalness: 0.25 });
 const fixture = (b: SceneBuilder): number => b.material({ color: [0.3, 0.305, 0.33], roughness: 0.6 });
-
-// ---------------------------------------------------------------------------------------------------------------- Fig. 2
-
-export const FIG2 = {
-  /** The soft spring at the top, N/m: the two 1 kg blocks hang on it with 2 cm of stretch. */
-  soft: 1000,
-  ratio: 10_000,
-  /** Of a block in the paper's drawing: twice as long as wide. */
-  half: [0.25, 0.5, 0.2] as Vec3,
-  /** Angle from straight down at which the two blocks are released, radians. */
-  angle: 0.5,
-} as const;
-
-/**
- * A fixed block with two more below its end, released at an angle so that they swing. As in the paper's drawing, both springs have no length at rest
- * and the blocks touch, so what can be seen of a spring is its error.
- */
-function springTriple(look: VariantLook): VariantScene {
-  const { soft, ratio, half, angle } = FIG2;
-  const b = new SceneBuilder(), block = surface(b, look.color), length = 2 * half[1];
-  const at = (s: number): Vec3 => [Math.sin(angle) * s, -Math.cos(angle) * s, 0];
-  const rot: Quat = [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
-  // One family: they may turn about the points that join them, and pass each other.
-  const top = b.box([half[1], half[0], half[2]], { at: [-half[1], 0, 0], motion: 'static', material: fixture(b), family: 1 });
-  const middle = b.box(half, { at: at(half[1]), rot, mass: 1, material: block, family: 1 });
-  const bottom = b.box(half, { at: at(length + half[1]), rot, mass: 1, material: block, family: 1 });
-  const spring = { damping: 4, rest: 0, radius: 0.03 };
-  const upper = b.spring(top, at(0), middle, at(0), { ...spring, stiffness: soft, material: surface(b, [0.85, 0.3, 0.2]) });
-  b.spring(middle, at(length), bottom, at(length), { ...spring, stiffness: soft * ratio, material: surface(b, [0.15, 0.25, 0.45]) });
-  return { scene: b.build(), marks: { upper } };
-}
-
-const figure2: FigureDef = {
-  ...plate('lab-fig2'),
-  build: springTriple,
-  variants: inRow(2.2, [
-    { label: 'VBD, 5 iterations', short: 'VBD 5', method: 'vbd', params: { iterations: 5 }, color: BLUE },
-    { label: 'VBD, 100 iterations', short: 'VBD 100', method: 'vbd', params: { iterations: 100 }, color: SKY },
-    { label: 'VBD, 5 substeps', short: 'VBD 5 sub', method: 'vbd', params: { iterations: 1, substeps: 5 }, color: GREEN },
-    { label: 'VBD, 30 substeps', short: 'VBD 30 sub', method: 'vbd', params: { iterations: 1, substeps: 30 }, color: OLIVE },
-    { label: 'AVBD, 5 iterations', short: 'AVBD 5', method: 'avbd', params: { iterations: 5 }, color: RED },
-  ]),
-  camera: { yaw: 0, pitch: 0.03, fov: 0.6 },
-  bounds: { min: [-1, -5.4, -0.2], max: [1, 0.25, 0.2] },
-  plot: { metric: { kind: 'extension', of: 'upper' }, title: 'Stretch of the soft spring', yLabel: 'metres', yScale: 'linear' },
-  quote: { metric: { kind: 'extension', of: 'upper' }, stat: 'max', noun: 'stretch' },
-  duration: 5,
-  end: 'loop',
-};
 
 // ---------------------------------------------------------------------------------------------------------------- Fig. 4
 
@@ -320,38 +271,6 @@ const figure10: FigureDef = {
   end: 'loop',
 };
 
-// ---------------------------------------------------------------------------------------------------------------- Fig. 11
-
-export const FIG11 = { speed: 5, coefficients: [0.15, 0.22, 0.3, 0.38, 0.47, 0.57, 0.68, 0.8] } as const;
-
-/** Equal blocks launched together along -z with different friction coefficients. */
-function slidingRow(look: VariantLook): VariantScene {
-  const { speed, coefficients } = FIG11;
-  const b = new SceneBuilder();
-  // Pairs combine by geometric mean and this floor has coefficient 1, so a block's own is the square of the pair's.
-  floor(b, [0.77, 0.78, 0.82], 1);
-  const material = surface(b, look.color, 0.5);
-  const ids = coefficients.map((mu, i) =>
-    b.box([0.3, 0.2, 0.3], { at: [(i - (coefficients.length - 1) / 2) * 0.72, 0.2, 4.5], vel: [0, 0, -speed], friction: mu * mu, material }),
-  );
-  return { scene: b.build(), marks: { blocks: ids, slickest: ids[0]! } };
-}
-
-const figure11: FigureDef = {
-  ...plate('lab-fig11'),
-  build: slidingRow,
-  variants: inRow(6.6, [
-    { label: 'Seq. impulse, 4 iterations', short: 'SI 4', method: 'si', params: { iterations: 4 }, color: VIOLET },
-    { label: 'AVBD, 4 iterations', short: 'AVBD 4', method: 'avbd', params: { iterations: 4 }, color: RED },
-  ]),
-  camera: { yaw: 0.6, pitch: 0.55, fov: 0.6 },
-  bounds: { min: [-2.9, 0, -4.2], max: [2.9, 0.4, 4.8] },
-  plot: { metric: { kind: 'travel', of: 'slickest' }, title: 'Distance of the slickest block', yLabel: 'metres', yScale: 'linear' },
-  quote: { metric: { kind: 'travel', of: 'blocks' }, stat: 'now', noun: 'mean distance' },
-  duration: 4,
-  end: 'loop',
-};
-
 // ---------------------------------------------------------------------------------------------------------------- Fig. 15
 
 /** Table 2 of the paper, with its 20 iterations. It does not give k_start and finds that it makes no visible difference, which holds here too. */
@@ -394,13 +313,11 @@ function sweep({ key, symbol, values, yRange, top = 167, params: extra }: Sweep)
 }
 
 export const FIGURES: readonly FigureDef[] = [
-  figure2,
   figure4,
   figure7,
   figure8,
   figure9,
   figure10,
-  figure11,
   sweep({ key: 'beta', symbol: 'β', values: [1, 10, 100, 1000], yRange: [-10, 5] }),
   sweep({
     key: 'alpha', symbol: 'α', values: [0, 0.75, 0.95, 1], yRange: [-60, 140], top: 195,

@@ -14,7 +14,7 @@ export interface BenchCase { scene: string; options?: Record<string, number> }
 
 /** Small scenes, where the number of dispatches counts, then the paper's large ones, where the number of bodies does. */
 export const BENCH_CASES: readonly BenchCase[] = [
-  { scene: 'wall' }, { scene: 'cards' }, { scene: 'ragdolls' }, { scene: 'trebuchet' },
+  { scene: 'wall' }, { scene: 'cards' }, { scene: 'suspension' }, { scene: 'crane' },
   { scene: 'pile', options: { count: 6000 } }, { scene: 'pile', options: { count: 30_000 } }, { scene: 'piles', options: { count: 60_000 } },
   { scene: 'stress', options: { count: 20_000 } }, { scene: 'clothrain', options: { count: 5000 } },
 ];

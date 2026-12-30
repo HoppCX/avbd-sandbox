@@ -31,7 +31,7 @@ it('separates solver time from collision detection, as the paper reports it', ()
 });
 
 it('numbers our own scenes separately from the paper\u2019s figures', () => {
-  const def = (id: string, figure?: string): SceneDef => ({ id, title: id, category: 'paper', caption: '', build: () => { throw new Error('not built'); }, ...(figure && { figure }) });
+  const def = (id: string, figure?: string): SceneDef => ({ id, title: id, category: 'contact', caption: '', build: () => { throw new Error('not built'); }, ...(figure && { figure }) });
   const catalog = [def('a', 'Fig. 6'), def('b'), def('c', 'Fig. 1'), def('d')];
   expect(catalog.map((d) => figureLabel(d, catalog))).toEqual(['Fig. 6', 'Plate 1', 'Fig. 1', 'Plate 2']);
   expect(subLabel(2)).toBe('(c)');

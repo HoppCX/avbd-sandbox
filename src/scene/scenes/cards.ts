@@ -17,7 +17,7 @@ const GAP = 0.001;
 export const cards: SceneDef = {
   id: 'cards',
   title: 'Card tower',
-  category: 'paper',
+  category: 'contact',
   figure: 'Fig. 6',
   caption: 'Thin, light cards stand only by friction, at 5 substeps of 5 iterations. A ball thrown in from the side knocks the tower down.',
   hint: 'The ball is thrown after three and a half seconds. Press Space to throw another.',

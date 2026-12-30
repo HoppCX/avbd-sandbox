@@ -102,12 +102,9 @@ export class Peak {
 /** Scenes in which something visibly goes wrong on the other side, and what: the caption says so where it offers the comparison. */
 export const OFFERS: Readonly<Record<string, { rival: Rival; fate: string }>> = {
   cards: { rival: PLAIN_VBD, fate: 'There the same tower does not stand.' },
-  springs: { rival: PLAIN_VBD, fate: 'There the same line of blocks drops to the ground.' },
   arch: { rival: PLAIN_VBD, fate: 'There the same arch falls in.' },
   pendulum: { rival: PLAIN_VBD, fate: 'There the same ball swings too slowly.' },
-  stack: { rival: PLAIN_VBD, fate: 'There the same stack never comes to rest.' },
   wall: { rival: PLAIN_VBD, fate: 'There the same wall gives where it should break.' },
-  chains: { rival: { by: 'iterations', value: 3 }, fate: 'With three iterations the same chain slips off.' },
 };
 export const offeredRival = (def: SceneDef | null): Rival => (def && OFFERS[def.id]?.rival) || PLAIN_VBD;
 

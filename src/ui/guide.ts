@@ -23,8 +23,8 @@ const LASTS = 45_000, LASTS_SMALL = 9000;
 
 /** What there is to take hold of, where "a body" would be a strange name for it. */
 const GRIPS: Readonly<Record<string, string>> = {
-  wall: 'Take hold of a brick and tear it out.', bridge: 'Take hold of a plank and pull.', flag: 'Take hold of the cloth and pull.', curtain: 'Take hold of the cloth and pull.',
-  cards: 'Take hold of a card and pull it out.', ragdolls: 'Pick somebody up by the hand.', chainmail: 'Take hold of a ring and pull.', arch: 'Take hold of the keystone and pull.',
+  wall: 'Take hold of a brick and tear it out.', flag: 'Take hold of the cloth and pull.', curtain: 'Take hold of the cloth and pull.',
+  cards: 'Take hold of a card and pull it out.', chainmail: 'Take hold of a ring and pull.', arch: 'Take hold of the keystone and pull.',
 };
 
 /** The next line for the plate on the page, or null if there is nothing to add. */

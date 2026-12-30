@@ -9,9 +9,11 @@ import { createRng } from '../../src/math/rng.ts';
 import { decodeWorld, encodeWorld, fromLinkText, MOST, readWorld, toLinkText, WorldFormatError, writeWorld, type SavedWorld } from '../../src/scene/serial.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import type { Quat, SceneDesc, Vec3 } from '../../src/scene/types.ts';
+import { FIXTURES } from '../fixtures.ts';
 
 const CAP = 3000;
 const build = (id: string): SceneDesc => {
+  if (id in FIXTURES) return FIXTURES[id]!();
   const def = SCENES.find((s) => s.id === id)!, options = defaultOptions(def);
   if (options.count) options.count = Math.min(options.count, CAP);
   const { update: _, ...scene } = def.build(options);
@@ -88,14 +90,14 @@ describe('saved worlds', () => {
   });
 
   it('lose nothing when they are saved again and again', () => {
-    const once = trip(wrap(build('rover')));
+    const once = trip(wrap(build('walker')));
     let again = once;
     for (let i = 0; i < 5; i++) again = trip(again);
     expect(difference(once.scene, again.scene)).toBeLessThan(5e-4);
   });
 
   it('keep motion, broken strengths, the script and its place in time', () => {
-    const scene = build('trebuchet');
+    const scene = build('arch');
     const rng = createRng(5);
     for (const b of scene.bodies) {
       if (b.motion !== 'dynamic') continue;
@@ -104,7 +106,7 @@ describe('saved worlds', () => {
       b.linVel = [rng.range(-30, 30), rng.range(-30, 30), 0];
       b.angVel = [0, rng.range(-9, 9), 0];
     }
-    const origin = { scene: 'trebuchet', options: { a: 1.5 }, tick: 1234, bodies: scene.bodies.map((_, i) => (i % 3 ? i : -1)), joints: scene.joints.map((_, i) => i), memory: '[]' };
+    const origin = { scene: 'arch', options: { a: 1.5 }, tick: 1234, bodies: scene.bodies.map((_, i) => (i % 3 ? i : -1)), joints: scene.joints.map((_, i) => i), memory: '[]' };
     const back = trip({ title: '\u201cEin W\u00fcrfel\u201d \u2603', scene, origin, still: true });
     expect(back.title).toBe('\u201cEin W\u00fcrfel\u201d \u2603');
     expect(back.still).toBe(true);
@@ -136,15 +138,15 @@ describe('saved worlds', () => {
       expect(difference(scene.bends, again.scene.bends)).toBeLessThan(1e-6);
     }
     // Older pages can still read what they know.
-    expect((await encodeWorld(wrap(build('stack'))))[4]).toBe(1);
+    expect((await encodeWorld(wrap(build('a stack'))))[4]).toBe(1);
   });
 
   it('fit into a link when they are small', async () => {
-    const file = await encodeWorld(wrap(build('stack')));
+    const file = await encodeWorld(wrap(build('a stack')));
     const text = toLinkText(file);
     expect(text).toMatch(/^[\w-]+$/);
     expect(text.length).toBeLessThan(700);
-    expect(difference((await decodeWorld(fromLinkText(text))).scene, trip(wrap(build('stack'))).scene)).toBe(0);
+    expect(difference((await decodeWorld(fromLinkText(text))).scene, trip(wrap(build('a stack'))).scene)).toBe(0);
   });
 });
 
@@ -271,7 +273,7 @@ describe('cylinders and hulls in a file', () => {
 
 describe('a file from a stranger', () => {
   let file: Uint8Array<ArrayBuffer>;
-  beforeAll(async () => { file = await encodeWorld(wrap(build('rover'))); });
+  beforeAll(async () => { file = await encodeWorld(wrap(build('tensegrity'))); });
   const message = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> => {
     try {
       await decodeWorld(bytes);
@@ -311,7 +313,7 @@ describe('a file from a stranger', () => {
 
   it('has no more planes than fit into a uniform buffer', () => {
     const world = (planes: number): Uint8Array => {
-      const scene = build('stack'), ground = scene.colliders.find((c) => c.shape.type === 'plane')!, rest = scene.colliders.filter((c) => c !== ground);
+      const scene = build('a stack'), ground = scene.colliders.find((c) => c.shape.type === 'plane')!, rest = scene.colliders.filter((c) => c !== ground);
       return run(writeWorld(wrap({ ...scene, colliders: [...rest, ...Array.from({ length: planes }, () => ground)] })));
     };
     expect(run(readWorld(world(MOST.planes))).scene.colliders.length).toBeGreaterThan(MOST.planes);
@@ -321,7 +323,7 @@ describe('a file from a stranger', () => {
 
   it('is either refused or sound, whatever its bytes are', () => {
     const rng = createRng(77);
-    const samples = ['rover', 'ragdolls', 'jelly', 'curtain', 'tensegrity', 'stones'].map((id) => {
+    const samples = ['walker', 'arch', 'soft blocks', 'curtain', 'tensegrity', 'stones'].map((id) => {
       const scene = id === 'stones' ? stones() : build(id);
       return run(writeWorld({ title: id, scene, origin: { scene: id, options: { n: 1 }, tick: 9, bodies: scene.bodies.map((_, i) => i), joints: scene.joints.map((_, i) => i), memory: '[]' }, still: true }));
     });
@@ -349,7 +351,7 @@ describe('a file from a stranger', () => {
 
   it('takes no longer to refuse than to open when it claims to be enormous', () => {
     // Two million colliders in one kind of body, and no bytes for them.
-    const honest = run(writeWorld(wrap(build('stack'))));
+    const honest = run(writeWorld(wrap(build('a stack'))));
     const start = performance.now();
     for (let at = 0; at < Math.min(400, honest.length - 4); at++) {
       const bytes = honest.slice();

@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { validateScene } from '../../src/scene/builder.ts';
+import { CATALOG, findDef, successorOf } from '../../src/app/catalog.ts';
 import { SCENES, defaultOptions, findScene } from '../../src/scene/catalog.ts';
 import type { SceneDef, SceneDesc, SceneRuntime } from '../../src/scene/types.ts';
 import * as quat from '../../src/math/quat.ts';
@@ -50,7 +51,7 @@ describe('catalog', () => {
       expect(findScene(s.id)).toBe(s);
       expect(s.title.length).toBeGreaterThan(0);
       expect(s.caption.length).toBeGreaterThan(20);
-      if (s.category === 'paper') expect(s.figure).toMatch(/^Fig\. \d+/);
+      if (s.figure) expect(s.figure).toMatch(/^Fig\. \d+$/);
       for (const o of s.options ?? []) {
         expect(o.min, `${s.id}.${o.id}`).toBeLessThan(o.max);
         expect(o.value, `${s.id}.${o.id}`).toBeGreaterThanOrEqual(o.min);
@@ -61,9 +62,17 @@ describe('catalog', () => {
     expect(findScene('no such scene')).toBeUndefined();
   });
 
-  it('covers every figure with a scene of its own', () => {
-    const figures = SCENES.flatMap((s) => s.figure ?? []);
-    for (const n of [1, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14]) expect(figures).toContain(`Fig. ${n}`);
+  it('leads links to scenes of earlier versions to one that exists', () => {
+    for (const id of ['letters', 'stack', 'springs', 'chains', 'friction', 'trebuchet', 'jenga', 'jelly', 'lab-fig2', 'lab-fig11']) {
+      expect(findDef(id), id).toBeUndefined();
+      expect(findDef(successorOf(id)!), id).toBeDefined();
+    }
+    expect(successorOf('wall')).toBeUndefined();
+  });
+
+  it('covers the figures of the paper, each as a scene or as a comparison', () => {
+    const figures = CATALOG.flatMap((s) => s.figure ?? []);
+    for (const n of [1, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15]) expect(figures).toContain(`Fig. ${n}`);
   });
 });
 
@@ -217,29 +226,8 @@ describe('figure set-ups', () => {
     expect(scene.joints).toHaveLength(51);
   });
 
-  it('heavy balls and chain: a chain of 50 bodies between two balls', () => {
-    const scene = build('chains');
-    const dynamic = scene.bodies.filter((b) => b.motion === 'dynamic');
-    expect(dynamic).toHaveLength(52);
-    const heavy = dynamic.filter((b) => b.mass > 100);
-    expect(heavy).toHaveLength(2);
-  });
 
-  it('springs: the option is the ratio of the stiffest spring to the softest', () => {
-    for (const ratio of [1, 500, 10_000]) {
-      const stiffness = build('springs', { ratio }).springs.map((s) => s.stiffness);
-      expect(Math.max(...stiffness) / Math.min(...stiffness)).toBeCloseTo(ratio, 3);
-    }
-  });
 
-  it('friction: blocks of graded friction on one floor, all at the same speed', () => {
-    const scene = build('friction');
-    const blocks = scene.colliders.filter((c) => isDynamic(scene, c.body));
-    const friction = blocks.map((c) => c.frictionDynamic);
-    expect(new Set(friction).size).toBe(blocks.length);
-    const speeds = new Set(scene.bodies.filter((b) => b.motion === 'dynamic').map((b) => v3.length(b.linVel).toFixed(6)));
-    expect(speeds.size).toBe(1);
-  });
 
   it('rain on a sheet: 10,000 cloth vertices and the requested number of jointed bodies', () => {
     const scene = build('clothrain');

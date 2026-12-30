@@ -19,7 +19,7 @@ const BALL = 0.12;
 export const domino: SceneDef = {
   id: 'domino',
   title: 'Domino spiral',
-  category: 'showpieces',
+  category: 'contact',
   caption: 'Dominoes on a spiral, set off from the outer end by a rolling ball.',
   hint: 'Take one domino out before the wave arrives, or knock one over in the middle and let two waves meet. Space pushes the ball again.',
   keys: [' '],

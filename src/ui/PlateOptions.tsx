@@ -4,12 +4,11 @@ import { useUi } from './context.ts';
 import { NumberField, Slider } from './controls.tsx';
 import { formatCount, formatValue } from './format.ts';
 import { linearScale, logScale, type Scale } from './scales.ts';
-import { WordField } from './WordField.tsx';
 
 const optionScale = (o: SceneOption): Scale =>
   o.scale === 'log' ? logScale(o.min, o.max, { integer: Number.isInteger(o.step) }) : linearScale(o.min, o.max, o.step);
 
-/** The few things that a plate lets one change, as sliders, and words as text. */
+/** The few things that a plate lets one change, as sliders. */
 export function PlateOptions(): JSX.Element {
   const { state, actions } = useUi();
   return (
@@ -17,7 +16,6 @@ export function PlateOptions(): JSX.Element {
       {state.scene.value?.options?.map((o) => {
         const value = state.options.value[o.id] ?? o.value;
         const set = (v: number) => actions.setOption(o.id, v);
-        if (o.kind === 'word') return <WordField key={o.id} label={o.label} value={value} onChange={set} />;
         const scale = optionScale(o);
         const format = Number.isInteger(o.step) ? formatCount : formatValue;
         return (

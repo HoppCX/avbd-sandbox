@@ -40,7 +40,7 @@ const tone = (i: number): Vec3 => {
 export const clothrain: SceneDef = {
   id: 'clothrain',
   title: 'Rain on a sheet',
-  category: 'paper',
+  category: 'soft',
   figure: 'Fig. 14',
   caption: 'Thousands of jointed bodies fall on a sheet of 10,000 vertices pinned at its corners. Cloth, joints and contacts are solved together.',
   hint: 'Raise the body count toward the figure, or cut a corner free.',

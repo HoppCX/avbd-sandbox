@@ -18,7 +18,7 @@ const ARCS = 3;
 export const arch: SceneDef = {
   id: 'arch',
   title: 'Masonry arch',
-  category: 'structures',
+  category: 'contact',
   caption: 'Wedge-shaped stones without mortar or joints. When the wooden centring sinks away, their own weight holds them up.',
   hint: 'Pull the red keystone out, or press Space to drop a weight on one side: the arch folds where a hinge opens.',
   keys: [' '],

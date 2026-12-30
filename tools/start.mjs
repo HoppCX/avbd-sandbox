@@ -118,10 +118,10 @@ try {
   });
 
   await step('a ball thrown at the drawing, a slider, another scene and a new window size before the graphics card answers', async () => {
-    const page = await open('scene=jenga&o.layers=6', [holdBack]);
+    const page = await open('scene=cards&o.levels=4', [holdBack]);
     await drawn(page);
     await page.setViewportSize({ width: 800, height: 600 });
-    await page.evaluate(() => window.__avbd.actions.loadScene('stack'));
+    await page.evaluate(() => window.__avbd.actions.loadScene('tensegrity'));
     await drawn(page);
     assert.equal(await page.evaluate(() => document.querySelector('.sketch').clientWidth), 800);
     await page.evaluate(() => window.__avbd.actions.setParam('iterations', 7));
@@ -133,7 +133,7 @@ try {
     await runs(page);
     const { scene, thrown, sketches } = await page.evaluate(() => ({ scene: window.__avbd.state.scene.value.id, thrown: window.__avbd.app.world.bodyCount - window.__avbd.app.world.scene.bodies.filter((b) => b.motion === 'dynamic').length, sketches: document.querySelectorAll('.sketch:not(.is-done)').length }));
     assert.equal(await page.evaluate(() => window.__avbd.app.world.params.iterations), 7, 'the slider was moved in vain');
-    assert.deepEqual({ scene, thrown, sketches }, { scene: 'stack', thrown: 1, sketches: 0 });
+    assert.deepEqual({ scene, thrown, sketches }, { scene: 'tensegrity', thrown: 1, sketches: 0 });
     return page;
   });
 
@@ -150,12 +150,12 @@ try {
   });
 
   await step('the device is lost while the solver is being compiled', async () => {
-    const page = await open('scene=jenga');
+    const page = await open('scene=arch');
     await page.waitForFunction(() => window.__avbd?.app.world, undefined, TIMEOUT);
     await page.evaluate(() => window.__avbd.app['recover']('simulated'));
     await runs(page);
     assert.match(page.problems.shift() ?? '', /device lost: simulated/);
-    assert.equal(await page.evaluate(() => window.__avbd.state.scene.value.id), 'jenga');
+    assert.equal(await page.evaluate(() => window.__avbd.state.scene.value.id), 'arch');
     return page;
   });
 

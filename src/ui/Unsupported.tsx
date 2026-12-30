@@ -7,10 +7,10 @@ import { Icon } from './icons.tsx';
 import { calm } from './media.ts';
 import { Thumbnail } from './PlateIndex.tsx';
 
-const THROW = 'trebuchet';
-/** Seconds after which the stone has landed and the crates lie still. */
-const THROW_TIME = 7;
-const PLATES = ['wall', 'pile', 'chainmail', 'cards', 'clothrain', 'jelly', 'domino', 'ragdolls', 'avalanche'];
+const SHOWN = 'arch';
+/** Seconds after which the centring has gone and the stones carry themselves. */
+const SHOWN_TIME = 7;
+const PLATES = ['chainmail', 'amphora', 'wall', 'siege', 'clothrain', 'walker', 'cards', 'table', 'avalanche'];
 
 /** Shown instead of the laboratory when the browser cannot run it. Works without WebGPU, and says plainly what to do. */
 export function Unsupported({ reason }: { reason: string }): JSX.Element {
@@ -19,7 +19,7 @@ export function Unsupported({ reason }: { reason: string }): JSX.Element {
       <div class="page is-wide">
         <h1>AVBD Sandbox</h1>
         <OnPaper />
-        <p class="figure-caption"><b>Fig. 0.</b> <i>A trebuchet, worked out by the processor and drawn in ink: as much as can be done without WebGPU.</i></p>
+        <p class="figure-caption"><b>Fig. 0.</b> <i>A masonry arch, worked out by the processor and drawn in ink: as much as can be done without WebGPU.</i></p>
         <div class="columns">
           <div>
             <p class="lead">{reason}</p>
@@ -56,10 +56,10 @@ function OnPaper(): JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { theme } = useUi().state.view.value;
   useEffect(() => {
-    const def = findDef(THROW);
-    if (def) return playOnPaper(canvas.current!, def, theme, THROW_TIME, calm.peek());
+    const def = findDef(SHOWN);
+    if (def) return playOnPaper(canvas.current!, def, theme, SHOWN_TIME, calm.peek());
   }, [theme]);
-  return <canvas ref={canvas} class="on-paper" role="img" aria-label="Ink drawing of a trebuchet that throws a stone into stacks of crates" />;
+  return <canvas ref={canvas} class="on-paper" role="img" aria-label="Ink drawing of a stone arch that stands when its centring sinks away" />;
 }
 
 /** Shown when a running laboratory stopped. */
