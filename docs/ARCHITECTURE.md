@@ -386,7 +386,7 @@ or not. In the first 16 ticks it is 4 above, and 31 until two counts are known.
 A tick has substeps x iterations x (colorLimit + 2) primal dispatches, so in small scenes their number counts and not their size. Browsers check
 every indirect dispatch with a dispatch of their own. Where the CPU knows that no more than 32 workgroups can be needed (`passes/dispatch.ts`: up
 to 2048 bodies, some 60 colliders for contacts), it sends them all and the surplus returns at once. Larger scenes use the counts found
-by the GPU. In the settled trebuchet (4 substeps of 10 iterations) this left 487 direct dispatches per tick of 146 direct and 445 indirect ones.
+by the GPU. In a settled machine of 45 bodies (4 substeps of 10 iterations) this left 487 direct dispatches per tick of 146 direct and 445 indirect ones.
 
 The primal kernel is compiled twice, with and without joints, springs and tetrahedra (`override LINKS`). A scene of loose bodies runs the second, which needs
 fewer registers and so keeps more bodies in flight.
@@ -501,8 +501,8 @@ every world does once it runs, so that they are there when somebody sets down a 
 
 What a visitor sees, in this order. `node tools/film.mjs <directory>` films it, `tools/start.mjs` fails when the order is broken.
 
-1. **The page as it will be.** `tools/build/page.ts` renders the interface for three window widths while building (`src/ui/still.tsx`) and writes it into
-   `index.html` with the styles; a line of script picks one and sets the theme before the first paint. Preact takes the elements over as they are. The four
+1. **The page as it will be.** `tools/build/page.ts` renders the interface for a phone and for everything larger while building (`src/ui/still.tsx`) and writes it into
+   `index.html` with the styles; a line of script picks one and sets the theme before the first paint. Preact takes the elements over as they are. The two
    fonts of the first view are preloaded and block, so that no text is set twice.
 2. **The device**, which the head of the page asks for before the application has arrived (`src/gpu/request.ts`, taken over by `device.ts`).
 3. **A drawing of the scene** (`src/app/sketch.ts`): the scene is built while the device is on its way, and the processor draws it in ink, from the camera
@@ -510,9 +510,9 @@ What a visitor sees, in this order. `node tools/film.mjs <directory>` films it, 
    Solver and renderer are a file of their own (`src/app/engine.ts`), so that a slow connection does not hold this up.
 4. **The scene**, as soon as the renderer has its few pipelines, arriving piece by piece; the drawing stays under it for a moment as a plan. `App.reveal` is
    its clock. Firefox compiles on the thread that shows pictures, so there compilation rests meanwhile (`CompileQueue.keepClear`).
-5. **Time runs** when the tick has its kernels. If that takes longer than the arrival, a line under the title says so and how far it is.
+5. **Time runs** when the tick has its kernels. If that takes longer than the arrival, a line at the top of the window says how far it is.
 6. The rest in the background: pipelines not needed yet, then the parts of the interface that open on a click (`src/ui/later.tsx`). The Lab and the traced
-   lighting come when they are wanted. A pointer that rests on a plate of the index has its scene built ahead (`AppActions.prepareScene`).
+   lighting come when they are wanted. A pointer that rests on a scene in the list has it built ahead (`AppActions.prepareScene`).
 
 The old scene stays up until the next can be drawn. A lost device goes through 4 and 5 again without an arrival.
 
@@ -616,9 +616,8 @@ until `SimWorld.watchImpacts` asks for them, and the kernels are compiled only t
 
 ### A scene that leads the camera
 
-An option of a scene is a number, so that links, saved worlds and sliders need to know only one kind. With `kind: 'word'` it stands for a word
-(`src/scene/glyphs.ts` counts them off and knows the letters as shapes; links write them out, `w.word=HAPPY-2027`). With `live` the scene's script
-follows it through `SceneRuntime.options` while it runs; any other change builds the scene anew.
+An option of a scene is a number, so that links, saved worlds and sliders need to know only one kind. With `live` the scene's script follows it through
+`SceneRuntime.options` while it runs; any other change builds the scene anew.
 
 A scene may list `shots` (`SceneBuilder.shot`): a view, fixed or travelling with a body, and a cue, which is a body that has moved some way from where it was
 built. The world copies the positions of these bodies (`src/scene/shots.ts`, at most 16) into its regular measurement and offers them as `SimWorld.watched`.
@@ -699,7 +698,7 @@ shows keys or sticks beside the dock, `src/ui/DrivePad.tsx` puts a round pad or 
 
 ## Exercises
 
-An exercise is an ordinary scene of the catalogue with a goal. Three files make one: `src/exercises/info/*` says what the index shows, which tools there
+Seven small puzzles stand at the end of the list of scenes. An exercise is an ordinary scene of the catalogue with a goal. Three files make one: `src/exercises/info/*` says what the list of scenes shows, which tools there
 are and how often, and what counts for the marks; it is on the page from the start. `src/exercises/works/*` builds the scene and has the judge; all of them
 come as one file when the first exercise is opened (`fetchExercises`). `tests/play/plays/*` has solutions, and tricks that must not work.
 
@@ -749,17 +748,22 @@ Panels are Preact components that read the signals of `src/app/state.ts` and cha
 readouts follow `state.stats` eight times a second, curves are drawn at most twenty times a second and only while their canvas is on the page
 (`src/ui/usePlot.ts`), and what has to move with the camera is moved by writing its `transform`.
 
-- **Where things stand.** Three layouts: one column with sheets on small screens (`styles/small.css`, `sheet.tsx`), measurements above the dock below 1200
-  pixels, everything on one line above that (`.footer` in `styles/layout.css`, a grid that keeps the dock in the middle as long as its neighbours let it).
-  The dock names its tools from 1280 pixels on. What the camera has to keep clear of is read off the page by `src/app/clearance.ts`.
-- **Captions** shorten themselves when panels or a low window take their room (`caption.ts`), first by what there is to see, then by what there is to do.
-  A press on the title brings all of it back, whatever the room. The options of a plate stand under its caption; while that is closed, and on small
-  screens, the Solver tab has them.
-- **Leafing.** `state.coming` is the plate that has been asked for while another one is still there. Title and arrows go by it at once, so that every press
-  counts, and the picture fades into the paper. Of a quick series only the last plate is built.
-- **Suggestions.** `guide.ts` prints one line at a time for newcomers: pull, throw, compare, go on. The deed itself ends a step, and so do 45 seconds;
-  closing one ends them all. What has been seen is kept under `avbd.guide` in the browser.
-- **Tools** are ready at the first press, which prints how to use them. The second press opens their options.
+- **Where things stand.** The scene has the window; the interface stands around its edges. Top left the scene: its name, one caption, the way to all others.
+  Top right what is needed now and then: compare, share, everything else in a menu, settings. Below, time and tools in the middle, a line of numbers on
+  the left, scale and axes on the right. Two panels open beside the scene, the list on the left and the settings on the right, and what belongs to the
+  scene moves to the middle of what they leave (`--from` and `--to` in `styles/layout.css`). Small screens have one column, and sheets instead of panels
+  (`styles/small.css`, `sheet.tsx`). What the camera has to keep clear of is read off the page by `src/app/clearance.ts`.
+- **Tools.** The dock shows what plays with a scene; what builds one waits behind "Build". A tool is ready at the first press, and the second opens its
+  options. An instruction is printed the first time only.
+- **The camera.** Dragging empty space turns the view, and so does the right button, or Alt with the left one, wherever the pointer is; with Shift they move
+  it, and the wheel zooms to what is under the pointer. A double click looks at a point, or on empty ground goes back to the opening view. `W A S D Q E`
+  fly, unless the scene is driven with them. The small cross of axes turns the view by dragging, and a click on an axis looks along it.
+  `src/app/input.ts` says at its top what every button, finger, key and stick does.
+- **Going from scene to scene.** `state.coming` is the scene that has been asked for while another one is still there. Title and arrows go by it at once, so
+  that every press counts, and the picture fades. Of a quick series only the last one is built. The list stays open where there is room beside it.
+- **Dark and light.** Dark unless the visitor chooses otherwise, whatever the system says; the choice is kept as `avbd.theme` and holds for the article too.
+  The colours of the renderer (`src/render/theme.ts`) and of the page (`styles/tokens.css`) are checked against each other and for contrast.
+- **Newcomers** get one line, once: how to pull and how to look around (`guide.ts`). Everything else is in the tour, which nobody is asked to take.
 - **Closing.** `linger.ts` keeps what has been closed on the page for the 0.15 seconds in which it fades. With reduced motion it is gone at once.
 
 ## Memory
@@ -774,38 +778,31 @@ do not fit are skipped, with a message that says so. With 128 MB, where the numb
 
 | Scene | Moving bodies | Buffers, MB | The largest one, MB | Bodies at the largest settings | Buffers, MB | The largest one, MB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ring wall | 6,017 | 36 | 14 | 110,081 | 375 | 134 |
-| Rows of pyramids | 8,010 | 46 | 18 | 200,020 | 440 | 134 |
-| Stiff and soft springs | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
-| Flag on a bending pole | 1,520 | 21 | 7.6 | 1,520 | 21 | 7.6 |
-| Card tower | 126 | 12 | 4.6 | 301 | 13 | 5.0 |
-| Heavy pendulum | 51 | 12 | 4.5 | 51 | 12 | 4.5 |
-| Two weights on a chain | 52 | 12 | 4.5 | 52 | 12 | 4.5 |
-| Growing stack | 7 | 12 | 4.4 | 9 | 12 | 4.4 |
-| Sliding blocks | 10 | 12 | 4.4 | 10 | 12 | 4.4 |
-| Chain mail | 478 | 22 | 8.7 | 1,042 | 44 | 18 |
-| Breakable wall | 813 | 8.7 | 2.8 | 1,818 | 15 | 5.0 |
-| Rain on a sheet | 11,964 | 74 | 27 | 57,464 | 328 | 123 |
-| Masonry arch | 19 | 12 | 4.4 | 31 | 12 | 4.5 |
-| Plank bridge | 32 | 12 | 4.6 | 40 | 12 | 4.6 |
-| Block tower | 54 | 12 | 4.5 | 150 | 13 | 4.7 |
-| Wrecking ball | 78 | 12 | 4.5 | 169 | 13 | 4.7 |
-| Siege | 1,555 | 20 | 7.7 | 10,393 | 68 | 27 |
-| Domino spiral | 421 | 5.9 | 2.0 | 3,001 | 19 | 7.5 |
-| Chain reaction | 701 | 18 | 6.8 | 3,301 | 32 | 12 |
-| Rover | 23 | 12 | 4.6 | 23 | 12 | 4.6 |
-| Beach animals | 672 | 17 | 6.4 | 1,296 | 22 | 8.4 |
-| Trebuchet | 45 | 12 | 4.5 | 45 | 12 | 4.5 |
-| Tumbling drum | 320 | 5.5 | 1.8 | 4,000 | 25 | 9.6 |
-| Tensegrity tower | 13 | 12 | 4.4 | 25 | 12 | 4.4 |
-| Jelly and crates | 1,006 | 8.4 | 2.8 | 1,006 | 8.4 | 2.8 |
-| Trampoline | 1,557 | 22 | 8.0 | 1,821 | 23 | 8.6 |
-| Curtain to cut | 3,096 | 32 | 11 | 11,749 | 86 | 29 |
-| Stairs | 99 | 4.4 | 1.3 | 880 | 8.8 | 3.0 |
-| Hopper | 3,000 | 20 | 7.6 | 60,000 | 317 | 129 |
-| N boxes | 10,000 | 55 | 22 | 200,000 | 439 | 134 |
-| Blank plate | 0 | 12 | 4.4 | 0 | 12 | 4.4 |
-| The comparisons of the Lab, computed on the CPU | up to 357 | 1.0 | 0.4 | | | |
+| Broken amphora | 331 | 10 | 2.6 | 601 | 14 | 3.7 |
+| Breakable wall | 813 | 11 | 2.8 | 1,818 | 16 | 5.0 |
+| Siege | 1,555 | 23 | 7.7 | 10,393 | 71 | 27 |
+| Card tower | 126 | 14 | 4.6 | 301 | 15 | 5.0 |
+| Ring wall | 6,017 | 38 | 14 | 110,081 | 377 | 134 |
+| Masonry arch | 19 | 14 | 4.4 | 31 | 14 | 4.5 |
+| Rows of pyramids | 8,010 | 48 | 18 | 200,020 | 441 | 134 |
+| Domino spiral | 421 | 7.8 | 2.0 | 3,001 | 21 | 7.5 |
+| Chain mail | 478 | 23 | 8.7 | 1,042 | 45 | 18 |
+| Ragdolls on cloth | 11,964 | 85 | 27 | 57,464 | 352 | 123 |
+| Tablecloth pull | 3,602 | 43 | 12 | 3,606 | 43 | 12 |
+| Tearing curtain | 3,096 | 39 | 11 | 11,749 | 105 | 29 |
+| Soft blocks through rollers | 750 | 9.1 | 2.4 | 1,250 | 11 | 3.2 |
+| Flag on a bending pole | 1,520 | 25 | 7.6 | 1,520 | 25 | 7.6 |
+| Walking linkages | 672 | 20 | 6.4 | 1,296 | 25 | 8.4 |
+| Suspension bridge | 68 | 6.2 | 1.3 | 68 | 6.2 | 1.3 |
+| Tower crane | 158 | 15 | 4.7 | 182 | 15 | 4.8 |
+| Chain reaction | 701 | 20 | 6.8 | 3,301 | 34 | 12 |
+| Tensegrity tower | 13 | 14 | 4.4 | 25 | 14 | 4.4 |
+| Tumbling drum | 320 | 7.4 | 1.8 | 4,000 | 27 | 9.7 |
+| Heavy pendulum | 51 | 14 | 4.5 | 51 | 14 | 4.5 |
+| Hopper flow | 3,000 | 22 | 7.6 | 60,000 | 319 | 129 |
+| Scaling test | 10,000 | 57 | 22 | 200,000 | 441 | 134 |
+| Empty scene | 0 | 14 | 4.4 | 0 | 14 | 4.4 |
+| The comparisons, computed on the CPU | up to 357 | 1.8 | 0.4 | | | |
 
 The last seconds of a scene, to go back to, are not in the table: `historyBudget` grants them 96 MB, or 256 MB on cards with buffers of 1 GB.
 
@@ -828,7 +825,7 @@ The picture comes on top, with 4x antialiasing. Large windows get 6 million pixe
 - `npm run test:gpu`: each pass in a real WebGPU device, compared with a brute-force or CPU reference; whole-engine scenes against the CPU solver.
 - `npm run test:e2e`: the finished application in a headless browser: tools, camera, views, saving, a lost device; then `tools/start.mjs`, which opens the
   built page like a first visitor, also one who is quick, unlucky or without WebGPU. `tools/e2e.mjs` with a directory and
-  `"scene=wall@60,200"` it takes pictures instead. `node tools/plates.mjs [id ...]` renews the thumbnails in `public/plates`.
+  `"scene=wall@60,200"` it takes pictures instead. `node tools/thumbnails.mjs [id ...]` renews the pictures in `public/scenes`.
   `BROWSER=firefox` before `node tools/tour.mjs` or `tools/e2e.mjs` runs them in Playwright's Firefox, which needs a Vulkan driver: Mesa's lavapipe will do.
 - `npm run check:wgsl`: collects every shader the application creates, in all variants, and gives it to the compilers of the other browsers: naga
   (Firefox, `cargo install naga-cli`) and wgslc (Safari, a target of the WebKit sources that also builds on Linux). It needs no graphics card, as the
