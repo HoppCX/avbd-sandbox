@@ -1,8 +1,8 @@
 // Numbers as text. Everything the readouts print goes through here, so that units and precision stay consistent.
-import { exerciseNumber } from '../exercises/list.ts';
+import { exerciseNumber, findExercise } from '../exercises/list.ts';
 import type { GpuPhase, SimStats } from '../sim/types.ts';
 import { padNames, type PadFamily } from '../app/gamepad.ts';
-import { STICKS } from '../app/levers.ts';
+import { STICKS, controlsOf } from '../app/levers.ts';
 import type { Controls, Lever, SceneDef } from '../scene/types.ts';
 
 const MINUS = '\u2212';
@@ -78,13 +78,8 @@ export function gpuTotals(gpu: SimStats['gpu']): { solver: number; total: number
   return { solver, total };
 }
 
-/** "Fig. 6" for reproductions, "Plate 3" for scenes of our own, numbered in catalogue order. */
-export function figureLabel(def: SceneDef, catalog: readonly SceneDef[]): string {
-  if (def.figure) return def.figure;
-  if (def.category === 'exercises') return `Exercise ${exerciseNumber(def.id)}`;
-  const own = catalog.filter((d) => !d.figure && d.category !== 'exercises');
-  return `Plate ${own.findIndex((d) => d.id === def.id) + 1}`;
-}
+/** "Fig. 6" for reproductions. Scenes of our own have no number. */
+export const figureLabel = (def: SceneDef): string => def.figure ?? (def.category === 'exercises' ? `Exercise ${exerciseNumber(def.id)}` : '');
 
 /** (a), (b), ... */
 export const subLabel = (index: number): string => `(${String.fromCharCode(97 + index)})`;
@@ -112,6 +107,12 @@ export function touchHint(hint: string, { left, right, action = 'Act' }: Control
       const said = words(keys);
       return at === 0 || /[.!?] $/.test(text.slice(0, at)) ? said[0]!.toUpperCase() + said.slice(1) : said;
     });
+}
+
+/** What to try in a scene, in the words of the hand at work. */
+export function hintFor(def: SceneDef, touch: boolean): string {
+  const hint = (touch && findExercise(def.id)?.touch) || def.hint || '';
+  return touch && def.keys ? touchHint(hint, controlsOf(def.keys, def.controls)) : hint;
 }
 
 /** What the keys or the sticks of a gamepad do, for screen readers: "W and S: Trolley, out and in". */

@@ -1,5 +1,5 @@
-// Takes the pictures for the index of plates: every entry of the catalogue at a telling moment, without the interface.
-//   node tools/plates.mjs [id ...]      all of them, or only the ones named
+// Takes the pictures for the list of scenes: every entry of the catalogue at a telling moment, without the interface.
+//   node tools/thumbnails.mjs [id ...]      all of them, or only the ones named
 import { mkdir, writeFile } from 'node:fs/promises';
 import { advance, settled, withApp } from './browser.mjs';
 
@@ -17,7 +17,7 @@ const MOMENTS = {
 const MOST_BODIES = 4000;
 
 const wanted = process.argv.slice(2);
-const directory = new URL('../public/plates/', import.meta.url);
+const directory = new URL('../public/scenes/', import.meta.url);
 await mkdir(directory, { recursive: true });
 
 await withApp(SIZE, async (open) => {

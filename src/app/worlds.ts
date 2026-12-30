@@ -1,6 +1,6 @@
 // Worlds that visitors make: saving, opening, passing on, and the shelf of the last few. The format is in src/scene/serial.ts.
 //
-// A plate of one's own is an ordinary scene of the catalogue in every respect, except that its builder returns what was saved. Whatever is built on it
+// A scene of one's own is an ordinary scene of the catalogue in every respect, except that its builder returns what was saved. Whatever is built on it
 // is kept without being asked for: a moment after the last change, and just before time starts to run.
 import { defaultOptions } from '../scene/catalog.ts';
 import { LARGEST_FILE, WorldFormatError } from '../scene/serial-limits.ts';
@@ -16,7 +16,7 @@ import { LONGEST_LINK, type AppState, type Notice } from './state.ts';
 export const FILE_EXTENSION = '.avbd';
 /** From here on it is worth a warning. */
 const LONG_LINK = 4000;
-/** Milliseconds after the last change until a plate of one's own is kept. */
+/** Milliseconds after the last change until a scene of one's own is kept. */
 const KEEP_AFTER = 1200;
 const WORLD_KEY = 'world';
 const MINE_KEY = 'mine';
@@ -123,13 +123,13 @@ export class Worlds {
     return inSlices(freeze(taken, { title: title ?? this.titleOf(def), camera, still, origin }));
   }
 
-  private titleOf(def: SceneDef): string { return def.id === 'blank' ? 'Untitled world' : def.title; }
+  private titleOf(def: SceneDef): string { return def.id === 'blank' ? 'Untitled scene' : def.title; }
 
   /** The present state, ready for everything that can be done with it. */
   private async pack(): Promise<Packed | null> {
     const id = this.presentId(), taking = this.take(), picture = this.picture(), world = await taking;
     if (!world) return null;
-    if (isBare(world)) throw new WorldFormatError('There is nothing on this plate yet.');
+    if (isBare(world)) throw new WorldFormatError('There is nothing in this scene yet.');
     const { encodeWorld, toLinkText } = await fetchFormat();
     const file = await encodeWorld(world), url = new URL(location.href);
     url.hash = `${WORLD_KEY}=${toLinkText(file)}`;
@@ -138,7 +138,7 @@ export class Worlds {
 
   /**
    * Holds on to the state of this moment until release(), so that somebody can decide in peace what to do with it. Resolves to the length of a link
-   * to it, to 0 while there is nothing on the plate, or to null if this world cannot be saved.
+   * to it, to 0 while there is nothing in the scene, or to null if this world cannot be saved.
    */
   async hold(): Promise<number | null> {
     const held = (this.held = this.pack());
@@ -169,7 +169,7 @@ export class Worlds {
       if (!packed) return;
       const { id, world, file, url, picture } = packed;
       if (url.length > LONGEST_LINK) {
-        this.say(`This world is too large for a link (${formatBytes(url.length)}).`, 'info', { label: 'Save it as a file', run: () => void this.saveFile() });
+        this.say(`This scene is too large for a link (${formatBytes(url.length)}).`, 'info', { label: 'Save it as a file', run: () => void this.saveFile() });
         return;
       }
       void this.put(id, world, file, picture);
@@ -248,7 +248,7 @@ export class Worlds {
     const links = world.scene.joints.length + world.scene.springs.length;
     const size = `${moving.toLocaleString('en')} ${moving === 1 ? 'body' : 'bodies'}${links > 0 ? ` and ${links.toLocaleString('en')} ${links === 1 ? 'link' : 'links'}` : ''}`;
     const def: SceneDef = {
-      id: `${MINE_KEY}-${id}`, title: world.title || 'Untitled world', category: 'own', figure: 'Your plate', still: world.still,
+      id: `${MINE_KEY}-${id}`, title: world.title || 'Untitled scene', category: 'own', still: world.still,
       caption: from ? `Saved from \u201c${from.title}\u201d, with ${size}.` : `A world of ${size}, built on this page.`,
       hint: 'Pause to go on building. Reset brings it back as you last built it. It stays in this browser, and the index has it.',
       ...(from?.late && { late: from.late }),

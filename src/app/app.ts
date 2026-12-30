@@ -78,9 +78,9 @@ const NEXT_PACE = 1.6;
 const REVEAL_STEP = 0.15;
 /** Milliseconds after which a computer that cannot show the arrival gets the scene as it is. */
 const LONGEST_REVEAL = 3000;
-/** Milliseconds that the pointer rests on a plate before its scene is built. */
+/** Milliseconds that the pointer rests on a scene in the list before its scene is built. */
 const HOVER = 90;
-/** Milliseconds without a new wish after which a hand that leafs through the plates or moves a slider has come to rest. */
+/** Milliseconds without a new wish after which a hand that goes through the scenes or moves a slider has come to rest. */
 const REST = 180;
 /** Milliseconds that a solver may take to compile, once the scene is there, before the wait is explained. */
 const PATIENCE = 400;
@@ -246,7 +246,7 @@ export class App {
     this.watchSize();
     // A figure has to fit between the panels, and the panels have their new size only after a layout.
     effect(() => {
-      void [state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.toolOptionsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
+      void [state.ui.browser.value, state.ui.inspector.value, state.ui.instrumentsOpen.value, state.ui.toolOptionsOpen.value, state.ui.visible.value, state.ui.captionOpen.value];
       requestAnimationFrame(() => { this.measuredAt = -Infinity; this.frameLab(); });
     });
     for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(type, () => this.camera.wake(), { capture: true, passive: true });
@@ -570,7 +570,7 @@ export class App {
   }
 
   /**
-   * The drawing goes as the pieces arrive, by the clock of the arrival: where the first pictures take long, an empty plate would be all there is in
+   * The drawing goes as the pieces arrive, by the clock of the arrival: where the first pictures take long, an empty stage would be all there is in
    * the meantime. Called with every picture of the scene.
    */
   private fadeSketch(): void {
@@ -627,7 +627,7 @@ export class App {
   async load(request: Request, camera: CameraDesc | null = null, arrive = true): Promise<void> {
     this.stage.loads(request);
     const { gpu, renderer, state } = this;
-    // What has been built on the present plate stays, whatever comes next.
+    // What has been built in the present scene stays, whatever comes next.
     void this.worlds.keep();
     this.wanted = request;
     if (!gpu || !renderer) {
@@ -638,7 +638,7 @@ export class App {
     }
     const ticket = ++this.loads;
     const stale = (): boolean => ticket !== this.loads || gpu !== this.gpu;
-    // In a quick series, of plates or of positions of a slider, only the last one is built.
+    // In a quick series, of scenes or of positions of a slider, only the last one is built.
     const series = state.loading.value !== null && !this.preparing;
     // The first scene is on the page before there is a request that has been met.
     state.coming.value = request.def === state.scene.value ? null : request.def;
@@ -977,8 +977,7 @@ export class App {
     else if (this.director && world?.watched) this.camera.lead(this.director.update(world.watched, world.stats.tick, dt));
     this.camera.setInsets(this.insets());
     // While paused, or in a figure with captions, nothing should move by itself.
-    this.camera.sways = state.playing.value && !this.stage.leading && !this.lab && !this.director && !reducedMotion.matches;
-    this.camera.sways = state.playing.value && !this.lab && !this.director && !this.chase && !reducedMotion.matches;
+    this.camera.sways = state.playing.value && !this.stage.leading && !this.lab && !this.director && !this.chase && !reducedMotion.matches;
     this.ride(dt);
     this.camera.update(dt);
     this.tools.update(dt, !this.clock.replaying);
@@ -992,6 +991,8 @@ export class App {
     const { highlight, lines, spheres, blade, cursor } = this.tools;
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
     const camera = this.camera.state(), split = this.sides.frame(dt);
+    const { heading } = this.camera, shown = state.heading.peek();
+    if (Math.abs(heading.yaw - shown.yaw) + Math.abs(heading.pitch - shown.pitch) > 2e-3) state.heading.value = heading;
     // Nothing moves while paused. Drawing the same picture again would only drain the battery.
     const picture = state.playing.value && this.running && !this.clock.travelling ? '' : JSON.stringify([camera, alpha, at, split, this.lab?.lab.version, highlight, lines, spheres, blade, view, this.reveal, this.tickCount, this.loads, this.canvas.width, this.canvas.height, renderer.missing]);
     this.repeats = picture !== '' && picture === this.shown ? this.repeats + 1 : 0;
@@ -1200,7 +1201,10 @@ export class App {
   private async focusAt(x: number, y: number): Promise<void> {
     const ray = this.camera.ray(x, y);
     const hit = await this.world?.pick(ray.origin, ray.direction);
-    if (hit && hit.distance < this.camera.horizon) this.camera.focus(hit.point);
+    const ground = hit && this.world?.scene.colliders[hit.collider]?.shape.type === 'plane';
+    if (hit && !ground && hit.distance < this.camera.horizon) this.camera.focus(hit.point);
+    // Nothing there to look at: the way back.
+    else this.actions.resetCamera();
   }
 
   // ----------------------------------------------------------------------------------------------------------------- requests
@@ -1327,6 +1331,8 @@ export class App {
       },
       tour: (what) => this.stage.command(what),
       resetCamera: () => { if (this.lab) this.frameLab(); else this.camera.reset(); },
+      lookFrom: (yaw, pitch) => this.camera.lookFrom(yaw, pitch),
+      orbit: (dx, dy) => this.camera.orbit(dx, dy),
       shareLink: () => {
         const url = new URL(location.href);
         url.hash = this.link(true);
@@ -1367,7 +1373,7 @@ export class App {
           if (!this.sides.on) this.sides.enter(reducedMotion.matches);
           this.sides.rename(rival);
           state.playing.value = true;
-          // What somebody has built on a plate of their own must not be lost by starting again. The card has to do twice as much, so what was chosen to
+          // What somebody has built in a scene of their own must not be lost by starting again. The card has to do twice as much, so what was chosen to
           // suit it is chosen again.
           const { loads } = this;
           void this.worlds.keep().then(() => {
@@ -1418,7 +1424,7 @@ export class App {
 
   /**
    * Keeps the address bar up to date, so that a reload brings the same scene back and the back button the one before it. Browsers limit how often
-   * this may happen, and whoever leafs through the plates does not want to come back to each of them. `renamed`: it is the same world as before.
+   * this may happen, and whoever goes through the scenes does not want to come back to each of them. `renamed`: it is the same world as before.
    */
   remember(renamed = false): void {
     if (this.state.bench.value) return;

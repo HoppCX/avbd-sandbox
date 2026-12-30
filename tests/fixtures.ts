@@ -62,5 +62,20 @@ function soft(): SceneDesc {
   return b.build();
 }
 
+/** Ten blocks on springs that are soft and ten thousand times as stiff in turns, stretched between two fixed blocks: Fig. 4 of the paper. */
+export function springs(): SceneDesc {
+  const { b, material } = open(), half = 0.16, gap = 0.45, pitch = 2 * half + gap, total = 12, y = 2.1, soft = 2000, tension = 400;
+  const at = (i: number): number => (i - (total - 1) / 2) * pitch;
+  const ids = Array.from({ length: total }, (_, i) => b.box([half, half, half], { at: [at(i), y, 0], motion: i === 0 || i === total - 1 ? 'static' : 'dynamic', mass: 2, material }));
+  for (let i = 0; i + 1 < total; i++) {
+    const stiffness = i % 2 === 0 ? soft : soft * 10_000, left = at(i) + half;
+    // At rest as built under the tension of the line, before gravity bends it.
+    b.spring(ids[i]!, [left, y, 0], ids[i + 1]!, [left + gap, y, 0], { stiffness, rest: gap - tension / stiffness, damping: 12, radius: 0.02, material });
+  }
+  b.params({ iterations: 5 });
+  b.camera({ target: [0, 1.45, 0], distance: 9.4, yaw: 0.3, pitch: 0.14 });
+  return b.build();
+}
+
 /** By name, beside the scenes of the catalogue. */
 export const FIXTURES: Readonly<Record<string, () => SceneDesc>> = { 'a stack': stack, 'a tower': tower, 'soft blocks': soft };

@@ -1,31 +1,29 @@
 import type { JSX } from 'preact';
 import { useUi } from './context.ts';
 import { IconButton, Modal } from './controls.tsx';
-import { coarsePointer, finePointer, narrow } from './media.ts';
-import { restartGuide } from './guide.ts';
+import { coarsePointer, finePointer } from './media.ts';
 import { BlockSolve } from './params.tsx';
 import { SHORTCUTS, type ShortcutGroup } from './shortcuts.ts';
 
-const GROUPS: readonly ShortcutGroup[] = ['Time', 'Tools', 'Panels', 'Plates'];
 const POINTER: readonly [string, string][] = [
-  ['Left button', 'Use the current tool'],
-  ['Right button', 'Turn the camera; so does the left button on empty space'],
-  ['Middle button, or Shift and right', 'Move the camera'],
-  ['Wheel', 'Move closer or further away; pushes or pulls a body you hold'],
-  ['Right button or Shift while holding', 'Turn the body you hold'],
-  ['Second click on a tool', 'Opens its options'],
-  ['Bar above the tools', 'Drag it to see the past; let go to live it again'],
-  ['Double click, or F', 'Look at the spot under the cursor'],
-  ['Arrow keys', 'Fly; so do W A S D Q E with the right button held'],
-  ['Tab, then Enter', 'Use the tool in the middle of the view; fly to drag, Page Up and Down to push and pull'],
+  ['Drag a body', 'Use the tool, by default to pull'],
+  ['Drag empty space', 'Orbit; with Shift, move the view'],
+  ['Right drag, or Alt and drag', 'Orbit from anywhere; with Shift, move'],
+  ['Wheel or pinch', 'Zoom to the pointer; reels in a body you hold'],
+  ['Double click, or F', 'Look at that spot; on empty space, reset the view'],
+  ['W A S D, Q E, arrows', 'Fly'],
+  ['Right button while holding', 'Turn the body you hold'],
+  ['Click a tool again', 'Its options'],
+  ['Line above the dock', 'Drag it to go back in time'],
+  ['Tab, then Enter', 'Use the tool in the middle of the view'],
 ];
 const TOUCH: readonly [string, string][] = [
-  ['One finger', 'Uses the current tool; turns the view where the tool has nothing to work on'],
-  ['Two fingers', 'Move the view and zoom, with any tool; push, pull and turn a body you hold'],
-  ['Bar above the tools', 'Shows the past while it is dragged; the world goes on from where you let go'],
-  ['Double tap', 'Looks at the spot under the finger'],
-  ['Tap a tool twice', 'Opens its options'],
-  ['Pull a sheet by its short line', 'Makes it higher, lower, or puts it away'],
+  ['Drag a body', 'Use the tool, by default to pull'],
+  ['Drag empty space', 'Orbit'],
+  ['Two fingers', 'Move and zoom; turn and reel in a body you hold'],
+  ['Double tap', 'Look at that spot; on empty space, reset the view'],
+  ['Tap a tool again', 'Its options'],
+  ['Line above the dock', 'Drag it to go back in time'],
 ];
 
 export function HelpSheet(): JSX.Element {
@@ -34,33 +32,30 @@ export function HelpSheet(): JSX.Element {
   /** A phone is not told about keys. */
   const keys = finePointer.value || !touch;
   const close = () => void (state.ui.overlay.value = null);
+  const group = (name: ShortcutGroup): JSX.Element => (
+    <div key={name}>
+      <h3>{name}</h3>
+      <dl class="shortcuts">{SHORTCUTS.filter((s) => s.group === name).map((s) => <div key={s.what}><dt>{s.keys.map((k) => <kbd key={k}>{k}</kbd>)}</dt><dd>{s.what}</dd></div>)}</dl>
+    </div>
+  );
   return (
-    <Modal label="Help" class="sheet" onClose={close}>
+    <Modal label="Controls" class="sheet" onClose={close}>
       <div class="page">
-        <header class="sheet-head sheet-hold"><h2>How to handle the apparatus</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
+        <header class="sheet-head sheet-hold"><h2>Controls</h2><IconButton icon="close" label="Close" shortcut="Esc" tip="below" onClick={close} /></header>
         <div class="help-columns">
           <section>
-            {keys && <><h3>Mouse and keyboard</h3><Pairs rows={POINTER} /></>}
-            {(touch || !narrow.value) && <><h3>Touch</h3><Pairs rows={TOUCH} /></>}
+            <h3>{keys ? 'Pointer' : 'Touch'}</h3>
+            <Pairs rows={keys ? POINTER : TOUCH} />
             <p class="aside">
               {keys
-                ? 'Some plates take keys for themselves: W A S D and the arrows to steer, Space to act. Their captions say so, touch screens show buttons, and K still pauses.'
-                : 'Some plates can be steered. They show a pad or a lever for each thumb, and a button if there is something to set off.'}
+                ? 'Some scenes are steered with W A S D and the arrows, and act on Space. They show their keys; K still pauses.'
+                : 'Some scenes are steered. They show a pad for each thumb, and a button if there is something to set off.'}
+              {' '}A gamepad works as soon as one of its buttons is pressed.
             </p>
-            <p class="aside">A gamepad works as soon as a button on it is pressed: its sticks steer, and move the camera wherever a plate has no use for them.</p>
           </section>
-          {keys && <section>
-            {GROUPS.map((group) => (
-              <div key={group}>
-                <h3>{group}</h3>
-                <dl class="shortcuts">
-                  {SHORTCUTS.filter((s) => s.group === group).map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.what}</dd></div>)}
-                </dl>
-              </div>
-            ))}
-          </section>}
+          {keys && <section>{group('Time')}{group('Tools')}</section>}
+          {keys && <section>{group('View')}{group('Scenes')}</section>}
         </div>
-        <p class="sheet-foot"><button type="button" class="link" onClick={() => void (state.ui.overlay.value = 'about')}>What is this?</button> <button type="button" class="link" onClick={() => { close(); restartGuide(state); }}>What could I try?</button> <a class="link" href="./how-it-works.html">How does it work?</a></p>
       </div>
     </Modal>
   );
@@ -84,7 +79,7 @@ export function AboutSheet(): JSX.Element {
           better with every pass and remembered from one frame to the next. That is why a chain can carry a ball fifty thousand times heavier
           than its links without stretching, in only a few passes.
         </p>
-        <p><a href="./how-it-works.html">How it works</a>, step by step, in ten figures to play with.</p>
+        <p><a href="./how-it-works.html">How it works</a>, step by step, in ten interactive figures.</p>
         <div class="display"><BlockSolve /><span class="ref">l. 20</span></div>
         <h3>Credit</h3>
         <p>
@@ -97,7 +92,7 @@ export function AboutSheet(): JSX.Element {
           of their code, and any mistakes in it are its own.
         </p>
         <h3>Colophon</h3>
-        <p>Collision detection, solver and renderer run on your GPU through WebGPU; nothing is sent anywhere. Released under the MIT licence. Set in Libertinus, the open family that continues Linux Libertine, in which the paper is printed.</p>
+        <p>Collision detection, solver and renderer run on your GPU through WebGPU; nothing is sent anywhere. Released under the MIT licence. Set in Geist and in Libertinus, which continues the typeface of the paper.</p>
       </div>
     </Modal>
   );

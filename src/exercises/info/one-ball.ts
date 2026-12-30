@@ -10,5 +10,4 @@ export const ONE_BALL: ExerciseInfo = {
   tools: { throw: 3 },
   options: { throw: { speed: 14, mass: 24 } },
   score: { of: 'moves', unit: ['ball', 'balls'], three: 1, two: 2 },
-  fits: ['demolition', 'wall'],
 };

@@ -104,7 +104,7 @@ describe('worlds of a visitor', () => {
   it('are not saved while there is nothing to save', async () => {
     expect(await worlds.hold()).toBe(0);
     await worlds.copyLink();
-    expect(state.notice.value!.text).toBe('There is nothing on this plate yet.');
+    expect(state.notice.value!.text).toBe('There is nothing in this scene yet.');
     worlds.release();
     expect(copied).toEqual([]);
     worlds.built();
@@ -165,7 +165,7 @@ describe('worlds of a visitor', () => {
       return type === 'paste' ? new ClipboardEvent(type, { clipboardData: dataTransfer, cancelable: true }) : new DragEvent(type, { dataTransfer, cancelable: true });
     };
     scene = { def: blank, options: {} };
-    state.ui.overlay.value = 'plates';
+    state.ui.overlay.value = 'help';
     target.dispatchEvent(drop('paste', (d) => d.setData('text/plain', copied[0]!)));
     await vi.waitFor(() => expect(scene.def).not.toBe(blank));
     expect(state.ui.overlay.value).toBeNull();

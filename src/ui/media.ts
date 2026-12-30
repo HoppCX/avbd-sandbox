@@ -16,8 +16,8 @@ export const narrow = media('(max-width: 720px), (max-height: 520px)');
 export const sheeted = media('(max-width: 720px) and (min-height: 521px), (max-width: 639px)');
 /** A phone on its side. */
 export const sideways = media('(max-height: 520px) and (min-width: 640px) and (pointer: coarse)');
-/** Panels at both sides, and still room for the scene between them. */
-export const roomy = media('(min-width: 1400px)');
+/** Room for the list of scenes beside the scene: it stays while one goes from one to the next. */
+export const spacious = media('(min-width: 1080px) and (min-height: 521px)');
 export const coarsePointer = media('(pointer: coarse)');
 /** There is a mouse or a trackpad, and so most likely a keyboard. */
 export const finePointer = media('(any-pointer: fine)');

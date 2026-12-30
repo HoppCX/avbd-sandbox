@@ -1,7 +1,7 @@
 import { useComputed, useSignal, useSignalEffect } from '@preact/signals';
 import type { JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { OFFERS, PLAIN_VBD, readingLines, rivalOf, type Rival, type RivalKind, type SideName } from '../app/compare.ts';
+import { readingLines, rivalOf, type Rival, type RivalKind, type SideName } from '../app/compare.ts';
 import { useUi } from './context.ts';
 import { Choices, NumberField, Slider, type Choice } from './controls.tsx';
 import { Icon } from './icons.tsx';
@@ -16,8 +16,8 @@ const KINDS: readonly Choice<RivalKind>[] = [
   { value: 'alpha', label: <i>α</i>, name: 'Alpha' }, { value: 'beta', label: <i>β</i>, name: 'Beta' },
 ];
 
-/** What stands along the upper edge of the page. The titles go below it where they would meet. */
-const BLOCKS = '.masthead, .caption-body:not(.is-folded), .inspector:not(.is-open) .tabs';
+/** What stands along the upper edge of the window. The titles go below it where they would meet. */
+const BLOCKS = '.masthead, .caption-body:not(.is-folded), .toolbar, .browser';
 /** Pixels between the titles and everything else, and between a title and the line. */
 const CLEAR = 10, GAP = 14;
 
@@ -28,27 +28,11 @@ function placeTitles(root: HTMLElement | null, at: number): void {
   const [left, right] = [...titles.children].map((el) => (el as HTMLElement).offsetWidth + GAP + CLEAR) as [number, number];
   const end = (!narrow.value && document.querySelector('.inspector.is-open')?.getBoundingClientRect().left) || window.innerWidth;
   // On its side a phone has no height to give away, but room next to the masthead.
-  const start = sideways.value ? document.querySelector('.masthead')?.getBoundingClientRect().right ?? 0 : 0;
+  const start = document.querySelector(sideways.value ? '.masthead' : '.browser')?.getBoundingClientRect().right ?? 0;
   const x = Math.max(start + left, Math.min(end - right, at * window.innerWidth));
   const met = [...document.querySelectorAll(BLOCKS)].map((el) => el.getBoundingClientRect()).filter((r) => r.right > x - left && r.left < x + right);
   root.style.setProperty('--middle', `${x}px`);
   titles.style.top = met.length > 0 ? `${Math.round(Math.max(...met.map((r) => r.bottom)) + CLEAR)}px` : '';
-}
-
-/** The switch under the caption: divides the picture and puts it together again. */
-export function CompareOffer(): JSX.Element | null {
-  const { state, actions } = useUi();
-  const offer = state.scene.value ? OFFERS[state.scene.value.id] : undefined;
-  if (state.lab.value || state.exercise.value) return null;
-  const on = state.compare.value !== null;
-  return (
-    <div class="compare-offer">
-      <button type="button" class="link" aria-keyshortcuts="Y" onClick={() => actions.compare(on ? null : offer?.rival ?? PLAIN_VBD)}>
-        <Icon name="compare" size={18} /> {on ? 'Stop comparing' : offer && offer.rival.by !== 'method' ? 'Compare two settings' : 'Compare with plain VBD'} <kbd>Y</kbd>
-      </button>
-      {!on && offer && <p class="aside">{offer.fate}</p>}
-    </div>
-  );
 }
 
 /** The divider between two worlds, and what the two are. */
@@ -75,10 +59,10 @@ function Divider({ names, rival }: { names: readonly [SideName, SideName]; rival
   useLayoutEffect(() => {
     // The caption opens and closes, numbers get longer, and the window turns.
     const observer = new ResizeObserver(() => placeTitles(root.current, state.divider.value));
-    for (const el of document.querySelectorAll('.masthead, .inspector, .compare-side')) observer.observe(el);
+    for (const el of document.querySelectorAll('.masthead, .inspector, .browser, .compare-side')) observer.observe(el);
     observer.observe(document.documentElement);
     return () => observer.disconnect();
-  }, [state.ui.visible.value, state.ui.inspector.value, state.ui.captionOpen.value]);
+  }, [state.ui.visible.value, state.ui.inspector.value, state.ui.captionOpen.value, state.ui.browser.value]);
 
   const drag = (e: PointerEvent): void => {
     if (e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return;

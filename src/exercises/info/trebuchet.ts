@@ -9,5 +9,4 @@ export const TREBUCHET: ExerciseInfo = {
   tools: { grab: Infinity },
   keys: [' '],
   score: { of: 'moves', unit: ['move', 'moves'], three: 2, two: 4 },
-  fits: ['trebuchet'],
 };

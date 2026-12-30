@@ -8,5 +8,4 @@ export const RIGHT_THREAD: ExerciseInfo = {
   hint: 'Follow every thread from the wood to the weight, and ask what would take its place if it were gone.',
   tools: { cut: 3 },
   score: { of: 'moves', unit: ['cut', 'cuts'], three: 1, two: 2 },
-  fits: ['curtain', 'pendulum'],
 };

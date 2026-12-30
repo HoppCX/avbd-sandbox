@@ -13,7 +13,7 @@ export interface SliderProps {
   value: number;
   scale: Scale;
   onChange(value: number): void;
-  /** A tick on the track, for the plate's own value. */
+  /** A tick on the track, for the scene's own value. */
   mark?: number;
   format?: (value: number) => string;
   /** id of the text that explains the control. */
@@ -183,7 +183,7 @@ export interface IconButtonProps {
   pressed?: boolean;
   expanded?: boolean;
   disabled?: boolean;
-  /** Shown in the tooltip in place of the label, where that says more: the title of the next plate. */
+  /** Shown in the tooltip in place of the label, where that says more: the title of the next scene. */
   hint?: string | undefined;
   /** Which side the tooltip opens on. */
   tip?: 'above' | 'below';

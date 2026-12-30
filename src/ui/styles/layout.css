@@ -1,95 +1,67 @@
-/* Where things sit on the plate. Wide: captions top left, inspector right, tools bottom centre, measurements bottom left. */
+/* Where things stand around the scene. Top left: which scene. Top right: what else can be done. Below: time and tools in the middle, numbers to the
+   left, axes and scale to the right. Two panels can stand beside it, the list of scenes on the left and the settings on the right; between them is
+   the stage, from --from to --to, and everything that belongs to the scene is centred on that. */
 
-#ui { position: relative; z-index: 1; }
+#ui { position: relative; z-index: 1; --from: var(--edge); --to: var(--edge); }
 .plate { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .plate > * { pointer-events: auto; }
 
-.masthead { position: absolute; top: calc(var(--edge) - 6px); left: var(--edge); width: 350px; pointer-events: none; }
-.masthead button, .masthead a { pointer-events: auto; }
+.masthead { position: absolute; top: var(--edge); left: var(--from); width: 340px; pointer-events: none; }
+.masthead button, .masthead a, .masthead-bar { pointer-events: auto; }
+.toolbar { position: absolute; z-index: 4; top: var(--edge); right: var(--edge); }
+.browser { position: absolute; z-index: 5; top: var(--edge); bottom: var(--edge); left: var(--edge); width: var(--drawer); }
+.inspector { position: absolute; z-index: 3; top: calc(var(--edge) + var(--bar) + 10px); right: var(--edge); width: var(--side); max-height: calc(100% - 2 * var(--edge) - var(--bar) - 10px); display: flex; flex-direction: column; }
+.inspector.is-algorithm { width: 452px; }
 
-.inspector { position: absolute; top: calc(var(--edge) - 8px); right: var(--edge); width: 344px; display: flex; flex-direction: column; max-height: calc(100% - var(--edge) * 2 - var(--dock)); pointer-events: none; }
-.inspector > * { pointer-events: auto; }
-.inspector.is-algorithm { width: 468px; }
-
-/* The lower edge: measurements, dock and corner share one line. The dock stands in the middle of the window as long as its neighbours leave it there. */
-.footer { position: absolute; left: var(--edge); right: var(--edge); bottom: var(--edge); display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; column-gap: 14px; }
+/* The lower edge. The dock stands in the middle of the stage as long as its neighbours leave it there. */
+.footer { position: absolute; left: var(--from); right: var(--to); bottom: var(--edge); display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; column-gap: 16px; container-type: inline-size; }
 .plate > .footer { pointer-events: none; }
 .footer > * { pointer-events: auto; }
-
 .transport { grid-column: 2; position: relative; display: flex; align-items: center; height: var(--dock); }
-.tool-slip { position: absolute; bottom: calc(100% + 9px); width: 308px; }
+.tool-slip { position: absolute; z-index: 6; bottom: calc(100% + 14px); width: 312px; }
+.instruments { grid-column: 1; position: relative; width: 340px; }
+.instruments.is-line { width: auto; justify-self: start; }
+.instruments.is-open { position: absolute; z-index: 2; left: 0; bottom: calc(var(--dock) + 14px); width: min(560px, 100%); max-height: calc(100vh - var(--edge) * 2 - var(--dock) - 14px - 200px); display: flex; flex-direction: column; }
+.corner-view { grid-column: 3; justify-self: end; display: flex; align-items: flex-end; gap: 4px; }
 
-.instruments { grid-column: 1; position: relative; width: 316px; }
-.instruments.is-open { position: absolute; left: 0; bottom: calc(var(--dock) + 14px); width: 600px; max-height: calc(100vh - var(--edge) * 2 - var(--dock) - 14px - 190px); display: flex; flex-direction: column; }
-.instruments.is-lab { width: 372px; }
-.instruments.is-lab.is-open { width: 600px; }
+.notice { position: fixed; z-index: 40; left: var(--from); right: var(--to); bottom: calc(var(--edge) + var(--dock) + 22px); display: grid; place-items: center; pointer-events: none; }
 
-.colophon { grid-column: 3; justify-self: end; margin: 0 -9px 5px 0; display: flex; align-items: center; }
-
-.notice { position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(var(--edge) + var(--dock) + 24px); display: grid; place-items: center; pointer-events: none; }
-/* In the middle of what an open panel leaves free. */
-@media (min-width: 1000px) {
-  .plate:has(.inspector.is-open) + .notice { right: calc(344px + var(--edge)); }
-  .plate:has(.inspector.is-algorithm) + .notice { right: calc(468px + var(--edge)); }
+@media (min-width: 1080px) {
+  #ui:has(.browser) { --from: calc(var(--drawer) + 2 * var(--edge)); }
+  #ui:has(.inspector) { --to: calc(var(--side) + 2 * var(--edge)); }
+  #ui:has(.inspector.is-algorithm) { --to: calc(452px + 2 * var(--edge)); }
+}
+/* Panels at both sides leave the stage too little for more than the dock. */
+@media (max-width: 1500px) {
+  .plate:has(.browser):has(.inspector) :is(.masthead, .corner-view, .instruments.is-line) { display: none; }
+}
+/* No room beside the scene: both panels end above the dock, and the list lies over the title. */
+@media (max-width: 1079px) {
+  .browser { bottom: calc(2 * var(--edge) + var(--dock)); }
+  .inspector { max-height: calc(100% - 3 * var(--edge) - var(--bar) - 10px - var(--dock)); }
+  .plate:has(.browser) .masthead { display: none; }
+}
+@media (max-width: 900px) {
+  .masthead { width: 300px; }
 }
 
-/* A laptop: the scene comes first. The curve waits in the large plot, and the large plot leaves the scene some room beside an open inspector. */
-@media (max-width: 1400px), (max-height: 760px) {
-  .instruments:not(.is-open, .is-lab) .strip { display: none; }
-  .instruments:not(.is-open, .is-lab) { width: 300px; padding-bottom: 6px; }
-  .instruments:not(.is-open, .is-lab) .readouts { padding-bottom: 0; border-bottom: 0; }
-  .scale-bar { display: none; }
-}
-@media (max-width: 1600px) {
-  .plate:has(.inspector.is-open) .instruments.is-open { width: min(420px, 100vw - 344px - var(--edge) * 3); }
-  .plate:has(.inspector.is-algorithm) .instruments.is-open { width: min(420px, 100vw - 468px - var(--edge) * 3); }
-}
-/* The caption has gone, see caption.ts, and what is left of the title is lower. */
-@media (max-height: 1000px), (max-width: 980px) {
-  .instruments.is-open { max-height: calc(100vh - var(--edge) * 2 - var(--dock) - 14px - 150px); }
+/* What the footer has no room for. */
+@container (max-width: 1180px) { .metrics span:nth-of-type(2) { display: none; } }
+@container (max-width: 1040px) { .metrics span:nth-of-type(3):not(:last-of-type) { display: none; } .scale-bar { display: none; } }
+@container (max-width: 860px) { .metrics > span:not(.is-last) { display: none; } }
+
+/* Low windows. The panel has the rest of the text. */
+@media (max-height: 640px) and (min-width: 721px) {
+  .caption-text { display: none; }
 }
 /* No room for the equations. The Algorithm tab has them. */
 @media (max-height: 800px) {
   .footnote { display: none; }
 }
-
-@media (max-width: 1240px) {
-  .instruments.is-lab:not(.is-open) { width: 318px; }
+/* The large plot reaches up to the caption. */
+@media (max-height: 860px) {
+  .plate:has(.instruments.is-open) .caption-body { display: none; }
+  .instruments.is-open { max-height: calc(100vh - var(--edge) * 2 - var(--dock) - 14px - 130px); }
 }
-/* The measurements no longer fit beside the dock. */
-@media (max-width: 1199px) {
-  .footer { grid-template-columns: auto 1fr; row-gap: 14px; }
-  .instruments { grid-area: 1 / 1 / 2 / 3; }
-  .transport { grid-area: 2 / 1; }
-  .colophon { grid-area: 2 / 2; }
-  /* A line stands beside the measurements, or above them if a panel takes the room. */
-  .notice { left: calc(var(--edge) + 318px); bottom: calc(var(--edge) + var(--dock) + 14px); }
-  .plate:has(.inspector.is-open, .instruments.is-open) + .notice { left: 0; bottom: calc(var(--edge) + var(--dock) + 80px); }
-}
-@media (min-width: 1271px) and (max-width: 1500px) {
-  .colophon:has(> .icon-button + .capture) .scale-bar { display: none; }
-}
-/* Beside a panel. On a phone panels are sheets, and the title has the whole width: see small.css. */
-@media (min-width: 721px) and (min-height: 521px) and (max-width: 760px) {
-  .plate:has(.inspector.is-open) .masthead { width: calc(100% - 344px - var(--edge) * 3); }
-}
-@media (min-width: 721px) and (min-height: 521px) and (max-width: 900px) {
-  .plate:has(.inspector.is-algorithm) .masthead { width: calc(100% - 468px - var(--edge) * 3); }
-}
-@media (max-width: 880px), (pointer: coarse) and (max-width: 970px) {
-  .footer { grid-template-columns: 1fr auto; }
-  .instruments { grid-area: 1 / 1; }
-  .transport { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
-  .colophon { grid-area: 1 / 2; }
-  .plate:has(.inspector.is-open, .instruments.is-open) .colophon { display: none; }
-  .tool-slip { bottom: calc(100% + 56px); }
-}
-/* The options of a tool are where the thumb has its buttons. */
-@media (min-width: 721px) and (min-height: 521px) and (max-width: 970px) {
-  .plate:has(.tool-slip) .drive { right: calc(332px + var(--edge) + 36px); }
-  .plate:has(.inspector.is-open) .drive { bottom: calc(var(--dock) + 130px); }
-}
-/* The hint for first visitors keeps clear of the widest panel. */
-@media (min-width: 1271px) and (max-width: 1700px) {
-  .plate:has(.inspector.is-algorithm) + .notice { left: calc(316px + var(--edge) * 2); right: calc(468px + var(--edge) * 2); }
-}
+/* A film, or a picture without anything on it. */
+.is-bare > :not(.compare, .tour) { pointer-events: none; }

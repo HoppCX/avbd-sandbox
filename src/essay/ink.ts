@@ -205,7 +205,7 @@ export class Pen {
   text(text: string, x: number, y: number, style: LabelStyle = {}): number {
     const { ctx, inks } = this;
     const size = style.size ?? (style.symbol ? 17 : 15);
-    ctx.font = style.symbol ? `italic ${size}px "Libertinus Serif", serif` : `${style.bold ? '700 ' : ''}${size}px "Libertinus Sans", sans-serif`;
+    ctx.font = style.symbol ? `italic ${size}px "Libertinus Serif", serif` : `${style.bold ? '600 ' : ''}${size}px "Geist Variable", sans-serif`;
     ctx.textAlign = style.align ?? 'left';
     ctx.textBaseline = 'alphabetic';
     if (style.rim ?? true) {

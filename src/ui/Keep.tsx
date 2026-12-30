@@ -39,13 +39,13 @@ export function KeepSheet(): JSX.Element {
         )}
         <h3>As it is now</h3>
         {lab
-          ? <p class="aside">Figures of the Lab compare solvers from the start and cannot be saved half way.</p>
+          ? <p class="aside">Figures that compare solvers run from the start and cannot be saved half way.</p>
           : (
             <>
               <Way icon="share" name={`${send} a link to it`} disabled={!fits} onClick={then(() => actions.copyWorld())}>
-                {n === 0 ? 'There is nothing on this plate yet.' : !ready ? 'Reading the world back from the graphics card.'
-                  : fits ? `The whole world is in the link, ${formatBytes(n)} long. No server ever sees it.`
-                    : `This world is too large for a link: ${formatBytes(n)}, and ${formatBytes(LONGEST_LINK)} is the most. Save it as a file.`}
+                {n === 0 ? 'There is nothing in this scene yet.' : !ready ? 'Reading the world back from the graphics card.'
+                  : fits ? `The whole scene is in the link, ${formatBytes(n)} long. No server ever sees it.`
+                    : `Too large for a link: ${formatBytes(n)}, and ${formatBytes(LONGEST_LINK)} is the most. Save it as a file.`}
               </Way>
               <Way icon="save" name="Save it as a file" shortcut="Ctrl S" disabled={!ready} onClick={then(() => actions.saveWorld())}>Bodies, links, motion, settings and this view.{!fingers && ' Drop the file on this page to open it.'}</Way>
             </>
@@ -53,10 +53,10 @@ export function KeepSheet(): JSX.Element {
         {!own && (
           <>
             <h3>From the start</h3>
-            <Way icon="reset" name={`${send} a link to this plate`} onClick={then(() => actions.shareLink())}>With your settings and this view, but nothing that happened since.</Way>
+            <Way icon="reset" name={`${send} a link to this scene`} onClick={then(() => actions.shareLink())}>With your settings and this view, without what has happened since.</Way>
           </>
         )}
-        <h3>Another world</h3>
+        <h3>Open</h3>
         <Way icon="open" name="Open a file" shortcut="Ctrl O" onClick={then(() => actions.openWorld())}>{fingers ? 'One that was saved on this page, by you or by somebody else.' : 'Or drop one anywhere on this page, or paste a link.'}</Way>
       </div>
     </Modal>

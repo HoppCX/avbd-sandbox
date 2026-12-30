@@ -1,35 +1,39 @@
 // Every keyboard shortcut, in one table that both the key handler and the help sheet read.
 import { offeredRival } from '../app/compare.ts';
-import type { AppActions, AppState, ToolId } from '../app/state.ts';
+import { SPEEDS, type AppActions, type AppState, type ToolId } from '../app/state.ts';
+import { narrow } from './media.ts';
 import { setTheme } from './theme.ts';
 import { chooseTool } from './tools.ts';
 import type { SceneDef } from '../scene/types.ts';
 
-export type ShortcutGroup = 'Time' | 'Tools' | 'Panels' | 'Plates';
+export type ShortcutGroup = 'Time' | 'Tools' | 'View' | 'Scenes';
 
 export interface Shortcut {
-  /** As printed. */
-  keys: string;
+  /** As printed, each on a key of its own. */
+  keys: readonly string[];
   what: string;
   group: ShortcutGroup;
   /** Compared with KeyboardEvent.key, letters in lower case. */
   match: readonly string[];
   /** Together with Ctrl, or Cmd on a Mac. */
   ctrl?: boolean;
+  /** Holding the key repeats it. */
+  repeats?: boolean;
   /** For keys that act as long as they are held: what happens when they are let go. */
   release?(state: AppState, actions: AppActions): void;
   run(state: AppState, actions: AppActions, key: string): void;
 }
 
-const tool = (keys: string, id: ToolId, what: string, match: readonly string[] = [keys.toLowerCase()]): Shortcut => ({
+const tool = (keys: readonly string[], id: ToolId, what: string, match: readonly string[] = keys.map((k) => k.toLowerCase())): Shortcut => ({
   keys, what, group: 'Tools', match,
   run: (state, actions) => chooseTool(state, actions, id),
 });
 
-/** The neighbour of the current scene in the index, wrapping around. */
+/** The neighbour of the current scene in the list, wrapping around. The exercises are a list of their own, and nobody gets into them by leafing. */
 export function neighbour(state: AppState, offset: 1 | -1): SceneDef | undefined {
-  const list = state.catalog.value;
-  const at = list.findIndex((d) => d.id === (state.coming.value ?? state.scene.value)?.id);
+  const present = state.coming.value ?? state.scene.value, exercise = present?.category === 'exercises';
+  const list = state.catalog.value.filter((d) => (d.category === 'exercises') === exercise);
+  const at = list.findIndex((d) => d.id === present?.id);
   return list[(Math.max(at, offset > 0 ? -1 : 0) + offset + list.length) % list.length];
 }
 
@@ -38,58 +42,57 @@ export function loadNeighbour(state: AppState, actions: AppActions, offset: 1 | 
   if (next) actions.loadScene(next.id);
 }
 
+/** A step slower or faster. */
+function changeSpeed(state: AppState, actions: AppActions, by: 1 | -1): void {
+  const next = SPEEDS[SPEEDS.indexOf(state.speed.value) + by];
+  if (next !== undefined) actions.setSpeed(next);
+}
+
 export const SHORTCUTS: readonly Shortcut[] = [
-  { keys: 'Space, K', what: 'Pause or continue', group: 'Time', match: [' ', 'k'], run: (_, a) => a.togglePlay() },
-  { keys: '.', what: 'Advance a single step', group: 'Time', match: ['.'], run: (_, a) => a.step() },
-  { keys: ',', what: 'Go back a single step', group: 'Time', match: [','], run: (_, a) => a.stepBack() },
-  { keys: 'Hold Z', what: 'Run time backwards; let go to live it again', group: 'Time', match: ['z'], run: (_, a) => a.rewind(true), release: (_, a) => a.rewind(false) },
-  { keys: 'Hold Q', what: 'Slow motion', group: 'Time', match: ['q'], run: (_, a) => a.slowDown(true), release: (_, a) => a.slowDown(false) },
-  { keys: 'Ctrl Z', what: 'Take back what a tool did last', group: 'Time', match: ['z'], ctrl: true, run: (_, a) => a.undo() },
-  { keys: 'R', what: 'Reset the scene', group: 'Time', match: ['r'], run: (_, a) => a.reset() },
-  { keys: 'U', what: 'Sound on or off', group: 'Time', match: ['u'], run: (s, a) => a.setSound(!s.sound.value) },
+  { keys: ['Space', 'K'], what: 'Pause or continue', group: 'Time', match: [' ', 'k'], run: (_, a) => a.togglePlay() },
+  { keys: [',', '.'], what: 'A single step back, forward', group: 'Time', match: [',', '.'], repeats: true, run: (_, a, key) => (key === '.' ? a.step() : a.stepBack()) },
+  { keys: ['\u2212', '='], what: 'Slower, faster', group: 'Time', match: ['-', '=', '+'], run: (s, a, key) => changeSpeed(s, a, key === '-' ? -1 : 1) },
+  { keys: ['Hold Z'], what: 'Run time backwards; let go to live it again', group: 'Time', match: ['z'], run: (_, a) => a.rewind(true), release: (_, a) => a.rewind(false) },
+  { keys: ['Ctrl Z'], what: 'Take back what a tool did last', group: 'Time', match: ['z'], ctrl: true, run: (_, a) => a.undo() },
+  { keys: ['R'], what: 'Reset the scene', group: 'Time', match: ['r'], run: (_, a) => a.reset() },
 
-  tool('G', 'grab', 'Grab and pull'),
-  tool('T', 'throw', 'Throw a ball'),
-  tool('S', 'spawn', 'Spawn a body'),
-  tool('B', 'blast', 'Blast, attract, vortex, wind'),
-  tool('X', 'cut', 'Cut joints, cloth and springs'),
-  tool('L', 'link', 'Link two bodies'),
-  tool('Del', 'remove', 'Remove a body', ['delete', 'backspace']),
+  tool(['1', 'G'], 'grab', 'Grab and pull'),
+  tool(['2', 'T'], 'throw', 'Throw a ball'),
+  tool(['3', 'B'], 'blast', 'Blast, attract, vortex, wind'),
+  tool(['4', 'X'], 'cut', 'Cut joints, cloth and springs'),
+  tool(['5'], 'spawn', 'Spawn a body'),
+  tool(['6', 'L'], 'link', 'Link two bodies'),
+  tool(['7', 'Del'], 'remove', 'Remove a body', ['7', 'delete', 'backspace']),
+  { keys: ['E', 'Q'], what: 'Turn, tip the piece to be spawned', group: 'Tools', match: ['e', 'q'], run: (s, a, key) => { if (s.tool.value === 'spawn') a.turnPiece(key.toLowerCase() === 'q'); } },
+  { keys: ['Ctrl C'], what: 'Spawn copies of the body under the pointer', group: 'Tools', match: ['c'], ctrl: true, run: (_, a) => a.copyPiece() },
 
-  { keys: 'E', what: 'Turn the next piece; with Shift, tip it over', group: 'Tools', match: ['e'], run: (_, a, key) => a.turnPiece(key === 'E') },
-  { keys: 'D', what: 'Copy the piece under the pointer', group: 'Tools', match: ['d'], run: (_, a) => a.copyPiece() },
-
-  { keys: 'I', what: 'Show or hide the inspector', group: 'Panels', match: ['i'], run: (s) => void (s.ui.inspector.value = s.ui.inspector.value ? null : 'solver') },
-  { keys: 'M', what: 'Enlarge the measurements', group: 'Panels', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
-  { keys: 'V', what: 'Switch between AVBD and VBD', group: 'Panels', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
-  { keys: 'Y', what: 'Divide the picture: this plate, and beside it the same with plain VBD', group: 'Panels', match: ['y'], run: (s, a) => { if (!s.lab.value) a.compare(s.compare.value ? null : offeredRival(s.scene.value)); } },
-  { keys: 'N', what: 'Day or night', group: 'Panels', match: ['n'], run: (s, a) => setTheme(a, s.view.value.theme === 'day' ? 'night' : 'day') },
-  { keys: 'C', what: 'Return the view', group: 'Panels', match: ['c'], run: (_, a) => a.resetCamera() },
-  { keys: 'H', what: 'Hide or show everything', group: 'Panels', match: ['h'], run: (s) => {
+  { keys: ['C'], what: 'Reset the view', group: 'View', match: ['c'], run: (_, a) => a.resetCamera() },
+  { keys: ['I'], what: 'Settings of scene, solver and view', group: 'View', match: ['i'], run: (s) => void (s.ui.inspector.value = s.ui.inspector.value ? null : 'scene') },
+  { keys: ['M'], what: 'Measurements', group: 'View', match: ['m'], run: (s) => void (s.ui.instrumentsOpen.value = !s.ui.instrumentsOpen.value) },
+  { keys: ['Y'], what: 'Compare: the same scene twice, solved by two methods', group: 'View', match: ['y'], run: (s, a) => { if (!s.lab.value) a.compare(s.compare.value ? null : offeredRival(s.scene.value)); } },
+  { keys: ['V'], what: 'Switch between AVBD and VBD', group: 'View', match: ['v'], run: (s, a) => { if (!s.lab.value) a.setParam('method', s.params.value.method === 'avbd' ? 'vbd' : 'avbd'); } },
+  { keys: ['N'], what: 'Dark or light', group: 'View', match: ['n'], run: (s, a) => setTheme(a, s.view.value.theme === 'day' ? 'night' : 'day') },
+  { keys: ['U'], what: 'Sound on or off', group: 'View', match: ['u'], run: (s, a) => a.setSound(!s.sound.value) },
+  { keys: ['H'], what: 'Hide or show the interface', group: 'View', match: ['h'], run: (s) => {
     s.ui.visible.value = !s.ui.visible.value;
     s.notice.value = s.ui.visible.value ? null : { text: 'Press H to bring the panels back.', tone: 'info' };
   } },
   {
-    keys: 'Esc', what: 'Close options and plot, bring the panels back', group: 'Panels', match: ['escape'],
+    keys: ['Esc'], what: 'Close what is open', group: 'View', match: ['escape'],
     run: ({ ui }) => {
       if (ui.toolOptionsOpen.value) ui.toolOptionsOpen.value = false;
       else if (!ui.visible.value) ui.visible.value = true;
       else if (ui.instrumentsOpen.value) ui.instrumentsOpen.value = false;
+      else if (ui.browser.value) ui.browser.value = false;
+      else ui.inspector.value = null;
     },
   },
-  { keys: '?', what: 'This sheet', group: 'Panels', match: ['?'], run: (s) => void (s.ui.overlay.value = 'help') },
+  { keys: ['?'], what: 'This sheet', group: 'View', match: ['?'], run: (s) => void (s.ui.overlay.value = 'help') },
 
-  { keys: 'Ctrl S', what: 'Save the world as it is, as a file', group: 'Plates', match: ['s'], ctrl: true, run: (_, a) => a.saveWorld() },
-  { keys: 'Ctrl O', what: 'Open a saved world', group: 'Plates', match: ['o'], ctrl: true, run: (_, a) => a.openWorld() },
-  { keys: 'P', what: 'Open the index of plates', group: 'Plates', match: ['p'], run: (s) => void (s.ui.overlay.value = 'plates') },
-  { keys: '[  ]', what: 'Previous, next plate', group: 'Plates', match: ['[', ']'], run: (s, a, key) => loadNeighbour(s, a, key === ']' ? 1 : -1) },
-  {
-    keys: '1 \u2013 9', what: 'The first nine plates', group: 'Plates', match: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
-    run: (s, a, key) => {
-      const def = s.catalog.value[Number(key) - 1];
-      if (def) a.loadScene(def.id);
-    },
-  },
+  { keys: ['P'], what: 'All scenes', group: 'Scenes', match: ['p'], run: (s) => void (s.ui.browser.value = !s.ui.browser.value) },
+  { keys: ['[', ']'], what: 'Previous, next scene', group: 'Scenes', match: ['[', ']'], run: (s, a, key) => loadNeighbour(s, a, key === ']' ? 1 : -1) },
+  { keys: ['Ctrl S'], what: 'Save the scene as it is, as a file', group: 'Scenes', match: ['s'], ctrl: true, run: (_, a) => a.saveWorld() },
+  { keys: ['Ctrl O'], what: 'Open a saved scene', group: 'Scenes', match: ['o'], ctrl: true, run: (_, a) => a.openWorld() },
 ];
 
 export interface KeyPress {
@@ -129,10 +132,11 @@ export function installShortcuts(state: AppState, actions: AppActions): () => vo
   };
   const onKeyDown = (e: KeyboardEvent) => {
     // Overlays are modal and handle their own keys. Without a running engine there is nothing to control.
-    if (state.ui.overlay.value || !['starting', 'running'].includes(state.status.value.kind)) return;
+    if (state.ui.overlay.value || (narrow.value && state.ui.browser.value) || !['starting', 'running'].includes(state.status.value.kind)) return;
     const shortcut = matchShortcut(e, targetKind(e.target), state.sceneKeys.value);
-    // Holding a key repeats only the single step, where repetition means slow motion.
-    if (!shortcut || (e.repeat && e.key !== '.' && e.key !== ',')) return;
+    if (!shortcut || (e.repeat && !shortcut.repeats)) return;
+    // Text that has been marked is what one wants to copy.
+    if (shortcut.ctrl && e.key.toLowerCase() === 'c' && String(window.getSelection())) return;
     e.preventDefault();
     if (shortcut.release) held.set(e.key.toLowerCase(), shortcut);
     shortcut.run(state, actions, e.key);

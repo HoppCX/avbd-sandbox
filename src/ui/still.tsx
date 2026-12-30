@@ -8,13 +8,11 @@ import { DEFAULT_PARAMS } from '../sim/defaults.ts';
 import { App } from './App.tsx';
 import { UiProvider } from './context.ts';
 
-/** `inspector`: with the panel that wide windows open with, see main.tsx. */
-export function renderStill(root: Element, inspector: boolean): void {
+export function renderStill(root: Element): void {
   const state = createState();
   const def = findDef(FIRST_SCENE)!;
   state.catalog.value = CATALOG;
   presentScene(state, def, defaultOptions(def), DEFAULT_PARAMS, DEFAULT_PARAMS);
-  if (inspector) state.ui.inspector.value = 'solver';
   // Nobody can press a button of a picture.
   const actions = stateActions(state) as AppActions;
   render(<UiProvider value={{ state, actions }}><App /></UiProvider>, root);

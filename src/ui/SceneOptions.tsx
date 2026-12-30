@@ -8,8 +8,8 @@ import { linearScale, logScale, type Scale } from './scales.ts';
 const optionScale = (o: SceneOption): Scale =>
   o.scale === 'log' ? logScale(o.min, o.max, { integer: Number.isInteger(o.step) }) : linearScale(o.min, o.max, o.step);
 
-/** The few things that a plate lets one change, as sliders. */
-export function PlateOptions(): JSX.Element {
+/** The few things that a scene lets one change, as sliders. */
+export function SceneOptions(): JSX.Element {
   const { state, actions } = useUi();
   return (
     <>

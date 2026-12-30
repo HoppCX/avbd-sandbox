@@ -6,8 +6,6 @@ import { useUi } from './context.ts';
 import { Check, Choices, NumberField, Slider } from './controls.tsx';
 import { formatValue } from './format.ts';
 import { Tex } from './math.tsx';
-import { narrow } from './media.ts';
-import { PlateOptions } from './PlateOptions.tsx';
 import { METHOD_NOTES, PARAMS, ParamSymbol, SWITCHES, type ParamInfo } from './params.tsx';
 
 interface HoverHandlers {
@@ -20,9 +18,6 @@ export function SolverTab(): JSX.Element {
   const { state, actions } = useUi();
   const params = state.params.value;
   const plate = state.plateParams.value;
-  const options = state.scene.value?.options ?? [];
-  /** Large windows have them under the caption, as long as that is open. */
-  const beside = !narrow.value && state.ui.captionOpen.value;
   /** Id of the parameter the footnote explains. */
   const topic = useSignal<string>('method');
   const about = (id: string): HoverHandlers => {
@@ -41,13 +36,6 @@ export function SolverTab(): JSX.Element {
   return (
     <>
       <div class="scroll">
-        {options.length > 0 && !beside && (
-          <section class="section">
-            <h3>This plate</h3>
-            <PlateOptions />
-          </section>
-        )}
-
         <section class="section">
           <div class="method" {...about('method')}>
             <h3>Method</h3>
@@ -67,7 +55,7 @@ export function SolverTab(): JSX.Element {
             ))}
           </div>
           <button type="button" class="link reset-params" disabled={!changed} onClick={() => actions.resetParams()}>
-            {changed ? 'Return to this plate\u2019s values' : 'All values as this plate sets them'}
+            {changed ? 'Return to this scene\u2019s values' : 'All values as this scene sets them'}
           </button>
           {visible.some((p) => departs(p, plate)) && <p class="aside departures"><b>†</b> not as in the paper</p>}
         </section>
@@ -77,7 +65,7 @@ export function SolverTab(): JSX.Element {
   );
 }
 
-/** Whether the plate itself, not the person, sets something else than the paper. */
+/** Whether the scene itself, not the person, sets something else than the paper. */
 const departs = (p: ParamInfo, plate: Readonly<SolverParams>): boolean => p.paper !== undefined && Math.abs(p.read(plate) - p.paper) > 1e-9;
 
 function ParamRow({ info, about }: { info: ParamInfo; about: HoverHandlers }): JSX.Element {

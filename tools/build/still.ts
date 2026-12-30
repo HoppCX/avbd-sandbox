@@ -49,7 +49,7 @@ class Tag extends Leaf {
   }
 }
 
-export interface Stills { small: string; wide: string; roomy: string }
+export interface Stills { small: string; wide: string }
 
 export async function renderStills(root: string): Promise<Stills> {
   /** What media queries are answered with. */
@@ -75,16 +75,16 @@ export async function renderStills(root: string): Promise<Stills> {
   try {
     const { options } = await server.ssrLoadModule('preact') as { options: Record<string, unknown> };
     options.__s = true; // no effects: there is nothing to measure and nobody to listen to
-    const { renderStill } = await server.ssrLoadModule('/src/ui/still.tsx') as { renderStill(root: Tag, inspector: boolean): void };
-    const still = (inspector: boolean): string => {
+    const { renderStill } = await server.ssrLoadModule('/src/ui/still.tsx') as { renderStill(root: Tag): void };
+    const still = (): string => {
       const page = new Tag('http://www.w3.org/1999/xhtml', 'div');
-      renderStill(page, inspector);
+      renderStill(page);
       return page.innerHTML;
     };
-    const wide = still(false), roomy = still(true);
+    const wide = still();
     small = true;
     for (const list of lists) list.tell();
-    return { small: still(false), wide, roomy };
+    return { small: still(), wide };
   } finally {
     await server.close();
     for (const [key, old] of before) { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); }

@@ -1,12 +1,13 @@
 // Pointer, wheel, keys and gamepads, sorted into camera moves, tool strokes and steering.
 //
-//   left button or one finger   the tool; turns the camera where the tool has nothing to work on
-//   right button                turns the camera, with Shift: moves it
+//   left button or one finger   the tool; turns the camera where the tool has nothing to work on, with Shift: moves it
+//   right button, Alt + left    turns the camera, with Shift: moves it
 //   middle button               moves the camera
 //   wheel, pinch                closer and further away
 //   while a body is held        the wheel or a pinch moves it away and closer, the right button, Shift or two twisting fingers turn it
-//   arrows; right button + W A S D Q E   fly, unless the scene steers something with these keys
-//   double click or tap, F      look at the point under the cursor
+//   W A S D Q E, arrows         fly, unless the scene steers something with these keys. While a piece is about to be set, E and Q turn it, and
+//                               fly only with the right button down
+//   double click or tap, F      look at the point under the cursor; back to the opening view where there is nothing
 //   Enter                       the tool, in the middle of the view, once the Tab key has brought the focus to the canvas; what it holds
 //                               follows the view, Page Up and Page Down move it away and closer, Shift with the arrows turns it
 //   Escape                      calls a stroke off
@@ -74,7 +75,7 @@ export class Input {
   private strokes = 0;
   /** From where the stroke is to the pointer, in CSS pixels. Turning a held body moves the pointer and not the hand, and a hand may change fingers. */
   private offset: Point = { x: 0, y: 0 };
-  /** The right button is down, which is what the letters fly with. */
+  /** The right button is down: all letters fly. */
   private flying = false;
   private readonly abort = new AbortController();
 
@@ -128,7 +129,8 @@ export class Input {
 
     const turning = this.entered && this.keys.has('shift');
     if (this.entered && this.tools.holding) this.handleByKeys(held, dt);
-    if (!left && !turning && (x !== 0 || z !== 0 || held('e') !== held('q'))) this.camera.fly(x, held('e') - held('q'), z, dt);
+    const fly = left ? { x: 0, z: 0 } : { x, z }, up = held('e') - held('q');
+    if (!turning && (fly.x !== 0 || fly.z !== 0 || up !== 0)) this.camera.fly(fly.x, up, fly.z, dt);
     if (right && !turning) this.turn(right.x ? 0 : arrows.x, right.y ? 0 : arrows.y, dt);
     if (gamepad) this.lookAround(gamepad, dt);
     this.followAim();
@@ -234,12 +236,12 @@ export class Input {
     if (this.pointers.size > 2 || this.gesture) return;
     this.velocity = { x: 0, y: 0 };
     this.flying = e.button === 2;
-    if (e.button === 2) this.gesture = e.shiftKey ? 'pan' : 'orbit';
+    if (e.button === 2 || (e.button === 0 && (e.altKey || e.ctrlKey))) this.gesture = e.shiftKey ? 'pan' : 'orbit';
     else if (e.button === 1) this.gesture = 'pan';
     else if (e.button === 0 && e.pointerType === 'touch' && this.state.tool.value !== 'grab') {
       this.gesture = 'touched';
       this.touch = { at: { x: e.offsetX, y: e.offsetY }, timer: window.setTimeout(this.commitTouch, ALONE_FOR) };
-    } else if (e.button === 0) void this.beginStroke(e.offsetX, e.offsetY, e.pointerType === 'touch');
+    } else if (e.button === 0) void this.beginStroke(e.offsetX, e.offsetY, e.pointerType === 'touch', e.shiftKey);
   };
 
   /** No second finger came: the stroke begins where the first one went down. */
@@ -258,14 +260,15 @@ export class Input {
     this.touch = null;
   }
 
-  private async beginStroke(x: number, y: number, finger = false): Promise<void> {
+  /** `pan`: moves the camera instead of turning it where the tool has nothing to work on. */
+  private async beginStroke(x: number, y: number, finger = false, pan = false): Promise<void> {
     this.gesture = 'waiting';
     this.skipped = { x: 0, y: 0 };
     const stroke = ++this.strokes;
     const taken = await this.tools.begin(x, y, finger);
     if (this.gesture !== 'waiting' || stroke !== this.strokes) return;
-    this.gesture = taken ? 'tool' : 'orbit';
-    if (!taken) this.camera.orbit(this.skipped.x, this.skipped.y);
+    if (taken) this.gesture = 'tool';
+    else this.camera[(this.gesture = pan ? 'pan' : 'orbit')](this.skipped.x, this.skipped.y);
   }
 
   private readonly onMove = (e: PointerEvent): void => {
@@ -394,7 +397,7 @@ export class Input {
     if (this.state.sceneKeys.value.includes(key)) {
       this.keys.add(raw);
       if (arrow || key === ' ') e.preventDefault();
-    } else if (arrow || (this.flying && !e.repeat && FLY_KEYS.includes(key))) {
+    } else if (arrow || (FLY_KEYS.includes(key) && (this.flying || !(this.state.tool.value === 'spawn' && 'eq'.includes(key))))) {
       this.keys.add(raw);
       e.preventDefault();
       e.stopImmediatePropagation();

@@ -37,8 +37,8 @@ jobs:
           - { name: gpu tests 6, run: npx vitest run --project gpu --reporter=verbose --shard=6/6 }
           - { name: walk-through, run: npx vite build && node tools/e2e.mjs }
           - { name: start of the page, run: npx vite build && node tools/film.mjs pictures/day '' 25 && THEME=dark SIZE=390x844 node tools/film.mjs pictures/night '' 25 && DIST=dist node tools/start.mjs }
-          - { name: every plate 1, run: npx vite build && node tools/tour.mjs 1/2 }
-          - { name: every plate 2, run: npx vite build && node tools/tour.mjs 2/2 }
+          - { name: every scene 1, run: npx vite build && node tools/tour.mjs 1/2 }
+          - { name: every scene 2, run: npx vite build && node tools/tour.mjs 2/2 }
           # Needs no WebGPU. The compiler of Firefox reads every shader.
           - { name: shaders, run: cargo install naga-cli@31.0.1 --locked && REQUIRE=naga npm run check:wgsl }
           - { name: lost devices, run: npm run check:lost }

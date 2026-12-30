@@ -5,12 +5,12 @@ import { playOnPaper } from '../app/paper.ts';
 import { useUi } from './context.ts';
 import { Icon } from './icons.tsx';
 import { calm } from './media.ts';
-import { Thumbnail } from './PlateIndex.tsx';
+import { Thumbnail } from './SceneBrowser.tsx';
 
 const SHOWN = 'arch';
 /** Seconds after which the centring has gone and the stones carry themselves. */
 const SHOWN_TIME = 7;
-const PLATES = ['chainmail', 'amphora', 'wall', 'siege', 'clothrain', 'walker', 'cards', 'table', 'avalanche'];
+const SCENES = ['chainmail', 'amphora', 'wall', 'siege', 'clothrain', 'walker', 'cards', 'table', 'avalanche'];
 
 /** Shown instead of the laboratory when the browser cannot run it. Works without WebGPU, and says plainly what to do. */
 export function Unsupported({ reason }: { reason: string }): JSX.Element {
@@ -39,11 +39,11 @@ export function Unsupported({ reason }: { reason: string }): JSX.Element {
         </div>
         <h2>What is waiting there</h2>
         <ul class="gallery">
-          {PLATES.map((id) => findDef(id)).map((def) => def && (
+          {SCENES.map((id) => findDef(id)).map((def) => def && (
             <li key={def.id}>
-              <Thumbnail id={def.id} label="" />
-              <span class="plate-title"><i>{def.title}</i></span>
-              <span class="plate-caption">{def.caption}</span>
+              <Thumbnail id={def.id} />
+              <span class="card-title">{def.title}</span>
+              <span class="card-note">{def.caption}</span>
             </li>
           ))}
         </ul>

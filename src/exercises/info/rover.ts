@@ -9,5 +9,4 @@ export const ROVER: ExerciseInfo = {
   tools: { grab: Infinity },
   keys: ['w', 'a', 's', 'd'],
   score: { of: 'seconds', unit: ['second', 'seconds'], three: 50, two: 110 },
-  fits: ['rover'],
 };

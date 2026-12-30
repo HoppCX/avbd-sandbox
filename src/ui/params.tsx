@@ -21,7 +21,7 @@ export interface ParamInfo {
   write(value: number, p: Readonly<SolverParams>): { [K in keyof SolverParams]: [K, SolverParams[K]] }[keyof SolverParams];
   /** Shown only for one of the methods. */
   only?: SolverParams['method'];
-  /** What the paper uses in all its examples (Table 2, or not at all). Where a plate sets something else, the parameter gets a dagger. */
+  /** What the paper uses in all its examples (Table 2, or not at all). Where a scene sets something else, the parameter gets a dagger. */
   paper?: number;
 }
 

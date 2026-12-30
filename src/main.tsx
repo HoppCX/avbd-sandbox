@@ -10,13 +10,11 @@ import { fetchParts } from './ui/later.tsx';
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const root = document.querySelector<HTMLElement>('#ui')!;
 
-// The head of the page has looked at the clock before the first paint.
 const progress = new Progress(browserStore());
-const state = createState(document.documentElement.dataset.theme === 'night' ? 'night' : 'day', progress.results);
+// The head of the page has looked up what was chosen last time.
+const state = createState(document.documentElement.dataset.theme === 'day' ? 'day' : 'night', progress.results);
 // Less motion includes the dust. It can be switched on under View.
 if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) state.view.value = { ...state.view.value, particles: false };
-// Beside the scene, not on top of it.
-if (window.innerWidth >= 1500) state.ui.inspector.value = 'solver';
 const app = new App(canvas, state, progress);
 installDebugHandle(app);
 // Once there is a new version the files of the old one are gone, and with them what an open page has not fetched yet. The new page shows the same

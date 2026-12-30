@@ -108,7 +108,7 @@ export const OFFERS: Readonly<Record<string, { rival: Rival; fate: string }>> = 
 };
 export const offeredRival = (def: SceneDef | null): Rival => (def && OFFERS[def.id]?.rival) || PLAIN_VBD;
 
-/** Bodies up to which a scene is solved twice. All plates stay below it as they open. */
+/** Bodies up to which a scene is solved twice. All scenes stay below it as they open. */
 export const MOST_BODIES = 16_000;
 
 /**

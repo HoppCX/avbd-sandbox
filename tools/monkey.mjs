@@ -136,7 +136,7 @@ await withApp({ width: 1000, height: 620, renderScale: 0.5 }, async (open) => {
         done.push(await /** @type {() => Promise<string>} */ (trick)());
         count++;
         if (page.problems.length > 0) break;
-        // A click may have led to the article or to another plate; the old page is then taken down under the question.
+        // A click may have led to the article or to another scene; the old page is then taken down under the question.
         const here = await page.evaluate(() => document.querySelector('#view') !== null).catch(() => null);
         if (here) continue;
         await page.waitForLoadState();

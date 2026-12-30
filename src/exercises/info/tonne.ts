@@ -8,5 +8,4 @@ export const EXACTLY_A_TONNE: ExerciseInfo = {
   hint: 'Lifting a weight to read its mass costs nothing. Note them all down first. Then look at the tens: they have to add up to a round hundred.',
   tools: { grab: Infinity },
   score: { of: 'value', unit: ['move', 'moves'], three: 4, two: 7 },
-  fits: ['bridge'],
 };

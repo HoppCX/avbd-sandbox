@@ -8,7 +8,6 @@ import { lasting, marksFor, scoreText } from '../../src/exercises/score.ts';
 import { DEFAULT_PARAMS } from '../../src/sim/defaults.ts';
 import type { SimWorld } from '../../src/sim/types.ts';
 import { figureLabel } from '../../src/ui/format.ts';
-import { CATALOG } from '../../src/app/catalog.ts';
 
 beforeAll(fetchExercises);
 
@@ -125,7 +124,7 @@ it('measures how long something lasts without a break', () => {
   expect([true, true, false, true].map((so) => lasting(notes, 'x', so, 0.5))).toEqual([0.5, 1, 0, 0.5]);
 });
 
-it('numbers exercises apart from the plates', () => {
-  expect(EXERCISES.map((e) => figureLabel(findDef(e.id)!, CATALOG))).toEqual(EXERCISES.map((_, i) => `Exercise ${i + 1}`));
+it('numbers exercises apart from the scenes', () => {
+  expect(EXERCISES.map((e) => figureLabel(findDef(e.id)!))).toEqual(EXERCISES.map((_, i) => `Exercise ${i + 1}`));
   expect(new Set(EXERCISES.map((e) => e.id)).size).toBe(EXERCISES.length);
 });

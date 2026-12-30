@@ -5,7 +5,7 @@ import type { FigureDef } from './types.ts';
 export type LabPlate = Pick<FigureDef, 'id' | 'figure' | 'title' | 'caption' | 'hint'>;
 
 /** The panels a figure should stay clear of. */
-export const LAB_PANELS = '.masthead, .instruments, .inspector, .transport';
+export const LAB_PANELS = '.masthead, .toolbar, .browser, .instruments, .inspector, .transport';
 
 const PAPER_UNITS = 'These four figures count stiffness as the paper does, in one unit for the whole scene. All others give each joint a start that suits its load, which hides most of what is seen here.';
 

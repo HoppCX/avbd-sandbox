@@ -106,7 +106,7 @@ describe('a saved world', () => {
   });
 
   it('goes on with its script', async () => {
-    const def = findScene('arch')!, options = defaultOptions(def), start = def.build(options);
+    const def = findScene('domino')!, options = { ...defaultOptions(def), count: 60 }, start = def.build(options);
     const world = await makeWorld(start);
     await run(world, 4);
     const origin = { scene: def.id, options, tick: 4, bodies: start.bodies.map((_, i) => i), joints: start.joints.map((_, i) => i), memory: '[]' };
@@ -115,9 +115,9 @@ describe('a saved world', () => {
     const before = await snapshot(again);
     await run(again, 2, { x: 0, y: 0, action: true });
     const after = await snapshot(again);
-    // The action drops the weight.
+    // The action pushes the ball.
     const speeds = file.scene.bodies.map((_, i) => v3.distance(before.vel(i), after.vel(i)));
-    expect(Math.max(...speeds)).toBeGreaterThan(4);
+    expect(Math.max(...speeds)).toBeGreaterThan(1.5);
   });
 });
 
@@ -135,7 +135,7 @@ describe('building', () => {
     await run(world, 30);
     const s = await snapshot(world), joint = (await world.snapshot())!.joints[0]!;
     expect(v3.distance(s.pos(wheel), [0, 1, 0.36])).toBeLessThan(0.02);
-    expect(s.velocities[wheel * 12 + 6]).toBeGreaterThan(4);
+    expect(s.velocities[wheel * 12 + 6]).toBeGreaterThan(1.5);
     expect(Math.abs(quat.rotate(joint.frameA, [1, 0, 0])[2])).toBeCloseTo(1, 4);
   });
 

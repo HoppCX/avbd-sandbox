@@ -3,7 +3,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EXERCISES, EXERCISE_PLATES, fetchExercises, setupOf } from '../../src/exercises/list.ts';
 import { validateScene } from '../../src/scene/builder.ts';
-import { SCENES } from '../../src/scene/catalog.ts';
 import { watchedBodies } from '../../src/scene/shots.ts';
 import { deepestOverlap } from '../unit/scenes-overlap.ts';
 import { Trial, perform } from './cpu-hand.ts';
@@ -21,7 +20,6 @@ describe.each(EXERCISES.map((e) => [e.id, e] as const))('%s', (id, info) => {
     expect(info.goal.length).toBeLessThanOrEqual(64);
     expect(info.goal).not.toMatch(/[.!]$/);
     expect(info.score.three).toBeLessThanOrEqual(info.score.two);
-    for (const fit of info.fits) expect(SCENES.some((s) => s.id === fit), fit).toBe(true);
     expect(Object.keys(info.tools).length + (info.params?.length ?? 0) + (info.keys?.length ?? 0)).toBeGreaterThan(0);
   });
 

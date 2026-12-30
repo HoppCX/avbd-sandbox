@@ -35,7 +35,7 @@ for (const [device, size] of /** @type {const} */ ([['desktop', { width: 1280, h
       const { text } = await tour();
       await page.waitForTimeout(500);
       assert.equal((await tour()).text, text);
-      await slip.getByText('Go on with it').click();
+      await slip.getByText('Continue').click();
       await caption.waitFor();
       assert.equal((await tour()).mode, 'playing');
     });
@@ -79,7 +79,7 @@ for (const [device, size] of /** @type {const} */ ([['desktop', { width: 1280, h
       await until(() => window.__avbd.state.scene.value?.id === 'arch');
       const { stop: at } = await tour();
       await page.evaluate(() => { window.__avbd.state.ui.toolOptionsOpen.value = false; });
-      await slip.getByText('Go on with it').click();
+      await slip.getByText('Continue').click();
       await stop(at);
       await until(() => window.__avbd.state.scene.value?.id !== 'arch');
     });

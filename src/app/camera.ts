@@ -267,6 +267,16 @@ export class OrbitCamera {
     this.goal.target = this.above(v3.addScaled(v3.addScaled(v3.addScaled(this.goal.target, right, x * speed), forward, z * speed), [0, 1, 0], y * speed));
   }
 
+  /** Swings around the target until it is seen from there, the short way round. Null: that angle stays as it is. */
+  lookFrom(yaw: number | null, pitch: number | null): void {
+    this.take();
+    this.stop();
+    const { goal, now } = this;
+    if (yaw !== null) goal.yaw = now.yaw + Math.atan2(Math.sin(yaw - now.yaw), Math.cos(yaw - now.yaw));
+    if (pitch !== null) goal.pitch = clampPitch(pitch);
+    this.glideFrom(now, GLIDE, easeInOut);
+  }
+
   /** Glides closer, with a point of the scene in the middle. */
   focus(point: Vec3): void {
     this.take();
@@ -388,6 +398,12 @@ export class OrbitCamera {
 
   /** CSS pixels per metre at the target. */
   pixelsPerMetre(): number { return this.height / (2 * Math.tan(this.fov / 2) * this.now.distance * this.stepBack()); }
+
+  /** Where the eye is, seen from the target, radians: around the vertical, and up. */
+  get heading(): { yaw: number; pitch: number } {
+    const sway = this.swayed();
+    return { yaw: this.now.yaw + sway.yaw, pitch: clampPitch(this.now.pitch + sway.pitch) };
+  }
 
   get focusDistance(): number { return this.now.distance * this.stepBack(); }
 

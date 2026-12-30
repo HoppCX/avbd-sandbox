@@ -9,6 +9,4 @@ export const SWEEPS: ExerciseInfo = {
   tools: {},
   params: ['method', 'iterations'],
   score: { of: 'value', unit: ['iteration', 'iterations'], three: 3, two: 5 },
-  fits: ['pendulum', 'chains'],
-  shown: true,
 };
