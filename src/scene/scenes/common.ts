@@ -24,7 +24,6 @@ export const PIGMENT = {
   teal: [0.11, 0.33, 0.37],
   prussian: [0.085, 0.16, 0.27],
   cerulean: [0.34, 0.52, 0.65],
-  plum: [0.29, 0.2, 0.31],
   slate: [0.38, 0.41, 0.45],
   charcoal: [0.17, 0.175, 0.19],
   /** For metals: what they reflect is all there is to see of them, so they have to be lighter than paint. */

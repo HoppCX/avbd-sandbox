@@ -34,8 +34,8 @@ export function palette(b: SceneBuilder) {
     lift: paint(b, 'sage', { roughness: 0.45 }),
     sheet: paint(b, 'ochre', { roughness: 0.6, pattern: 5 }),
     wheel: paint(b, 'vermilion', { roughness: 0.4 }),
-    jelly: paint(b, 'rose', { roughness: 0.25 }),
-    latch: paint(b, 'plum', { roughness: 0.45 }),
+    jelly: paint(b, 'vermilion', { roughness: 0.25 }),
+    latch: paint(b, 'oxblood', { roughness: 0.45 }),
   };
 }
 export type Palette = ReturnType<typeof palette>;
