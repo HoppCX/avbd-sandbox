@@ -48,7 +48,7 @@ export function ViewTab(): JSX.Element {
         </div>
         <p class="aside">
           {lab ? 'Figures with several solvers run on the processor, so there is no collision tree on the GPU to trace rays through.'
-            : twins ? 'Rays go through one world at a time. They are back when the comparison ends.' : view.lighting === 'traced'
+            : twins ? 'Rays go through one scene at a time. They are back when the comparison ends.' : view.lighting === 'traced'
             ? 'Sun shadows and ambient occlusion follow rays through the solver\u2019s own collision tree, as in the paper. Slower.'
             : 'Shadow map and screen-space occlusion. Fast on any GPU.'}
         </p>

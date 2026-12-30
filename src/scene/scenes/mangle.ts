@@ -23,9 +23,9 @@ const PAIRS = [[3.95, 0.62], [2.55, 0.46]] as const;
 
 export const mangle: SceneDef = {
   id: 'mangle',
-  title: 'Jelly through the mangle',
+  title: 'Soft blocks through rollers',
   category: 'soft',
-  caption: 'Two pairs of rollers squeeze blocks of jelly to two thirds of their width, and then to half. Friction draws them in, and below they take their shape again.',
+  caption: 'Two pairs of rollers squeeze soft elastic blocks to two thirds of their width, and then to half. Friction draws them in, and below they take their shape again.',
   hint: 'Turn the rollers faster, or backwards, while a block is between them. Space reverses them for as long as you hold it.',
   keys: [' '],
   controls: { action: 'Hold to reverse' },

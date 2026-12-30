@@ -178,7 +178,7 @@ export class Worlds {
       if (way !== 'copied') return;
       this.say(url.length > LONG_LINK
         ? `Link copied. It holds the whole world and is ${formatBytes(url.length)} long, which some programs cut off.`
-        : 'Link copied. It holds this world as it is now.');
+        : 'Link copied. It holds this scene as it is now.');
     });
   }
 
@@ -212,7 +212,7 @@ export class Worlds {
       if (kind === 'world') def = await this.unpack((await fetchFormat()).fromLinkText(value), value);
       else {
         const file = await this.shelf.file(value);
-        if (!file) throw new WorldFormatError('This world is kept in another browser, or no longer. A link made with \u201cCopy a link\u201d holds the world itself.');
+        if (!file) throw new WorldFormatError('This scene is kept in another browser, or no longer. A link made with \u201cCopy a link\u201d holds the scene itself.');
         def = await this.unpack(file, null, value);
       }
     });
@@ -223,7 +223,7 @@ export class Worlds {
 
   private async unpack(file: Uint8Array<ArrayBuffer>, link: string | null, id = newId()): Promise<SceneDef> {
     const world = await (await fetchFormat()).decodeWorld(file);
-    if (isBare(world)) throw new WorldFormatError('This world is empty.');
+    if (isBare(world)) throw new WorldFormatError('This scene is empty.');
     return this.define(id, world, link, file);
   }
 
@@ -239,7 +239,7 @@ export class Worlds {
     const { id, world, file } = own;
     own.file = null;
     if (!(await this.shelf.file(id))) await this.put(id, world, file, this.picture());
-    if (world.still) this.say('Time stands still in this world. Press play to start it.');
+    if (world.still) this.say('Time stands still in this scene. Press play to start it.');
   }
 
   /** A scene that builds a saved world. */
@@ -400,7 +400,7 @@ export class Worlds {
     } catch (e) {
       if (!(e instanceof WorldFormatError)) console.error(e);
       this.state.loading.value = null;
-      this.say(e instanceof WorldFormatError ? e.message : 'That did not work. The world on the page is as it was.', 'warning');
+      this.say(e instanceof WorldFormatError ? e.message : 'That did not work. The scene on the page is as it was.', 'warning');
       return false;
     }
   }

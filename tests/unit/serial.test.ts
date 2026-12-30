@@ -287,8 +287,8 @@ describe('a file from a stranger', () => {
 
   it('is told apart from other files', async () => {
     expect(await message(file)).toBe('opened');
-    expect(await message(new Uint8Array())).toMatch(/not a world/);
-    expect(await message(new TextEncoder().encode('{"scene":"wall"}'))).toMatch(/not a world/);
+    expect(await message(new Uint8Array())).toMatch(/not a scene/);
+    expect(await message(new TextEncoder().encode('{"scene":"wall"}'))).toMatch(/not a scene/);
     expect(await message(edited((b) => { b[4] = 9; }))).toMatch(/newer version/);
   });
 

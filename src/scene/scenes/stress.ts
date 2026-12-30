@@ -11,10 +11,10 @@ const HALF = 0.17;
 
 export const stress: SceneDef = {
   id: 'stress',
-  title: 'N boxes',
+  title: 'Scaling test',
   category: 'scale',
-  caption: 'As many boxes as you ask for, dropped into a yard. Use it to see what your GPU can do.',
-  hint: 'Open the statistics and raise the count. The count slider is logarithmic.',
+  caption: 'As many boxes as you ask for, dropped into a walled yard, to measure what your graphics card can do.',
+  hint: 'Open the measurements with M and raise the count. The slider is logarithmic.',
   options: [COUNT],
   build(options) {
     const count = read(options, COUNT);

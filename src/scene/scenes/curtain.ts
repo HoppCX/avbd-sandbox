@@ -42,7 +42,7 @@ function pleats(folds: number): (arc: number) => [x: number, z: number] {
 
 export const curtain: SceneDef = {
   id: 'curtain',
-  title: 'Curtain to cut',
+  title: 'Tearing curtain',
   category: 'soft',
   caption: 'A curtain hung from rings. Its threads break when pulled too hard, and the knife parts them cleanly.',
   hint: 'Choose the cut tool and slice across the cloth. Space rolls a heavy ball through it.',

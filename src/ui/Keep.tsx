@@ -43,7 +43,7 @@ export function KeepSheet(): JSX.Element {
           : (
             <>
               <Way icon="share" name={`${send} a link to it`} disabled={!fits} onClick={then(() => actions.copyWorld())}>
-                {n === 0 ? 'There is nothing in this scene yet.' : !ready ? 'Reading the world back from the graphics card.'
+                {n === 0 ? 'There is nothing in this scene yet.' : !ready ? 'Reading the scene back from the graphics card.'
                   : fits ? `The whole scene is in the link, ${formatBytes(n)} long. No server ever sees it.`
                     : `Too large for a link: ${formatBytes(n)}, and ${formatBytes(LONGEST_LINK)} is the most. Save it as a file.`}
               </Way>

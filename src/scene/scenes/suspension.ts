@@ -29,9 +29,9 @@ const cable = (x: number): number => DECK + LOWEST + (TOWER - DECK - LOWEST) * (
 
 export const suspension: SceneDef = {
   id: 'suspension',
-  title: 'One lorry too many',
+  title: 'Suspension bridge',
   category: 'machines',
-  caption: 'Four lorries drive onto a bridge that hangs by ropes, each heavier than the one before. When one rope snaps, its neighbours have to take over.',
+  caption: 'Four lorries, each heavier than the one before, drive onto a bridge that hangs by ropes. When one rope snaps, its neighbours have to take over.',
   hint: 'Cut a hanger while they cross, or make the hangers stronger and see how much the bridge can bear. Space stops the lorries.',
   keys: [' '],
   controls: { action: 'Stop or start the lorries' },

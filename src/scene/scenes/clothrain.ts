@@ -35,7 +35,7 @@ const tone = (i: number): Vec3 => shadeOf(RAMP.ember, i / (TONES - 1));
 
 export const clothrain: SceneDef = {
   id: 'clothrain',
-  title: 'Rain on a sheet',
+  title: 'Ragdolls on cloth',
   category: 'soft',
   figure: 'Fig. 14',
   caption: 'Thousands of jointed bodies fall on a sheet of 10,000 vertices pinned at its corners. Cloth, joints and contacts are solved together.',

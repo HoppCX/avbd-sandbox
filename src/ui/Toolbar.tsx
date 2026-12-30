@@ -36,7 +36,7 @@ function CompareButton(): JSX.Element | null {
   return (
     <button type="button" class="compare-offer tip-below" aria-pressed={on} aria-keyshortcuts="Y" onClick={() => actions.compare(on ? null : offer?.rival ?? PLAIN_VBD)}>
       <Icon name="compare" size={17} /> {on ? 'Stop comparing' : 'Compare'}
-      <span class="tip" aria-hidden="true">{on ? 'Back to one world' : offer?.fate ?? 'The same scene twice, solved by AVBD and by plain VBD'}<kbd>Y</kbd></span>
+      <span class="tip" aria-hidden="true">{on ? 'Back to one view' : offer?.fate ?? 'The same scene twice, solved by AVBD and by plain VBD'}<kbd>Y</kbd></span>
     </button>
   );
 }

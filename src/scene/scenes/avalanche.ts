@@ -19,7 +19,7 @@ const SLATS = 10;
 
 export const avalanche: SceneDef = {
   id: 'avalanche',
-  title: 'Hopper',
+  title: 'Hopper flow',
   category: 'scale',
   caption: 'Thousands of mixed blocks jam, arch and pour through the throat of a square hopper.',
   hint: 'Throw a ball into the hopper to break an arch over the throat.',

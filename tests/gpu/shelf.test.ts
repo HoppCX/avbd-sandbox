@@ -86,7 +86,7 @@ describe('worlds of a visitor', () => {
     place(2);
     await worlds.keep();
     expect(scene.def).not.toBe(blank);
-    expect(scene.def).toMatchObject({ category: 'own', title: 'Untitled world' });
+    expect(scene.def).toMatchObject({ category: 'own', title: 'Untitled scene' });
     place(3);
     await worlds.keep();
     await worlds.rename('A row');
@@ -137,7 +137,7 @@ describe('worlds of a visitor', () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => { files.push(file as Blob); return 'blob:test'; });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
     state.notice.value!.action!.run();
-    await vi.waitFor(() => expect(names).toEqual(['untitled-world.avbd']));
+    await vi.waitFor(() => expect(names).toEqual(['untitled-scene.avbd']));
     const again = await decodeWorld(new Uint8Array(await files[0]!.arrayBuffer()));
     expect(again.scene.bodies).toHaveLength(desc.bodies.length);
   });

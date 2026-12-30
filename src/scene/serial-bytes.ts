@@ -1,7 +1,7 @@
 // The alphabet of saved worlds: bytes, numbers of variable length and tables of things that occur more than once.
 import { WorldFormatError } from './serial-limits.ts';
 
-const damaged = (cause: string): never => { throw new WorldFormatError('This world is damaged and cannot be opened.', { cause }); };
+const damaged = (cause: string): never => { throw new WorldFormatError('This scene is damaged and cannot be opened.', { cause }); };
 
 export class Writer {
   private bytes = new Uint8Array(256);
@@ -106,7 +106,7 @@ export class Reader {
    */
   length(max: number, what: string): number {
     const n = this.count(Number.MAX_SAFE_INTEGER, what);
-    if (n > max) throw new WorldFormatError(`This world is too large: it has ${n.toLocaleString('en')} ${what}, and ${max.toLocaleString('en')} is the most that can be opened.`);
+    if (n > max) throw new WorldFormatError(`This scene is too large: it has ${n.toLocaleString('en')} ${what}, and ${max.toLocaleString('en')} is the most that can be opened.`);
     if (n > this.left) damaged(`there is no room for ${n} ${what}`);
     return n;
   }
